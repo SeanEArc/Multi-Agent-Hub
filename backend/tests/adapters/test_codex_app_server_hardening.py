@@ -200,7 +200,12 @@ def test_a_server_that_closes_stdout_but_keeps_running_is_an_error_and_is_killed
                                                                                  tmp_path: Path) -> None:
     """End-of-file on stdout without an exit: the turn ends with an error (not a hang) and the server is killed."""
     began = time.monotonic()
-    [events] = run_turns(codex_adapter("closeout", tmp_path), lambda a: a.start_task("hi"), timeout=30)
+    # The base interpreter, not the venv's python.exe: on Windows that is a launcher that starts the real interpreter
+    # as a child and can keep its own copy of the stdout pipe open, so the fake closing its end never reaches the hub
+    # as end-of-file (seen on CI, PR #38). The real codex.exe is a native binary with no launcher in between.
+    base = getattr(sys, "_base_executable", sys.executable)
+    adapter = CodexAdapter(tmp_path, command=[base, str(FAKE_CODEX), "closeout"])
+    [events] = run_turns(adapter, lambda a: a.start_task("hi"), timeout=30)
     assert events[-1].type is EventType.ERROR and not events[-1].data.get("stopped")
     assert time.monotonic() - began < 20
     assert wait_dead(codex_log.pids(), 10) == []
