@@ -17,6 +17,7 @@ from app.adapters.claude import TurnParser
 from app.commands import route
 from app.models import AgentKind
 
+from support.codex import run_turns
 from support.paths import FAKE_CODEX
 from support.sessions import create, events_of, git, prompts_sent, wait_until_idle
 
@@ -245,13 +246,10 @@ def test_codex_menu_lists_its_commands(client: TestClient, tmp_path: Path) -> No
 
 
 def test_codex_limit_during_a_command(tmp_path: Path) -> None:
-    adapter = CodexAdapter(tmp_path, native_session_id="t1", command=[sys.executable, str(FAKE_CODEX), "limit"],
-                           codex_home=tmp_path / "codex-home")
-
-    async def run():
-        return [e async for e in adapter.run_command("/compact")]
-
-    assert [e.type for e in asyncio.run(run())] == [EventType.LIMIT_REACHED]
+    adapter = CodexAdapter(tmp_path, native_session_id="t1", command=[sys.executable, str(FAKE_CODEX), "limit"])
+    [events] = run_turns(adapter, lambda a: a.run_command("/compact"))
+    kinds = [e.type for e in events]
+    assert kinds[-1] is EventType.LIMIT_REACHED and EventType.ERROR not in kinds
 
 
 def test_app_server_never_asks_for_the_account(tmp_path: Path) -> None:

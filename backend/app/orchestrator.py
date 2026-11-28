@@ -148,6 +148,7 @@ def default_adapter_factory(session: AgentSession, stint: Stint, cwd: Path) -> A
                     command=[find_codex(settings.codex_path)],
                     effort=stint.effort,
                     skill_instructions=library.instructions(AgentKind.CODEX),
+                    idle_timeout=settings.codex_idle_timeout,
                 )
             case AgentKind.OLLAMA:
                 # Checking the server here lets the handoff chain skip the local model when Ollama is off.
@@ -531,11 +532,13 @@ class Orchestrator:
     async def forget(self, session_id: str) -> None:
         """Stop any running turn and drop the session's adapter (before deleting the session)."""
         await self.stop(session_id)
-        self._adapters.pop(session_id, None)
+        await _close(self._adapters.pop(session_id, None))
 
     async def shutdown(self) -> None:
         for session_id in list(self._tasks):
             await self.stop(session_id)
+        for session_id in list(self._adapters):
+            await _close(self._adapters.pop(session_id, None))
 
     async def follow(
         self, session_id: str, after_id: int = 0, heartbeat: float = 15.0
@@ -867,7 +870,9 @@ class Orchestrator:
                     db.add_all([ended, stint])
                     db.commit()
                     db.refresh(stint)
-                self._adapters[session_id] = adapter
+                replaced, self._adapters[session_id] = self._adapters.get(session_id), adapter
+                if replaced is not adapter:
+                    await _close(replaced)  # the previous agent's process (Codex's app server) ends with its stint
                 self._save_event(session_id, stint, AgentEvent(EventType.HANDOFF, {
                     "from_agent": previous.agent,
                     "to_agent": target.agent,
@@ -930,6 +935,16 @@ class Orchestrator:
     def _publish(self, session_id: str, message: StreamMessage) -> None:
         for queue in self._listeners.get(session_id, ()):
             queue.put_nowait(message)
+
+
+async def _close(adapter: AgentAdapter | None) -> None:
+    """The adapter's close hook; a failure is logged, never raised (it runs while deleting or handing off)."""
+    if adapter is None:
+        return
+    try:
+        await adapter.close()
+    except Exception:
+        log.exception("Closing the %s adapter failed", adapter.kind)
 
 
 def _events(db: Session, session_id: str) -> list[SessionEvent]:

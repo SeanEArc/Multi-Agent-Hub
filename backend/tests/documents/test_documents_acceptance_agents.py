@@ -42,7 +42,7 @@ from support.wired import (
     make_chat_with_original,
     outputs_existed,
     same_path,
-    writable_roots,
+    turn_writable_roots,
 )
 
 CLAUDE_RULES = {"Bash(hub-doc *)", "PowerShell(hub-doc *)"}
@@ -116,38 +116,36 @@ def test_claude_plain_turns_are_unchanged(wired: WiredHub) -> None:
 
 
 def test_codex_may_write_only_the_outputs_folder_on_new_and_resumed_turns(wired: WiredHub) -> None:
-    """Plan: Decided 2026-11-23 ("Codex needs -c sandbox_workspace_write.writable_roots=["<outputs>"], which must be
-    the outputs folder only (with the whole session folder, the sandbox could clear an original's read-only flag)").
-    Probe s.3: without it Codex's sandbox denies writes to outputs; the override parses on `exec resume` too."""
+    """Plan: Decided 2026-11-23 (the outputs folder is Codex's one extra writable root, never the whole session
+    folder: the sandbox could clear an original's read-only flag). Revision 11 part A: it goes in every
+    `turn/start`'s `sandboxPolicy` (the thread keeps no roots, probe 2026-11-27)."""
     session_id = wired.chat("codex")
     outputs = wired.outputs(session_id)
     for text in ("Fix the workbook", "And the chart"):
         body = wired.send(session_id, text)
-        assert body["status"] == "completed", body  # the fake exits with a config error on a malformed value
+        assert body["status"] == "completed", body
         launch = wired.launches[-1]
-        args = launch.command[1:]
-        assert args[:2] == (["exec", "--json"] if text.startswith("Fix") else ["exec", "resume"]), args
-        roots = writable_roots(args)
-        assert len(roots) == 1, args
-        assert len(roots[0]) == 1 and same_path(roots[0][0], outputs), roots
-        assert not any(same_path(root, outputs.parent) for root in roots[0])  # never the session folder
+        assert launch.command[1] == "app-server", launch.command
+        echoed = wired.echo(session_id)
+        roots = turn_writable_roots(echoed)
+        assert len(roots) == 1 and same_path(roots[0], outputs), roots
+        assert not any(same_path(root, outputs.parent) for root in roots)  # never the session folder
         assert outputs_existed(launch, outputs)
         assert_toolkit_on_path(launch, outputs)
-        echoed = wired.echo(session_id)
-        assert mentions(" ".join(args) + echoed["prompt"], outputs), "Codex isn't told about hub-doc and the folder"
+        told = echoed["thread"].get("developerInstructions") or ""
+        assert mentions(told + echoed["prompt"], outputs), "Codex isn't told about hub-doc and the folder"
 
 
 def test_codex_with_images_still_gets_the_writable_root(wired: WiredHub) -> None:
-    """Plan: Decided 2026-11-23 (writable root on every turn) together with PR 1's `--image` flags, which are greedy
-    (codex-cli 0.164.0): the override must not be swallowed as an image path."""
+    """Plan: Decided 2026-11-23 (writable root on every turn), also on a turn with `localImage` items."""
     session_id = wired.chat("codex")
     image = upload(wired.client, session_id, "shot.png", attachment_samples.png())
     body = wired.send(session_id, "What is this?", [image["id"]])
     assert body["status"] == "completed", body
     echoed = wired.echo(session_id)
     assert echoed["images"] == [image["path"]] and echoed["image_errors"] == []
-    roots = writable_roots(wired.launches[-1].command[1:])
-    assert roots and same_path(roots[0][0], wired.outputs(session_id))
+    roots = turn_writable_roots(echoed)
+    assert roots and same_path(roots[0], wired.outputs(session_id))
 
 
 # --- Local model ----------------------------------------------------------------------------------------------------

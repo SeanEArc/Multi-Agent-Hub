@@ -37,7 +37,8 @@ from app.db import make_engine
 from app.main import create_app
 from app.orchestrator import default_adapter_factory
 
-from support.hub import TEST_TOKEN, fake_adapter_factory, make_client, opened_files, pr2_seams
+from support.codex import LOG_ENV, CodexLog, kill as kill_process
+from support.hub import TEST_TOKEN, hub_app, make_client, opened_files
 from support.office import running_office
 from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
 from support.sessions import git
@@ -99,15 +100,7 @@ def engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Engine]:
 
 @pytest.fixture
 def client(engine: Engine, tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
-    worktrees = tmp_path_factory.mktemp("worktrees")
-    chats = tmp_path_factory.mktemp("chats")
-    codex_home = tmp_path_factory.mktemp("codex-home")  # never the real ~/.codex
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, worktrees_dir=worktrees, chats_dir=chats,
-                     codex_home=codex_home, skills_dir=tmp_path_factory.mktemp("skills"),
-                     claude_home=tmp_path_factory.mktemp("claude-home"), discover_native=False,
-                     attachments_dir=tmp_path_factory.mktemp("attachments"), open_file=opened_files.append_call,
-                     **pr2_seams(tmp_path_factory))
-    with make_client(app) as test_client:
+    with hub_app(engine, tmp_path_factory) as test_client:
         yield test_client
 
 
@@ -207,3 +200,14 @@ def wired(engine: Engine, tmp_path_factory: pytest.TempPathFactory, monkeypatch:
             yield hub
     finally:
         ollama.close()
+
+
+@pytest.fixture
+def codex_log(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[CodexLog]:
+    """What fake Codex receives and sends in this test, with its pids (revision 11 part A). Any fake or command
+    process still running at the end is killed, so a missing close never leaks processes into later tests."""
+    log = CodexLog(tmp_path_factory.mktemp("codex-log") / "fake-codex.jsonl")
+    monkeypatch.setenv(LOG_ENV, str(log.path))
+    yield log
+    for pid in [*log.children(), *log.pids()]:
+        kill_process(pid)

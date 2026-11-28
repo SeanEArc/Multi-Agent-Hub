@@ -53,6 +53,11 @@ workflow uses that section as the release notes and refuses a tag without one. S
   shipped package is missing from the notices or has a license the app can't ship.
 
 ### Changed
+- Codex runs through `codex app-server`, Codex's documented protocol, instead of `codex exec`: one server per
+  chat, closed when the chat is deleted, hands off, sits idle (`HUB_CODEX_IDLE_TIMEOUT`, 15 minutes) or the app
+  closes. Usage limits, the usage meter, the model and edit diffs now come from Codex's own messages; the hub no
+  longer reads Codex's session files. Stop interrupts the turn and ends any command it left running. Codex chats
+  started before this may not continue.
 - README rewritten for people installing the app with their own accounts. Development notes moved to `docs/`.
 - `/compact` compacts the agent's own conversation (Claude's and Codex's own compaction, the local model's
   own summary), so the conversation continues instead of starting fresh from the hub's summary. `/clear`, `/model` and `/rename` answer with where to

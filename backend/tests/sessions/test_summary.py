@@ -8,6 +8,7 @@ from app.handoff import GitState
 from app.models import AgentKind, PlanItemRead, SessionEvent, Stint, StintReason, summary_headline
 from app.summary import build_summary_prompt, total_tokens
 
+from support.codex import FAKE_TURN_TOKENS
 from support.sessions import create, wait_until_idle
 
 
@@ -52,11 +53,12 @@ def test_next_agent_in_chain_writes_summary_when_current_is_out_of_usage(client:
     summary = response.json()
     assert summary["agent"] == "codex"
     assert summary["fallback_from"] == "claude"
-    assert summary["tokens"] == 15
-    args = json.loads(summary["text"])["args"]
-    assert "--ephemeral" in args
-    assert 'sandbox_mode="read-only"' in args
-    assert args[:2] == ["exec", "--json"]
+    assert summary["tokens"] == FAKE_TURN_TOKENS
+    sent = json.loads(summary["text"])
+    # An ephemeral, read-only thread on the app server (revision 11 part A).
+    assert sent["args"][:1] == ["app-server"]
+    assert sent["thread"]["method"] == "thread/start" and sent["thread"]["ephemeral"] is True
+    assert sent["thread"]["sandbox"] == "read-only" and sent["turn"]["sandboxPolicy"]["type"] == "readOnly"
 
 
 def test_summary_fails_when_no_agent_can_write_it(client: TestClient, tmp_path: Path) -> None:

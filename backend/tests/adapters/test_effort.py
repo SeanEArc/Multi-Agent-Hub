@@ -10,11 +10,16 @@ from app.model_list import read_codex_efforts
 from support.sessions import create, wait_until_idle
 
 
-def last_args(client: TestClient, session_id: str) -> list[str]:
-    """The arguments the fake CLI echoed in its last turn."""
+def last_echo(client: TestClient, session_id: str) -> dict:
+    """What the fake CLI echoed in its last turn."""
     events = client.get(f"/api/sessions/{session_id}/events").json()
     done = [e for e in events if e["type"] == "completed"]
-    return json.loads(done[-1]["payload"]["text"])["args"]
+    return json.loads(done[-1]["payload"]["text"])
+
+
+def last_args(client: TestClient, session_id: str) -> list[str]:
+    """The arguments the fake CLI echoed in its last turn."""
+    return last_echo(client, session_id)["args"]
 
 
 def test_claude_gets_effort_and_it_changes_between_turns(client: TestClient, tmp_path: Path) -> None:
@@ -52,7 +57,7 @@ def test_handoff_carries_effort_to_codex(client: TestClient, tmp_path: Path) -> 
     assert (session["agent"], session["effort"]) == ("codex", "xhigh")
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "go"})
     wait_until_idle(client, session_id)
-    assert 'model_reasoning_effort="xhigh"' in last_args(client, session_id)
+    assert last_echo(client, session_id)["turn"]["effort"] == "xhigh"  # turn/start's effort (revision 11 part A)
 
 
 def test_codex_efforts_come_from_the_cache(tmp_path: Path) -> None:
@@ -82,7 +87,7 @@ def test_new_stints_start_with_the_default_effort(client: TestClient, tmp_path: 
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "start"})
     session = wait_until_idle(client, session_id)
     assert (session["agent"], session["effort"]) == ("codex", "xhigh")
-    assert 'model_reasoning_effort="xhigh"' in last_args(client, session_id)
+    assert last_echo(client, session_id)["turn"]["effort"] == "xhigh"  # turn/start's effort (revision 11 part A)
 
 
 def test_codex_never_gets_max(client: TestClient, tmp_path: Path) -> None:

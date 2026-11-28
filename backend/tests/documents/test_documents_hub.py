@@ -6,14 +6,12 @@ import json
 import os
 import subprocess
 import sys
-import tomllib
 import uuid
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.codex import CodexAdapter
 from app.adapters.local_tools import LocalTools, ToolError
 from app.files.attachments import AttachmentError, AttachmentStore
 from app.doctool import office, winproc
@@ -21,7 +19,6 @@ from app.files.documents import CLAUDE_RULES, DocumentAccess, DocumentToolkit, p
 from app.files.office import OfficeDetector
 from app.files.outputs import OutputsStore
 
-from support.paths import FAKE_CODEX
 
 
 def access(tmp_path: Path, office_found: bool = False, toolkit: bool = True) -> DocumentAccess:
@@ -48,19 +45,6 @@ def test_instructions_offer_office_commands_only_when_office_was_found(tmp_path:
     assert "docx pages" in with_office and "--author Codex" in with_office
     bare = access(tmp_path, toolkit=False).instructions("Claude")
     assert "outputs folder" in bare and "hub-doc" not in bare
-
-
-def test_codex_writable_root_is_valid_toml_for_any_path(tmp_path: Path) -> None:
-    folder = tmp_path / "O'Brien – résumé" / "outputs"
-    folder.mkdir(parents=True)
-    adapter = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"])
-    adapter.documents = DocumentAccess(outputs=folder)
-    options = adapter._options()
-    value = options[options.index(next(o for o in options if o.startswith("sandbox_workspace_write")))]
-    assert tomllib.loads("v = " + value.split("=", 1)[1])["v"] == [str(folder)]
-    # A summary is read-only and gets no writable root; the app server gets the same root as a turn.
-    assert not any(o.startswith("sandbox_workspace_write") for o in adapter._options("read-only", "x"))
-    assert any(o.startswith("sandbox_workspace_write") for o in adapter.server_config())
 
 
 def test_claude_pre_approves_hub_doc_only_when_it_is_installed(tmp_path: Path) -> None:

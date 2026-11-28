@@ -157,13 +157,16 @@ def test_claude_gets_the_plugin_dir_and_codex_the_instructions(tmp_path: Path) -
     plugin = tmp_path / "plugin"
 
     async def dumped(adapter) -> str:
-        return " ".join([json.dumps(event.data) async for event in adapter.start_task("hi")])
+        try:
+            return " ".join([json.dumps(event.data) async for event in adapter.start_task("hi")])
+        finally:
+            await adapter.close()  # Codex's app server outlives a turn
 
     claude = ClaudeAdapter(tmp_path, command=["python", str(FAKE_CLAUDE), "ok"], plugin_dirs=[plugin])
     sent = asyncio.run(dumped(claude))
     assert "--plugin-dir" in sent and "plugin" in sent
 
-    codex = CodexAdapter(tmp_path, command=["python", str(FAKE_CODEX), "ok"], codex_home=tmp_path,
+    codex = CodexAdapter(tmp_path, command=["python", str(FAKE_CODEX), "ok"],
                          skill_instructions="## Skills from Multi-Agent Hub\n- greet")
     assert "Skills from Multi-Agent Hub" in asyncio.run(dumped(codex))
 

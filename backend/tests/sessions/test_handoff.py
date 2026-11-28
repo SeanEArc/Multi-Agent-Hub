@@ -10,6 +10,7 @@ from app.adapters.base import EventType
 from app.handoff import MAX_BRIEF, GitState, build_brief, git_state, next_in_chain
 from app.models import AgentKind, ChainEntry, SessionEvent, StintReason
 
+from support.codex import FAKE_DEFAULT_MODEL
 from support.sessions import create, event_types, events_of, prompts_sent, wait_until_idle
 
 CODEX_THEN_CLAUDE = [{"agent": "codex"}, {"agent": "claude"}]
@@ -211,8 +212,8 @@ def test_session_reports_current_agents_model(client: TestClient, tmp_path: Path
 
     client.post(f"/api/sessions/{session_id}/handoff", json={"agent": "codex"})
     session = wait_until_idle(client, session_id)
-    # The fake Codex writes no session file, so its default model stays unnamed; Claude's no longer applies.
-    assert (session["agent"], session["model"], session["reported_model"]) == ("codex", None, None)
+    # Codex's default model is named by its thread/start reply (revision 11 part A); Claude's no longer applies.
+    assert (session["agent"], session["model"], session["reported_model"]) == ("codex", None, FAKE_DEFAULT_MODEL)
 
 
 def test_handoff_back_starts_a_fresh_session(client: TestClient, tmp_path: Path) -> None:

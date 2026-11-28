@@ -1,55 +1,51 @@
-"""Codex adapter: runs the official `codex` CLI headless, one process per turn.
+"""Codex adapter: drives the official `codex` CLI through `codex app-server` (`app.adapters.codex_server`), one
+server per session (revision 11; `codex exec` is gone).
 
 Behavior verified against codex-cli 0.164.0 (ChatGPT login, Windows):
-- `codex exec --json -` reads the prompt from stdin and prints JSONL events:
-  `thread.started`, `turn.started`, `item.started|updated|completed`, then
-  `turn.completed` (with token usage) or `turn.failed`. A top-level `error`
-  event can appear on its own. The usage on `turn.completed` is the thread's
-  running total across all turns so far, not the turn's own tokens.
-- Items are `agent_message`, `reasoning`, `command_execution`, `file_change`,
-  `mcp_tool_call`, `web_search`, `todo_list` (the plan, sent again by
-  `item.updated` whenever a step is checked off) and `error`. Item ids restart at
-  `item_0` every turn.
-- The thread id is chosen by Codex and only known from `thread.started`. A reply is
-  `codex exec resume <thread id> -`, which keeps the context and the same id.
-- `resume` has no `--sandbox` or `--cd`, so the sandbox is set with `-c sandbox_mode`
-  and the folder through the process cwd.
-- In exec mode nothing waits for approval: a blocked action simply fails, e.g. a
-  command with exit code 1 and "Access denied". There is no separate denied event.
-- `workspace-write` also allows writes to %TEMP% unless
-  `sandbox_workspace_write.exclude_tmpdir_env_var` is set.
-- `exec -i <file>` and `exec resume -i <file>` attach images to the turn's prompt; Codex downsizes large ones
-  itself (a 21 MB PNG was taken).
-- No rate-limit status is printed, so the only limit signal in the stream is the error
-  text ("You've hit your usage limit...", taken from the binary; not seen live).
-- The session file `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl`
-  (resumes append to it) gets a `token_count` event per turn with the plan's usage
-  windows (`primary` 300 min, `secondary` 10080 min). That file is Codex's internal
-  format, so reading it is best effort: if it changes, no usage meter is shown.
+- A new task is `thread/start {cwd, model, approvalPolicy, sandbox, developerInstructions}`, then
+  `turn/start {threadId, input, model, effort, approvalPolicy, sandboxPolicy}`; a reply is another `turn/start` on
+  the same thread. The thread id is the native session id. A new server (after an idle close, a crash, a backend
+  restart or a stop) must `thread/resume` the thread first.
+- A thread keeps the developer instructions it started with (neither `thread/resume` nor `config` changes them), so
+  they hold only what is fixed for the session; the hub library's skills go as a text item at the top of a turn's
+  input, when they change. The thread doesn't remember writable roots either, so the sandbox policy (the outputs
+  folder as the one extra writable root) goes with every turn, with model and effort.
+- `input` holds text items and `localImage {path}` items; Codex echoes it back as a `userMessage` item.
+- Items: `agentMessage {text, phase: commentary|final_answer}`, `reasoning`, `commandExecution` (camelCase
+  `aggregatedOutput`, `exitCode`; the command wrapped in PowerShell), `fileChange` (each change with its own
+  `diff`: the content for an add, a unified hunk for an update), `mcpToolCall`, `webSearch`, `plan`,
+  `contextCompaction`. Item ids are unique across turns. Quick items can arrive completed without a start.
+- `thread/tokenUsage/updated` follows every model call: `last` is that call's usage, `total` restarts with each
+  server, so a turn's tokens are the sum of its calls' `last`. `account/rateLimits/updated` carries the plan's
+  windows. The model is in the `thread/start`/`thread/resume` reply, or `model/rerouted` when Codex switches.
+- A usage limit is `codexErrorInfo: "usageLimitExceeded"` on the `error` notification or `turn.error` (and the
+  rate-limit snapshot's `rateLimitReachedType`). `error` with `willRetry: true` is a retry, not the turn's end.
+- `turn/interrupt` ends the turn at once, but a running command gets no `item/completed` and its process keeps
+  running under the server, so a stop closes the open tool cards itself and kills the server's process tree.
+- With `approvalPolicy: "never"` no approval requests arrive; a blocked action simply fails (a command with exit
+  code 1 and "Access denied").
+The hub never reads Codex's own files (its session logs or login): everything comes from the protocol.
 """
 
 import asyncio
+import contextlib
 import json
-import os
 import re
 import shutil
 import time
-import uuid
 from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 from typing import Any
 
 from app.adapters import codex_commands
-from app.adapters.base import AgentEvent, EventType
-from app.adapters.cli import HEADLESS_PROMPT, NEEDS_INPUT_MARKER, CliAdapter, plan_items, split_plan
-from app.adapters.diffs import FileSnapshots
-from app.adapters.runner import Runner
+from app.adapters.base import AgentAdapter, AgentEvent, EventType
+from app.adapters.cli import NEEDS_INPUT_MARKER, PLAN_MARKER, agent_env, agent_instructions, split_plan
+from app.adapters.codex_server import REQUEST_TIMEOUT, AppServer, AppServerError
+from app.adapters.diffs import file_diff, hunks
+from app.adapters.runner import HostRunner, Runner
 from app.files.attachments import Attachment, with_files
 from app.models import AgentKind
 
-LIMIT_TEXT = re.compile(
-    r"usage limit|out of credits|usage_limit_reached|quota_exceeded|usage_not_included", re.IGNORECASE
-)
 # The npm package's `codex` launcher is a .cmd / .ps1 / node script; the native binary
 # ships in a per-platform package next to it.
 NPM_NATIVE_BINARIES = [
@@ -61,27 +57,20 @@ NPM_NATIVE_BINARIES = [
 POWERSHELL_WRAPPER = re.compile(
     r"""^"?[^"]*powershell(?:\.exe)?"? -Command (?:"(?P<double>.*)"|'(?P<single>.*)')$""", re.IGNORECASE | re.DOTALL
 )
-TOOL_NAMES = {
-    "command_execution": "Shell",
-    "file_change": "Edit",
-    "web_search": "WebSearch",
-}
+TOOL_NAMES = {"commandExecution": "Shell", "fileChange": "Edit", "webSearch": "WebSearch"}
+TOOL_ITEMS = {*TOOL_NAMES, "mcpToolCall"}
+PLAN_STATUS = {"inProgress": "in_progress", "completed": "completed", "pending": "pending"}
 # Usage windows by length in minutes, named like Claude's so the UI meter labels them.
 WINDOW_NAMES = {300: "five_hour", 10080: "seven_day"}
-# The latest token_count is near the end of the session file; a single line holds no file contents.
-ROLLOUT_TAIL = 512 * 1024
+USAGE_LIMIT = "usageLimitExceeded"
+IDLE_TIMEOUT = 900.0  # HUB_CODEX_IDLE_TIMEOUT
+STOP_GRACE = 3.0  # how long a stop waits for an interrupted turn to end before killing the server
+NO_SKILLS = ("No skills from Multi-Agent Hub are on now: ignore the hub skills listed earlier in this "
+             "conversation.")
 
 
 class CodexCliNotFound(RuntimeError):
     pass
-
-
-def toml_value(value: Any) -> str:
-    """`value` as a `-c` override: JSON, which is also TOML, but with non-ASCII characters kept as they are. JSON's
-    ASCII escapes write a character outside the BMP (an emoji in a folder name or a skill's description) as a
-    surrogate pair (`\\ud83d\\ude00`), which TOML refuses: the writable root then stops every turn with a config
-    error, and the instructions arrive as a raw string. DEL is the one character JSON leaves that TOML doesn't."""
-    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def find_codex(configured: str | None = None) -> str:
@@ -103,9 +92,8 @@ def find_codex(configured: str | None = None) -> str:
     raise CodexCliNotFound(f"Found {path} but not the native codex.exe next to it; set HUB_CODEX_PATH.")
 
 
-class CodexAdapter(CliAdapter):
+class CodexAdapter(AgentAdapter):
     kind = AgentKind.CODEX
-    cli_name = "codex"
 
     def __init__(
         self,
@@ -115,369 +103,520 @@ class CodexAdapter(CliAdapter):
         sandbox: str = "workspace-write",
         command: Sequence[str] | None = None,
         runner: Runner | None = None,
-        codex_home: Path | None = None,
         effort: str | None = None,
         skill_instructions: str | None = None,
         review_base: str | None = None,
+        idle_timeout: float = IDLE_TIMEOUT,
+        request_timeout: float = REQUEST_TIMEOUT,
     ) -> None:
-        super().__init__(cwd, command or [find_codex()], runner)
-        # The hub library's skills that are on for Codex, added to its developer instructions on each turn.
+        self.cwd = Path(cwd)
+        self._command = list(command or [find_codex()])
+        self.runner = runner or HostRunner()
+        # The hub library's skills that are on for Codex, sent at the top of a turn's input when they change.
         self.skill_instructions = skill_instructions
         # What `/review` compares against in a worktree session: the commit its branch started from.
         self.review_base = review_base
         self.model = model
-        # Reasoning effort for each turn (model_reasoning_effort); None leaves Codex's default for the model.
+        # Reasoning effort for each turn; None leaves Codex's default for the model.
         self.effort = effort
         self.sandbox = sandbox
-        self.codex_home = codex_home or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        self.idle_timeout = idle_timeout
+        self.request_timeout = request_timeout
         self._session_id = native_session_id
-        self._snapshots = FileSnapshots(self.cwd)
+        self._server: AppServer | None = None  # the session's app server, while it runs
+        self._loaded_on: AppServer | None = None  # the server the session's thread is loaded in
+        self._oneoff: AppServer | None = None  # a summary's short-lived server
+        self._skills_sent: str | None = None  # the skills block last sent (None: nothing sent by this adapter)
+        self._busy = False  # a turn or command is running
+        self._running: tuple[str, str] | None = None  # (thread, turn) of the running turn
+        self._stopping = False
+        self._idle_task: asyncio.Task[None] | None = None
 
     @property
     def native_session_id(self) -> str | None:
         return self._session_id
 
+    # --- Turns ---------------------------------------------------------------------------------------
+
     def start_task(self, prompt: str, attachments: Sequence[Attachment] = ()) -> AsyncGenerator[AgentEvent]:
         if self._session_id is not None:
             raise RuntimeError("Task already started; use send_reply")
-        images, prompt = self._attach(prompt, attachments)
-        return self._stream(["exec", "--json", *images, *self._options(), "-"], prompt, TurnParser())
+        return self._turn(prompt, attachments)
 
     def send_reply(self, reply: str, attachments: Sequence[Attachment] = ()) -> AsyncGenerator[AgentEvent]:
         if self._session_id is None:
             raise RuntimeError("No task started; use start_task")
-        images, reply = self._attach(reply, attachments)
-        return self._stream(
-            ["exec", "resume", "--json", *images, *self._options(), self._session_id, "-"], reply, TurnParser()
-        )
+        return self._turn(reply, attachments)
+
+    async def _turn(self, text: str, attachments: Sequence[Attachment]) -> AsyncGenerator[AgentEvent]:
+        self._begin()
+        try:
+            try:
+                server = await self._open()
+                if self._stopping:  # a stop that came in while the server was starting
+                    await self._discard()
+                    yield self._stopped()
+                    return
+                for event in await self._load_thread(server):
+                    yield event
+                params, skills = self._turn_params(text, attachments)
+                server.drain()
+                reply = await server.request("turn/start", params)
+            except (AppServerError, OSError) as exc:
+                await self._discard()
+                if self._stopping:  # the stop closed the server under the request
+                    yield self._stopped()
+                else:
+                    yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't start the turn: {exc}"})
+                return
+            self._skills_sent = skills
+            parser = TurnParser(self._session_id or "", (reply.get("turn") or {}).get("id") or "")
+            self._running = (parser.thread, parser.turn)
+            async for event in self._follow(server, parser):
+                yield event
+        finally:
+            self._end()
+
+    def summarize(self, prompt: str, instructions: str) -> AsyncGenerator[AgentEvent]:
+        return self._summary(prompt, instructions)
+
+    async def _summary(self, prompt: str, instructions: str) -> AsyncGenerator[AgentEvent]:
+        """An ephemeral, read-only thread on a short-lived server: no session file, the session's thread untouched."""
+        server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout)
+        self._oneoff = server
+        try:
+            try:
+                await server.start()
+                started = await server.request("thread/start", {
+                    **self._thread_settings("read-only", instructions), "ephemeral": True})
+                thread = (started.get("thread") or {}).get("id") or ""
+                reply = await server.request("turn/start", _without_none({
+                    "threadId": thread, "input": [_text(prompt)], "model": self.model, "approvalPolicy": "never",
+                    "sandboxPolicy": {"type": "readOnly"}}))
+            except (AppServerError, OSError) as exc:
+                yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't start the summary: {exc}"})
+                return
+            async for event in self._follow(server, TurnParser(thread, (reply.get("turn") or {}).get("id") or "")):
+                yield event
+        finally:
+            self._oneoff = None
+            await server.close()
+
+    async def _follow(self, server: AppServer, parser: "TurnParser") -> AsyncGenerator[AgentEvent]:
+        """The turn's events until it ends; an interrupted turn, or a server that exits, ends it here."""
+        async for message in server.notifications():
+            for event in parser.parse(message):
+                yield event
+            if parser.finished:
+                break
+        if parser.finished and parser.status != "interrupted":
+            return
+        # Interrupted (its commands may still run) or the server exited: no command may outlive the turn.
+        exited = not parser.finished
+        if exited or parser.open_commands:
+            code, stderr = await server.exit_details() if exited else (None, "")
+            await self._drop(server)
+        for event in parser.close_open():
+            yield event
+        if parser.tokens:
+            yield parser.usage_event()
+        if self._stopping:
+            yield self._stopped()
+        elif not exited:
+            yield AgentEvent(EventType.ERROR, {"message": "Codex interrupted the turn"})
+        else:
+            yield AgentEvent(EventType.ERROR, {"message": f"Codex's app server exited with code {code} before the "
+                                                          "turn finished", "stderr": stderr})
 
     @staticmethod
-    def _attach(prompt: str, attachments: Sequence[Attachment]) -> tuple[list[str], str]:
-        """Images go with `--image` (new and resumed turns, codex-cli 0.164.0); every attachment is listed in the
-        prompt by path with its text copy, which Codex reads with its shell.
+    def _stopped() -> AgentEvent:
+        return AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
 
-        `exec --image` takes several values (clap `num_args(1..)`): everything after it up to the next flag is an
-        image, the prompt's `-` included. So the images go right after `--json`, and the options that follow
-        always start with a flag (`--skip-git-repo-check`), which ends the list. Stored names have no commas either,
-        which `--image` would split on."""
-        images = [a for a in attachments if a.is_image and Path(a.path).is_file()]
-        args = [arg for image in images for arg in ("--image", image.path)]
-        return args, with_files(prompt, attachments, attached={a.id for a in images})
+    async def stop(self) -> None:
+        """Interrupt the running turn; kill the server's process tree if it doesn't end in a few seconds (a running
+        command or a command's turn, which has no interrupt of its own). The next message resumes the thread."""
+        if self._oneoff is not None:
+            self._stopping = True
+            await self._oneoff.close()
+        if not self._busy:
+            return
+        self._stopping = True
+        server, running = self._server, self._running
+        if server is not None and running is not None:
+            with contextlib.suppress(AppServerError):
+                await server.request("turn/interrupt", {"threadId": running[0], "turnId": running[1]},
+                                     timeout=STOP_GRACE)
+            deadline = time.monotonic() + STOP_GRACE
+            while self._busy and self._running == running and time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+            if self._running != running:
+                return  # ended (the turn closes the server itself if a command was left running)
+        await self._discard()
+
+    async def close(self) -> None:
+        """End the session's app server (session deleted, handed off, idle or the backend stopping)."""
+        self._cancel_idle()
+        await self._discard()
 
     def run_command(self, command: str) -> AsyncGenerator[AgentEvent]:
-        """One of Codex's commands (`codex_commands.COMMANDS`) through its app server, which `exec` lacks."""
+        """One of Codex's commands (`codex_commands.COMMANDS`), on the session's app server."""
         name, _, rest = command.strip().removeprefix("/").partition(" ")
-        if self._proc is not None:
+        if self._busy:
             raise RuntimeError("A turn is already running")
         return codex_commands.run(self, name, rest.strip())
 
-    def server_config(self) -> list[str]:
-        """The same settings as a turn, as `-c` overrides for `codex app-server`."""
-        config = [
-            "-c", f"sandbox_mode={json.dumps(self.sandbox)}",
-            "-c", 'approval_policy="never"',
-            "-c", f"developer_instructions={toml_value(self._turn_instructions())}",
-            *self._writable_roots(),
-        ]
-        if self.model:
-            config += ["-c", f"model={json.dumps(self.model)}"]
-        if self.effort:
-            config += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
-        return config
+    # --- The session's server -------------------------------------------------------------------------
 
-    def summarize(self, prompt: str, instructions: str) -> AsyncGenerator[AgentEvent]:
-        # Read-only and not saved: no session file, so no thread to resume and no usage meter update.
-        return self._stream(
-            ["exec", "--json", "--ephemeral", *self._options("read-only", instructions, effort=False), "-"], prompt, TurnParser()
-        )
+    def _begin(self) -> None:
+        if self._busy:
+            raise RuntimeError("A turn is already running")
+        self._busy = True
+        self._stopping = False
+        self._cancel_idle()
 
-    def _options(
-        self, sandbox: str | None = None, instructions: str | None = None, effort: bool = True
-    ) -> list[str]:
-        turn = instructions is None  # a session turn, not a one-off summary with its own instructions
-        if instructions is None:
-            instructions = self._turn_instructions()
-        options = [
-            # The user picked the folder in the hub; Codex's own git-repo guard would only block non-git folders.
-            "--skip-git-repo-check",
-            "-c", f"sandbox_mode={json.dumps(sandbox or self.sandbox)}",
-            "-c", 'approval_policy="never"',
-            "-c", f"developer_instructions={toml_value(instructions)}",
-            *(self._writable_roots() if turn else []),
-        ]
-        if self.model:
-            options += ["--model", self.model]
-        if effort and self.effort:
-            options += ["-c", f"model_reasoning_effort={json.dumps(self.effort)}"]
-        return options
-
-    def _turn_instructions(self) -> str:
-        """HEADLESS_PROMPT, the library's skills, then the outputs folder and hub-doc."""
-        parts = [HEADLESS_PROMPT, self.skill_instructions,
-                 self.documents.instructions("Codex") if self.documents is not None else None]
-        return "\n\n".join(part for part in parts if part)
-
-    def _writable_roots(self) -> list[str]:
-        """The outputs folder as the sandbox's one extra writable root, never the whole session folder (the sandbox
-        could then clear an original's read-only flag, probe 2026-11-21). The value is TOML: a JSON string escapes a
-        Windows path's backslashes the way TOML reads them (a bare backslash would be an invalid escape)."""
-        if self.documents is None:
-            return []
-        return ["-c", f"sandbox_workspace_write.writable_roots={toml_value([str(self.documents.outputs)])}"]
-
-    async def _on_event(self, event: AgentEvent) -> None:
-        if event.type is EventType.STARTED and event.data.get("session_id"):
-            self._session_id = event.data["session_id"]
-        # A patch reports only its files, so the hub reads them right after it was applied to work out the diff.
-        if event.type is EventType.TOOL_RESULT and "changes" in event.data:
-            event.data["diffs"] = await asyncio.to_thread(self._snapshots.capture, event.data.pop("changes"))
-
-    async def _after_turn(self) -> list[AgentEvent]:
-        if self._session_id is None:
-            return []
-        events = []
-        model = await asyncio.to_thread(read_model, self.codex_home, self._session_id)
-        if model:
-            events.append(AgentEvent(EventType.MODEL, {"model": model}))
-        limits = await asyncio.to_thread(read_rate_limits, self.codex_home, self._session_id)
-        if limits:
-            events.append(rate_limit_event(limits))
-        return events
-
-
-def read_rate_limits(codex_home: Path, thread_id: str) -> dict[str, Any] | None:
-    """The usage windows from the thread's latest token_count, or None if they can't be found."""
-    payload = _last_payload(codex_home, thread_id, "token_count", whole_file=False)
-    limits = (payload or {}).get("rate_limits")
-    return limits if isinstance(limits, dict) else None
-
-
-def read_model(codex_home: Path, thread_id: str) -> str | None:
-    """The model of the thread's latest turn (its turn_context), so a default model can be named."""
-    model = (_last_payload(codex_home, thread_id, "turn_context", whole_file=True) or {}).get("model")
-    return model if isinstance(model, str) and model else None
-
-
-def _last_payload(codex_home: Path, thread_id: str, kind: str, whole_file: bool) -> dict[str, Any] | None:
-    """The payload of the last `kind` line in the thread's session file, looking in its tail first.
-
-    A turn_context starts each turn, so a turn with large outputs can push it out of the
-    tail; `whole_file` then reads the rest of the file.
-    """
-    files = sorted((codex_home / "sessions").glob(f"*/*/*/rollout-*-{thread_id}.jsonl"))
-    if not files:
-        return None
-    try:
-        with files[-1].open("rb") as f:
-            size = f.seek(0, os.SEEK_END)
-            f.seek(max(0, size - ROLLOUT_TAIL))
-            found = _find_last(f.read(), kind)
-            if found is None and whole_file and size > ROLLOUT_TAIL:
-                f.seek(0)
-                found = _find_last(f.read(), kind)
-    except OSError:
-        return None
-    return found
-
-
-def _find_last(data: bytes, kind: str) -> dict[str, Any] | None:
-    marker = f'"{kind}"'.encode()
-    for line in reversed(data.splitlines()):
-        if marker not in line:
-            continue
+    def _end(self) -> None:
+        self._busy = False
+        self._running = None
+        if self._server is None or not self.idle_timeout:
+            return
         try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            continue  # the first line of the tail can be cut off
-        if not isinstance(record, dict):
-            continue
-        payload = record.get("payload")
-        # token_count is an event_msg payload type; turn_context is a record type of its own.
-        if isinstance(payload, dict) and kind in (record.get("type"), payload.get("type")):
-            return payload
-    return None
+            self._idle_task = asyncio.get_running_loop().create_task(self._close_when_idle())
+        except RuntimeError:
+            pass  # no event loop (a generator closed by garbage collection)
+
+    def _cancel_idle(self) -> None:
+        if self._idle_task is not None and not self._idle_task.done():
+            self._idle_task.cancel()
+        self._idle_task = None
+
+    async def _close_when_idle(self) -> None:
+        await asyncio.sleep(self.idle_timeout)
+        server, self._server = self._server, None
+        if server is not None:
+            await asyncio.shield(server.close())
+
+    async def _open(self) -> AppServer:
+        """The session's app server, started (with the turns' environment) if it isn't running."""
+        if self._server is not None and not self._server.alive:
+            await self._discard()
+        if self._server is None:
+            server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout)
+            await server.start()
+            self._server = server
+        return self._server
+
+    async def _drop(self, server: AppServer) -> None:
+        if self._server is server:
+            self._server = None
+        await server.close()
+
+    async def _discard(self) -> None:
+        if self._server is not None:
+            await self._drop(self._server)
+
+    async def _load_thread(self, server: AppServer) -> list[AgentEvent]:
+        """Start the session's thread, or resume it in a server that hasn't loaded it; STARTED/MODEL with its model."""
+        if self._session_id is None:
+            reply = await server.request("thread/start", self._thread_settings())
+            thread = (reply.get("thread") or {}).get("id")
+            if not thread:
+                raise AppServerError("Codex didn't start a thread")
+            self._session_id, self._loaded_on = thread, server
+            return [AgentEvent(EventType.STARTED, _without_none({"session_id": thread, "model": reply.get("model")}),
+                               raw=reply)]
+        if self._loaded_on is server:
+            return []
+        reply = await server.request("thread/resume", {"threadId": self._session_id, "excludeTurns": True,
+                                                       **self._thread_settings()})
+        self._loaded_on = server
+        return [AgentEvent(EventType.MODEL, {"model": reply["model"]})] if reply.get("model") else []
+
+    def _thread_settings(self, sandbox: str | None = None, instructions: str | None = None) -> dict[str, Any]:
+        return _without_none({
+            "cwd": str(self.cwd), "model": self.model, "approvalPolicy": "never", "sandbox": sandbox or self.sandbox,
+            # Fixed for the session (a thread keeps its first ones): HEADLESS_PROMPT, the outputs folder and hub-doc.
+            "developerInstructions": instructions or agent_instructions(self.documents, "Codex"),
+        })
+
+    def _turn_params(self, text: str, attachments: Sequence[Attachment]) -> tuple[dict[str, Any], str]:
+        """`turn/start`'s params, and the skills block they bring Codex up to date with.
+
+        Images go as `localImage` items; every attachment is listed in the text by path with its text copy, which
+        Codex reads with its shell. The skills block leads the input when it changed since the last turn."""
+        images = [a for a in attachments if a.is_image and Path(a.path).is_file()]
+        skills = self.skill_instructions or ""
+        items = []
+        if skills != (self._skills_sent if self._skills_sent is not None else ""):
+            items.append(_text(skills or NO_SKILLS))
+        items.append(_text(with_files(text, attachments, attached={a.id for a in images})))
+        items += [{"type": "localImage", "path": a.path} for a in images]
+        params = _without_none({"threadId": self._session_id, "input": items, "model": self.model,
+                                "effort": self.effort, "approvalPolicy": "never",
+                                "sandboxPolicy": self._sandbox_policy()})
+        return params, skills
+
+    def _sandbox_policy(self) -> dict[str, Any]:
+        """The thread doesn't keep writable roots, so every turn sends them: the outputs folder is the one extra root,
+        never the whole session folder (the sandbox could then clear an original's read-only flag, probe 2026-11-21).
+        %TEMP% stays writable, as under `codex exec` before (hub-doc's Office lock folder and many tools need it)."""
+        if self.sandbox == "read-only":
+            return {"type": "readOnly"}
+        if self.sandbox == "danger-full-access":
+            return {"type": "dangerFullAccess"}
+        roots = [str(self.documents.outputs)] if self.documents is not None else []
+        return {"type": "workspaceWrite", "writableRoots": roots, "networkAccess": False,
+                "excludeTmpdirEnvVar": False, "excludeSlashTmp": False}
 
 
-def rate_limit_event(limits: dict[str, Any]) -> AgentEvent:
-    """The same RATE_LIMIT shape the Claude adapter emits."""
+def _text(text: str) -> dict[str, Any]:
+    return {"type": "text", "text": text}
+
+
+def _without_none(values: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if value is not None}
+
+
+def is_usage_limit(error: dict[str, Any] | None) -> bool:
+    """Whether a `TurnError` is the plan's usage limit (by its code, never its text)."""
+    return isinstance(error, dict) and error.get("codexErrorInfo") == USAGE_LIMIT
+
+
+def limit_reached(snapshot: dict[str, Any]) -> bool:
+    """Whether an `account/rateLimits/updated` snapshot says the plan's limit is reached."""
+    return bool(snapshot.get("rateLimitReachedType"))
+
+
+def turn_failure(error: dict[str, Any], fallback: str, reached: bool = False) -> AgentEvent:
+    """A failed turn's (or command turn's) event: LIMIT_REACHED for the plan's usage limit, known by the error's code
+    or a snapshot that said the limit is `reached` during the turn, never by the text; else ERROR. A short-term
+    `rateLimitExceeded` is an ERROR: it isn't the plan's window, and handing off would burn the chain."""
+    message = error.get("message") or fallback
+    limit = is_usage_limit(error) or reached
+    return AgentEvent(EventType.LIMIT_REACHED if limit else EventType.ERROR, {"message": message})
+
+
+def rate_limit_event(snapshot: dict[str, Any]) -> AgentEvent:
+    """The app server's rate-limit snapshot as the same RATE_LIMIT shape the Claude adapter emits. Nothing about
+    the account is kept (`raw` stays empty)."""
     windows = {}
     for key in ("primary", "secondary"):
-        window = limits.get(key)
-        if isinstance(window, dict) and isinstance(window.get("used_percent"), int | float):
-            minutes = window.get("window_minutes")
+        window = snapshot.get(key)
+        if isinstance(window, dict) and isinstance(window.get("usedPercent"), int | float):
+            minutes = window.get("windowDurationMins")
             windows[WINDOW_NAMES.get(minutes, f"{minutes}m")] = {
-                "utilization": window["used_percent"] / 100,
-                "resets_at": window.get("resets_at"),
+                "utilization": window["usedPercent"] / 100,
+                "resets_at": window.get("resetsAt"),
             }
-    reached = limits.get("rate_limit_reached_type")
-    return AgentEvent(
-        EventType.RATE_LIMIT,
-        {
-            "status": "rejected" if reached else "allowed",
-            "rate_limit_type": reached,
-            "resets_at": (limits.get("primary") or {}).get("resets_at"),
-            "windows": windows,
-            "plan_type": limits.get("plan_type"),
-        },
-        raw=limits,
-    )
+    reached = snapshot.get("rateLimitReachedType")
+    return AgentEvent(EventType.RATE_LIMIT, {
+        "status": "rejected" if reached else "allowed",
+        "rate_limit_type": reached,
+        "resets_at": (snapshot.get("primary") or {}).get("resetsAt"),
+        "windows": windows,
+        "plan_type": snapshot.get("planType"),
+    })
 
 
 class TurnParser:
-    """Turns `codex exec --json` lines into shared AgentEvents for one turn."""
+    """Turns one app-server turn's notifications into shared AgentEvents (other threads' and turns' are skipped)."""
 
-    def __init__(self) -> None:
+    def __init__(self, thread: str, turn: str) -> None:
+        self.thread, self.turn = thread, turn
         self.finished = False
-        self._limit_reported = False
+        self.status: str | None = None
+        self.tokens: dict[str, int] = {}  # the sum of this turn's model calls' `last` usage
+        self._open: dict[str, dict[str, Any]] = {}  # tool items started and not completed
+        self._failure_reported = False
+        self._retry_noted = False  # one notice per turn for Codex's own retries
+        self._limit_reached = False  # the latest rate-limit snapshot says the plan's limit is reached
+        self._last_limits: dict[str, Any] | None = None
         self._last_message = ""
-        self._started_items: set[str] = set()
         self._last_plan: list[dict[str, str]] | None = None
-        # Item ids repeat every turn, so tool ids get a per-turn prefix to stay unique in a session.
-        self._turn = uuid.uuid4().hex[:8]
         self._began = time.monotonic()
 
-    def feed(self, line: bytes) -> list[AgentEvent]:
-        text = line.decode("utf-8", "replace").strip()
-        if not text:
+    @property
+    def open_commands(self) -> bool:
+        return any(item.get("type") == "commandExecution" for item in self._open.values())
+
+    def parse(self, message: dict[str, Any]) -> list[AgentEvent]:
+        method, params = message.get("method"), message.get("params") or {}
+        if params.get("threadId") not in (None, self.thread) or params.get("turnId") not in (None, self.turn):
             return []
-        try:
-            raw = json.loads(text)
-        except json.JSONDecodeError:
-            return [AgentEvent(EventType.ERROR, {"message": "Unparseable output line", "line": text[:2000]})]
-        events = self.parse(raw)
-        if events:
-            events[0].raw = raw
+        events = self._events(method, params)
+        if events and events[0].type is not EventType.RATE_LIMIT:
+            events[0].raw = message
         return events
 
-    def parse(self, raw: dict[str, Any]) -> list[AgentEvent]:
-        match raw.get("type"):
-            case "thread.started":
-                return [AgentEvent(EventType.STARTED, {"session_id": raw.get("thread_id")})]
-            case "item.started" | "item.updated" | "item.completed" if (raw.get("item") or {}).get("type") == "todo_list":
-                return self._plan(raw["item"])
-            case "item.started":
-                return self._item_started(raw.get("item") or {})
-            case "item.completed":
-                return self._item_completed(raw.get("item") or {})
-            case "turn.completed":
-                return self._turn_completed(raw)
-            case "turn.failed":
-                self.finished = True
-                return self._failure((raw.get("error") or {}).get("message") or "Turn failed")
+    def _events(self, method: str | None, params: dict[str, Any]) -> list[AgentEvent]:
+        match method:
+            case "item/started":
+                return self._item_started(params.get("item") or {})
+            case "item/completed":
+                return self._item_completed(params.get("item") or {})
+            case "turn/plan/updated":
+                steps = params.get("plan") or []
+                return self._plan_event([{"text": s.get("step") or "", "status": PLAN_STATUS.get(s.get("status"), "pending")}
+                                         for s in steps])
+            case "thread/tokenUsage/updated":
+                last = (params.get("tokenUsage") or {}).get("last") or {}
+                for key, value in last.items():
+                    if isinstance(value, int):
+                        self.tokens[key] = self.tokens.get(key, 0) + value
+            case "account/rateLimits/updated":
+                return self._limits(params.get("rateLimits") or {})
+            case "model/rerouted" if params.get("toModel"):
+                return [AgentEvent(EventType.MODEL, {"model": params["toModel"]})]
             case "error":
-                return self._failure(raw.get("message") or "Unknown error")
-        # turn.started, other item.updated events and anything new are not shown in the UI.
+                error = params.get("error") or {}
+                if params.get("willRetry"):
+                    # Codex retries on its own (up to 5 times per attempt, seen without a login); the turn goes on.
+                    if self._retry_noted:
+                        return []
+                    self._retry_noted = True
+                    return [AgentEvent(EventType.NOTICE, {"message": f"Codex is retrying: {error.get('message')}",
+                                                          "reason": "retrying"})]
+                return self._failure(error)
+            case "turn/completed":
+                return self._turn_completed(params.get("turn") or {})
+        # turn/started, deltas, thread/started and anything new are not shown in the UI.
         return []
 
     def _item_started(self, item: dict[str, Any]) -> list[AgentEvent]:
-        if item.get("type") not in (*TOOL_NAMES, "mcp_tool_call"):
+        if item.get("type") not in TOOL_ITEMS:
             return []
-        self._started_items.add(item.get("id", ""))
+        self._open[item.get("id", "")] = item
         return [self._tool_use(item)]
 
     def _item_completed(self, item: dict[str, Any]) -> list[AgentEvent]:
         match item.get("type"):
-            case "agent_message":
+            case "agentMessage":
+                # Commentary mid-turn and the final answer alike; the markers belong on the final answer.
                 self._last_message = item.get("text") or ""
                 text, plan = split_plan(self._last_message.replace(NEEDS_INPUT_MARKER, "").rstrip())
                 events = [AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None})] if text else []
                 return [*events, *self._plan_event(plan)] if plan else events
-            case "error":
-                return [AgentEvent(EventType.ERROR, {"message": item.get("message") or "Error"})]
-            case kind if kind in TOOL_NAMES or kind == "mcp_tool_call":
+            case "plan":
+                plan = split_plan(f"{PLAN_MARKER}\n{item.get('text') or ''}")[1]
+                return self._plan_event(plan) if plan else []
+            case "contextCompaction":
+                return [AgentEvent(EventType.NOTICE, {"message": "Codex compacted the conversation on its own",
+                                                      "reason": "compacted", "trigger": "auto",
+                                                      "pre_tokens": None, "post_tokens": None})]
+            case kind if kind in TOOL_ITEMS:
                 # Quick items can arrive completed without a started event.
-                events = [] if item.get("id") in self._started_items else [self._tool_use(item)]
+                events = [] if self._open.pop(item.get("id", ""), None) else [self._tool_use(item)]
                 return [*events, self._tool_result(item)]
-        # reasoning is not shown, like Claude's thinking.
+        # userMessage (the user's own input echoed back) and reasoning are not shown, like Claude's thinking.
         return []
 
-    def _plan(self, item: dict[str, Any]) -> list[AgentEvent]:
-        """Codex's to-do list as a plan event, each time it changes."""
-        steps = [(entry.get("text") or "", bool(entry.get("completed"))) for entry in item.get("items") or []]
-        return self._plan_event(plan_items(steps))
-
     def _plan_event(self, items: list[dict[str, str]]) -> list[AgentEvent]:
-        """A plan event, from the to-do list or a message's checklist, only when the plan changed."""
+        """A plan event, from Codex's plan or a message's checklist, only when the plan changed."""
         if items == self._last_plan:
             return []
         self._last_plan = items
         return [AgentEvent(EventType.PLAN, {"items": items})]
 
+    def _limits(self, snapshot: dict[str, Any]) -> list[AgentEvent]:
+        self._limit_reached = limit_reached(snapshot)
+        if snapshot == self._last_limits:
+            return []
+        self._last_limits = snapshot
+        return [rate_limit_event(snapshot)]
+
     def _tool_use(self, item: dict[str, Any]) -> AgentEvent:
         kind = item.get("type")
-        if kind == "command_execution":
-            name, tool_input = TOOL_NAMES[kind], {"command": _unwrap_shell(item.get("command") or "")}
-        elif kind == "file_change":
-            changes = item.get("changes") or []
-            name, tool_input = TOOL_NAMES[kind], {"path": ", ".join(c.get("path", "") for c in changes), "changes": changes}
-        elif kind == "web_search":
-            name, tool_input = TOOL_NAMES[kind], {"query": item.get("query")}
+        if kind == "commandExecution":
+            tool_input: dict[str, Any] = {"command": _unwrap_shell(item.get("command") or "")}
+        elif kind == "fileChange":
+            changes = [{"path": c.get("path", ""), "kind": _change_kind(c)} for c in item.get("changes") or []]
+            tool_input = {"path": ", ".join(c["path"] for c in changes), "changes": changes}
+        elif kind == "webSearch":
+            tool_input = {"query": item.get("query")}
         else:
-            name, tool_input = f"mcp__{item.get('server')}__{item.get('tool')}", item.get("arguments") or {}
-        return AgentEvent(
-            EventType.TOOL_USE,
-            {"tool_use_id": self._tool_id(item), "name": name, "input": tool_input, "parent_tool_use_id": None},
-        )
+            tool_input = item.get("arguments") or {}
+        name = TOOL_NAMES.get(kind) or f"mcp__{item.get('server')}__{item.get('tool')}"
+        return AgentEvent(EventType.TOOL_USE, {"tool_use_id": item.get("id"), "name": name, "input": tool_input,
+                                               "parent_tool_use_id": None})
 
     def _tool_result(self, item: dict[str, Any]) -> AgentEvent:
         kind = item.get("type")
-        failed = item.get("status") == "failed"
+        failed = item.get("status") in ("failed", "declined")
         extra: dict[str, Any] = {}
-        if kind == "command_execution":
-            failed = failed or item.get("exit_code") not in (0, None)
-            content = item.get("aggregated_output") or ""
-            extra["exit_code"] = item.get("exit_code")
-        elif kind == "file_change":
-            content = "\n".join(f"{c.get('kind')}: {c.get('path')}" for c in item.get("changes") or [])
-            # Replaced by `diffs` in CodexAdapter._on_event.
-            extra["changes"] = item.get("changes") or []
-        elif kind == "mcp_tool_call":
+        if kind == "commandExecution":
+            failed = failed or item.get("exitCode") not in (0, None)
+            content = item.get("aggregatedOutput") or ""
+            extra["exit_code"] = item.get("exitCode")
+        elif kind == "fileChange":
+            changes = item.get("changes") or []
+            content = "\n".join(f"{_change_kind(c)}: {c.get('path')}" for c in changes)
+            extra["diffs"] = [_diff(c) for c in changes if isinstance(c.get("path"), str)]
+        elif kind == "mcpToolCall":
             failed = failed or bool(item.get("error"))
             content = json.dumps(item.get("error") or item.get("result"), ensure_ascii=False)
         else:
             content = ""
-        return AgentEvent(
-            EventType.TOOL_RESULT,
-            {
-                "tool_use_id": self._tool_id(item),
-                "is_error": failed,
-                "content": content,
-                "parent_tool_use_id": None,
-                **extra,
-            },
-        )
+        return AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item.get("id"), "is_error": failed,
+                                                  "content": content, "parent_tool_use_id": None, **extra})
 
-    def _tool_id(self, item: dict[str, Any]) -> str:
-        return f"{self._turn}-{item.get('id')}"
-
-    def _turn_completed(self, raw: dict[str, Any]) -> list[AgentEvent]:
-        self.finished = True
-        events = [
-            AgentEvent(
-                EventType.USAGE,
-                {
-                    "usage": raw.get("usage"),
-                    # Codex reports the thread's running total, not this turn's tokens.
-                    "cumulative": True,
-                    "duration_ms": round((time.monotonic() - self._began) * 1000),
-                },
-            )
-        ]
-        text = split_plan(self._last_message)[0]
-        if text.rstrip().endswith(NEEDS_INPUT_MARKER):
-            events.append(AgentEvent(EventType.QUESTION, {"text": text.replace(NEEDS_INPUT_MARKER, "").rstrip()}))
-        else:
-            events.append(AgentEvent(EventType.COMPLETED, {"text": text}))
+    def close_open(self) -> list[AgentEvent]:
+        """Tool cards the turn left open (an interrupted command gets no `item/completed`), closed as errors."""
+        events = [AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item_id, "is_error": True,
+                                                     "content": "Stopped before it finished",
+                                                     "parent_tool_use_id": None})
+                  for item_id in self._open]
+        self._open.clear()
         return events
 
-    def _failure(self, message: str) -> list[AgentEvent]:
-        if LIMIT_TEXT.search(message):
-            # The same limit can arrive as an `error` event and again as `turn.failed`.
-            if self._limit_reported:
-                return []
-            self._limit_reported = True
-            return [AgentEvent(EventType.LIMIT_REACHED, {"message": message})]
-        return [AgentEvent(EventType.ERROR, {"message": message})]
+    def usage_event(self) -> AgentEvent:
+        """This turn's own tokens (not a running total: `total` restarts with each server)."""
+        usage = {"input_tokens": self.tokens.get("inputTokens", 0),
+                 "cached_input_tokens": self.tokens.get("cachedInputTokens", 0),
+                 "output_tokens": self.tokens.get("outputTokens", 0),
+                 "reasoning_output_tokens": self.tokens.get("reasoningOutputTokens", 0)}
+        return AgentEvent(EventType.USAGE, {"usage": usage, "cumulative": False,
+                                            "duration_ms": round((time.monotonic() - self._began) * 1000)})
+
+    def _turn_completed(self, turn: dict[str, Any]) -> list[AgentEvent]:
+        if turn.get("id") not in (None, self.turn):
+            return []
+        self.finished, self.status = True, turn.get("status")
+        if self.status == "interrupted":
+            return []  # the adapter ends it (TurnParser.close_open, then a stop)
+        if self.status == "failed":
+            usage = [self.usage_event()] if self.tokens else []
+            return [*self.close_open(), *usage, *self._failure(turn.get("error") or {"message": "The turn failed"})]
+        text = split_plan(self._last_message)[0]
+        if text.rstrip().endswith(NEEDS_INPUT_MARKER):
+            end = AgentEvent(EventType.QUESTION, {"text": text.replace(NEEDS_INPUT_MARKER, "").rstrip()})
+        else:
+            end = AgentEvent(EventType.COMPLETED, {"text": text})
+        return [*self.close_open(), self.usage_event(), end]
+
+    def _failure(self, error: dict[str, Any]) -> list[AgentEvent]:
+        # The same failure arrives as an `error` notification and again as `turn.error`.
+        if self._failure_reported:
+            return []
+        self._failure_reported = True
+        return [turn_failure(error, "Codex reported an error", self._limit_reached)]
+
+
+def _change_kind(change: dict[str, Any]) -> str:
+    kind = change.get("kind")
+    kind = kind.get("type") if isinstance(kind, dict) else kind
+    return kind if kind in ("add", "update", "delete") else "update"
+
+
+def _diff(change: dict[str, Any]) -> dict[str, Any]:
+    """A change's own diff in the hub's shape: Codex gives an update as a hunk, an add as the new content."""
+    kind, diff = _change_kind(change), change.get("diff")
+    if not isinstance(diff, str):
+        return file_diff(change["path"], kind, None)
+    if not diff.startswith("@@"):
+        if kind == "add":
+            diff = hunks("", diff)
+        elif kind == "delete":
+            diff = hunks(diff, "")
+    return file_diff(change["path"], kind, diff.rstrip("\n"))
 
 
 def _unwrap_shell(command: str) -> str:

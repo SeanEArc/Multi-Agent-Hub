@@ -12,8 +12,8 @@ Skills shared from the user's own Claude or Codex folders are linked, not copied
 so edits carry over, and the skill shows as missing if the folder goes away.
 
 How each agent gets library skills: Claude through `--plugin-dir` (named `hub:<name>`), Codex through a
-list in `developer_instructions` (its own skills work the same way: it reads the `SKILL.md` when a task
-matches), and the local model through the same list in its system prompt plus read access to the folders.
+list at the top of a turn's input when it changes (its own skills work the same way: it reads the `SKILL.md`
+when a task matches), and the local model through the same list in its system prompt plus read access to the folders.
 A skill picked from the composer's `/` menu is spelled out in the prompt (`expand_command`), so it works
 without relying on the model to find it. Nothing in a skill runs when it is imported.
 """
@@ -364,7 +364,7 @@ class SkillLibrary:
                 _link_folder(skill.path, links / skill.name)
 
     def instructions(self, agent: AgentKind) -> str | None:
-        """The list of library skills for Codex's developer instructions or the local model's system prompt."""
+        """The list of library skills for Codex's turn input or the local model's system prompt."""
         skills = self.for_agent(agent)
         if not skills:
             return None

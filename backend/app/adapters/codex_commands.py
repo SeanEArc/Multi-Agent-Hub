@@ -1,9 +1,11 @@
-"""Codex's commands, run through its app server (revision 4): `/compact`, `/context`, `/usage`, `/review` (also
-`/code-review`), `/status` and `/mcp`. Each streams the same `AgentEvent`s as a turn, ending in `COMPLETED`.
+"""Codex's commands, run on the session's app server (revision 4; the session's own server since revision 11):
+`/compact`, `/context`, `/usage`, `/review` (also `/code-review`), `/status` and `/mcp`. Each streams the same
+`AgentEvent`s as a turn, ending in `COMPLETED`.
 
-`codex exec` handles none of Codex's slash commands, so `CodexAdapter.run_command` comes here instead of starting a
-turn. A command that needs a conversation runs on the session's thread; `/review` before there is one runs on a
-throwaway (ephemeral) thread, so the waiting brief still goes with the first message.
+Codex's slash commands are protocol methods, not prompts, so `CodexAdapter.run_command` comes here instead of
+starting a turn. A command that needs a conversation runs on the session's thread (resumed first in a new server);
+`/review` before there is one runs on a throwaway (ephemeral) thread, so the waiting brief still goes with the first
+message. A limit is known by `codexErrorInfo`, like a turn's.
 """
 
 import asyncio
@@ -29,27 +31,24 @@ async def run(adapter: "CodexAdapter", name: str, rest: str) -> AsyncGenerator[A
     """Run `/name rest` for the adapter's session and stream its events."""
     if name not in COMMANDS:
         raise ValueError(f"Codex has no /{name} the hub can run")
-    from app.adapters.codex import LIMIT_TEXT  # codex.py imports this module
-
-    adapter._stopping = False
+    adapter._begin()
     try:
-        async with AppServer(adapter._command, adapter.cwd, adapter.runner, adapter.server_config(),
-                             adapter._env()) as server:
-            adapter._proc = server._proc  # so Stop kills it, like a turn
-            async for event in _COMMANDS[name](adapter, server, rest):
-                yield event
+        server = await adapter._open()
+        if adapter._stopping:  # a stop that came in while the server was starting
+            await adapter._discard()
+            yield adapter._stopped()
+            return
+        async for event in _COMMANDS[name](adapter, server, rest):
+            yield event
     except AppServerError as exc:
-        message = str(exc)
         if adapter._stopping:
-            yield AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
-        elif LIMIT_TEXT.search(message):
-            yield AgentEvent(EventType.LIMIT_REACHED, {"message": message})
+            yield adapter._stopped()
         else:
-            yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't run /{name}: {message}"})
+            yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't run /{name}: {exc}"})
     except OSError as exc:
         yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't run /{name}: {exc}"})
     finally:
-        adapter._proc = None
+        adapter._end()
 
 
 # --- The commands --------------------------------------------------------------------------------
@@ -57,8 +56,9 @@ async def run(adapter: "CodexAdapter", name: str, rest: str) -> AsyncGenerator[A
 
 async def _compact(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     thread = _thread(adapter)
-    await server.request("thread/resume", {"threadId": thread, "excludeTurns": True})
+    await adapter._load_thread(server)
     before = await _token_usage(server, thread)
+    server.drain()
     await server.request("thread/compact/start", {"threadId": thread})
     failure = await _wait_for_turn(adapter, server, thread)
     if failure:
@@ -79,9 +79,10 @@ async def _context(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asy
 
 
 async def _usage(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
-    limits = await server.request("account/rateLimits/read")
-    snapshot = limits.get("rateLimits") or {}
-    yield rate_limit_event_from(snapshot)
+    from app.adapters.codex import rate_limit_event
+
+    snapshot = (await server.request("account/rateLimits/read")).get("rateLimits") or {}
+    yield rate_limit_event(snapshot)
     for event in _report("## Codex usage\n\n" + _usage_lines(snapshot)):
         yield event
 
@@ -96,8 +97,10 @@ async def _status(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asyn
         f"- **Thread:** `{adapter.native_session_id}`" if adapter.native_session_id else "- **Thread:** not started yet",
         f"- {await _context_line(adapter, server)}",
     ]
+    from app.adapters.codex import rate_limit_event
+
     snapshot = (await server.request("account/rateLimits/read")).get("rateLimits") or {}
-    yield rate_limit_event_from(snapshot)
+    yield rate_limit_event(snapshot)
     for event in _report("\n".join(lines) + "\n\n**Usage**\n\n" + _usage_lines(snapshot)):
         yield event
 
@@ -121,9 +124,11 @@ async def _mcp(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGe
 async def _review(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     thread = adapter.native_session_id
     if thread:
-        await server.request("thread/resume", {"threadId": thread, "excludeTurns": True})
+        await adapter._load_thread(server)
     else:
-        started = await server.request("thread/start", {"cwd": str(adapter.cwd), "ephemeral": True})
+        # The hub's own sandbox and approval policy, never the user's Codex config (it could lift the sandbox); a
+        # review only reads.
+        started = await server.request("thread/start", {**adapter._thread_settings("read-only"), "ephemeral": True})
         thread = (started.get("thread") or {}).get("id")
         if not thread:
             raise AppServerError("Codex didn't start a thread for the review")
@@ -134,6 +139,7 @@ async def _review(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asyn
         target = {"type": "baseBranch", "branch": adapter.review_base}
     else:
         target = {"type": "uncommittedChanges"}
+    server.drain()
     reply = await server.request("review/start", {"threadId": thread, "target": target})
     turn_id = (reply.get("turn") or {}).get("id")
     async for event in _review_events(adapter, server, thread, turn_id):
@@ -162,7 +168,10 @@ def _report(text: str) -> list[AgentEvent]:
 
 
 async def _token_usage(server: AppServer, thread: str) -> dict[str, Any] | None:
-    """The `tokenUsage` Codex sends after a resume, if it sends one within `USAGE_WAIT` seconds."""
+    """The thread's latest `tokenUsage`: from its turns on this server, or the one Codex sends after a resume if it
+    sends one within `USAGE_WAIT` seconds."""
+    if thread in server.token_usage:
+        return server.token_usage[thread]
     deadline = time.monotonic() + USAGE_WAIT
     async for message in server.notifications(timeout=USAGE_WAIT):
         params = message.get("params") or {}
@@ -177,7 +186,7 @@ async def _context_line(adapter: "CodexAdapter", server: AppServer) -> str:
     if not adapter.native_session_id:
         return "**Context:** Codex hasn't started a conversation in this chat yet."
     thread = adapter.native_session_id
-    await server.request("thread/resume", {"threadId": thread, "excludeTurns": True})
+    await adapter._load_thread(server)
     usage = await _token_usage(server, thread)
     used = ((usage or {}).get("last") or {}).get("totalTokens")
     window = (usage or {}).get("modelContextWindow")
@@ -190,35 +199,38 @@ async def _context_line(adapter: "CodexAdapter", server: AppServer) -> str:
 
 async def _wait_for_turn(adapter: "CodexAdapter", server: AppServer, thread: str) -> AgentEvent | None:
     """Wait for the thread's running turn to end; an `ERROR`/`LIMIT_REACHED` event if it failed, else None."""
-    from app.adapters.codex import LIMIT_TEXT
+    from app.adapters.codex import limit_reached, turn_failure
 
-    error: str | None = None
+    error: dict[str, Any] = {}
+    reached = False
     async with asyncio.timeout(TURN_TIMEOUT):
         async for message in server.notifications():
             method, params = message.get("method"), message.get("params") or {}
             if params.get("threadId") not in (None, thread):
                 continue
-            if method == "error":
-                error = ((params.get("error") or {}).get("message")) or error
+            if method == "account/rateLimits/updated":
+                reached = limit_reached(params.get("rateLimits") or {})
+            elif method == "error" and not params.get("willRetry"):
+                error = params.get("error") or error
             elif method == "turn/completed":
                 turn = params.get("turn") or {}
                 if turn.get("status") == "completed":
                     return None
-                error = ((turn.get("error") or {}).get("message")) or error or f"The turn ended {turn.get('status')}"
+                error = turn.get("error") or error or {"message": f"The turn ended {turn.get('status')}"}
                 break
     if adapter._stopping:
-        return AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
-    message = error or "Codex's app server exited before finishing"
-    return AgentEvent(EventType.LIMIT_REACHED if LIMIT_TEXT.search(message) else EventType.ERROR, {"message": message})
+        return adapter._stopped()
+    return turn_failure(error, "Codex's app server exited before finishing", reached)
 
 
 async def _review_events(adapter: "CodexAdapter", server: AppServer, thread: str, turn_id: str | None
                          ) -> AsyncGenerator[AgentEvent]:
-    """The review turn's command rows and findings, in the shapes `codex exec` turns use."""
-    from app.adapters.codex import LIMIT_TEXT, _unwrap_shell
+    """The review turn's command rows and findings, in the shapes turns use."""
+    from app.adapters.codex import _unwrap_shell, limit_reached, turn_failure
 
     last_message = ""
-    error: str | None = None
+    error: dict[str, Any] = {}
+    reached = False
     started: set[str] = set()
     async with asyncio.timeout(TURN_TIMEOUT):
         async for message in server.notifications():
@@ -241,8 +253,10 @@ async def _review_events(adapter: "CodexAdapter", server: AppServer, thread: str
             elif method == "item/completed" and kind == "agentMessage" and item.get("text"):
                 last_message = item["text"]
                 yield AgentEvent(EventType.MESSAGE, {"text": last_message, "parent_tool_use_id": None})
-            elif method == "error":
-                error = ((params.get("error") or {}).get("message")) or error
+            elif method == "account/rateLimits/updated":
+                reached = limit_reached(params.get("rateLimits") or {})
+            elif method == "error" and not params.get("willRetry"):
+                error = params.get("error") or error
             elif method == "turn/completed":
                 turn = params.get("turn") or {}
                 if turn_id and turn.get("id") != turn_id:
@@ -250,35 +264,17 @@ async def _review_events(adapter: "CodexAdapter", server: AppServer, thread: str
                 if turn.get("status") == "completed":
                     yield AgentEvent(EventType.COMPLETED, {"text": last_message})
                     return
-                error = ((turn.get("error") or {}).get("message")) or error or f"The review ended {turn.get('status')}"
+                error = turn.get("error") or error or {"message": f"The review ended {turn.get('status')}"}
                 break
     if adapter._stopping:
-        yield AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
+        yield adapter._stopped()
         return
-    message = error or "Codex's app server exited before the review finished"
-    yield AgentEvent(EventType.LIMIT_REACHED if LIMIT_TEXT.search(message) else EventType.ERROR, {"message": message})
+    yield turn_failure(error, "Codex's app server exited before the review finished", reached)
 
 
 def _shell_use(item_id: str, command: str) -> AgentEvent:
     return AgentEvent(EventType.TOOL_USE, {"tool_use_id": item_id, "name": "Shell", "input": {"command": command},
                                            "parent_tool_use_id": None})
-
-
-def rate_limit_event_from(snapshot: dict[str, Any]) -> AgentEvent:
-    """The app server's rate-limit snapshot as the hub's `RATE_LIMIT` event (the same shape as after a turn)."""
-    from app.adapters.codex import rate_limit_event
-
-    def window(raw: Any) -> dict[str, Any] | None:
-        if not isinstance(raw, dict):
-            return None
-        return {"used_percent": raw.get("usedPercent"), "window_minutes": raw.get("windowDurationMins"),
-                "resets_at": raw.get("resetsAt")}
-
-    event = rate_limit_event({"primary": window(snapshot.get("primary")), "secondary": window(snapshot.get("secondary")),
-                              "rate_limit_reached_type": snapshot.get("rateLimitReachedType"),
-                              "plan_type": snapshot.get("planType")})
-    event.raw = None  # the snapshot is shown as it came; nothing about the account is kept
-    return event
 
 
 def _usage_lines(snapshot: dict[str, Any]) -> str:

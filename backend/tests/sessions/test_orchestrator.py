@@ -66,7 +66,7 @@ def test_codex_session_saves_reported_thread_and_resumes_it(client: TestClient, 
     wait_until_idle(client, session_id)
     sent = json.loads(client.get(f"/api/sessions/{session_id}/events").json()[-1]["payload"]["text"])
     assert sent["prompt"] == "blue"
-    assert sent["args"][-2] == first["native_session_id"]
+    assert sent["turn"]["threadId"] == first["native_session_id"]  # turn/start on the saved thread
 
 
 def test_codex_limit_fails_when_chain_has_no_agent_left(client: TestClient, tmp_path: Path) -> None:

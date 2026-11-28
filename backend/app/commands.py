@@ -7,8 +7,8 @@ Each agent's own documented commands come first; the hub builds its own only whe
   Those are passed through unchanged, except the few the hub does with its own controls (`CLAUDE_HIDDEN`).
   Verified with Claude Code 2.1.323: `/compact [focus]` compacts the saved conversation (a `compact_boundary`
   event with the token counts); `/context`, `/usage` and `/cost` answer with no model request.
-- **Codex:** `codex exec` handles none of Codex's slash commands (they reach the model as text), so each one the
-  hub offers is routed to documented machinery: the app server (`/compact`, `/context`, `/usage`, `/review` and
+- **Codex:** Codex's slash commands are app-server methods, not prompts, so each one the hub offers is routed to
+  documented machinery: the session's app server (`/compact`, `/context`, `/usage`, `/review` and
   `/code-review`, `/status`, `/mcp`; `app.adapters.codex_commands`), a turn with the hub's own request (`/init`), or
   the hub itself (`/diff`). Codex skills go as `$name` (`expand_command`).
 - **Local model:** it has no commands of its own, so the hub provides them (`LOCAL_COMMANDS`): `/compact` has the
