@@ -8,7 +8,6 @@ import json
 import os
 import sys
 import threading
-import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -159,14 +158,11 @@ def allowed_tools(args: list[str]) -> list[str]:
     return rules
 
 
-def writable_roots(args: list[str]) -> list[list[str]]:
-    """Each `-c sandbox_workspace_write.writable_roots=<TOML>` value, parsed as codex-cli does (TOML)."""
-    found = []
-    for index, arg in enumerate(args[:-1]):
-        value = args[index + 1]
-        if arg == "-c" and value.startswith("sandbox_workspace_write.writable_roots="):
-            found.append(tomllib.loads("v = " + value.split("=", 1)[1])["v"])
-    return found
+def turn_writable_roots(echoed: dict) -> list[str]:
+    """The writable roots of the `sandboxPolicy` fake Codex got with the turn it echoed (revision 11 part A)."""
+    policy = echoed["turn"].get("sandboxPolicy") or {}
+    assert policy.get("type") == "workspaceWrite", policy
+    return policy.get("writableRoots") or []
 
 
 class OutputsApi:

@@ -228,8 +228,8 @@ def main() -> None:
 
 
 class WindowsJob:
-    """A job object capping each process's committed memory and how many processes may run in it, optionally killing
-    them when the handle closes. Raises OSError when it can't be made or assigned."""
+    """A job object capping each process's committed memory and how many processes may run in it (either cap off when
+    None), optionally killing them when the handle closes. Raises OSError when it can't be made or assigned."""
 
     JobObjectExtendedLimitInformation = 9
     JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x0008
@@ -239,7 +239,7 @@ class WindowsJob:
     PROCESS_SET_QUOTA = 0x0100
     PROCESS_TERMINATE = 0x0001
 
-    def __init__(self, memory_limit: int, active_processes: int = 1, kill_on_close: bool = True) -> None:
+    def __init__(self, memory_limit: int | None, active_processes: int | None = 1, kill_on_close: bool = True) -> None:
         import ctypes
         from ctypes import wintypes
 
@@ -288,12 +288,13 @@ class WindowsJob:
             raise ctypes.WinError(ctypes.get_last_error())
         limits = ExtendedLimits()
         limits.BasicLimitInformation.LimitFlags = (
-            self.JOB_OBJECT_LIMIT_PROCESS_MEMORY | self.JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            (self.JOB_OBJECT_LIMIT_PROCESS_MEMORY if memory_limit is not None else 0)
+            | (self.JOB_OBJECT_LIMIT_ACTIVE_PROCESS if active_processes is not None else 0)
             | self.JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
             | (self.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE if kill_on_close else 0)
         )
-        limits.BasicLimitInformation.ActiveProcessLimit = active_processes
-        limits.ProcessMemoryLimit = memory_limit
+        limits.BasicLimitInformation.ActiveProcessLimit = active_processes or 0
+        limits.ProcessMemoryLimit = memory_limit or 0
         if not kernel32.SetInformationJobObject(self.handle, self.JobObjectExtendedLimitInformation,
                                                 ctypes.byref(limits), ctypes.sizeof(limits)):
             error = ctypes.get_last_error()

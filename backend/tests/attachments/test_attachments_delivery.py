@@ -10,14 +10,13 @@ from fastapi.testclient import TestClient
 
 from app.adapters.base import EventType
 from app.adapters.claude import ClaudeAdapter
-from app.adapters.codex import CodexAdapter
 
 from support import attachment_samples as samples
-from support.attachments import codex_echo, collect, echoed, last_echo, stored, upload
+from support.attachments import collect, echoed, last_echo, stored, upload
 from support.fake_ollama import FakeOllama
 from support.hub import opened_files
 from support.ollama import adapter as ollama_adapter, saved_messages
-from support.paths import FAKE_CLAUDE, FAKE_CODEX
+from support.paths import FAKE_CLAUDE
 from support.sessions import create, wait_until_idle
 
 
@@ -73,26 +72,7 @@ def test_claude_skips_a_block_for_a_missing_file(tmp_path: Path) -> None:
     assert image.path in sent["prompt"]
 
 
-# --- Codex: --image ------------------------------------------------------------------------------------
-
-
-def test_codex_gets_images_with_image_flags_on_new_and_resumed_turns(tmp_path: Path) -> None:
-    image = stored(tmp_path / "a", "shot.png", samples.png())
-    doc = stored(tmp_path / "a", "letter.docx", samples.docx(), text_path="C:/x/letter.docx.txt")
-    codex = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], codex_home=tmp_path / "home")
-
-    second = stored(tmp_path / "b", "second.png", samples.png((0, 0, 255)))
-    first = codex_echo(collect(codex.start_task("Look", attachments=[image, doc, second])))
-    # The fake parses --image greedily, like clap: the prompt's "-" must not be taken as another image.
-    assert first["images"] == [image.path, second.path] and first["image_errors"] == []
-    assert first["args"].count("--image") == 2  # only images
-    assert first["args"][-1] == "-"
-    assert "text copy: `C:/x/letter.docx.txt`" in first["prompt"]
-
-    reply = codex_echo(collect(codex.send_reply("Again", attachments=[image])))
-    args = reply["args"]
-    assert args[:2] == ["exec", "resume"] and reply["images"] == [image.path] and reply["image_errors"] == []
-    assert args[-2] == codex.native_session_id  # the thread id still comes last
+# --- Codex: `localImage` items (revision 11 part A) are in tests/adapters/test_codex_app_server_acceptance.py --------
 
 
 # --- Local model: images for a vision model, text copies inline, attachments as a read root -------------
@@ -211,7 +191,7 @@ def test_images_go_again_with_the_next_agents_first_message(client: TestClient, 
     body = wait_until_idle(client, session_id)
     assert body["agent"] == "codex" and body["status"] == "completed"
     sent = last_echo(client, session_id)
-    assert sent["args"][sent["args"].index("--image") + 1] == image["path"]
+    assert sent["images"] == [image["path"]]  # a `localImage` item
     assert "## Files the user attached" in sent["prompt"] and sheet["text_path"] in sent["prompt"]
 
 
@@ -226,12 +206,12 @@ def test_a_waiting_handoff_sends_the_images_with_the_next_message(client: TestCl
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "Your turn"})
     wait_until_idle(client, session_id)
     sent = last_echo(client, session_id)
-    assert sent["args"][sent["args"].index("--image") + 1] == image["path"]
+    assert sent["images"] == [image["path"]]
     # The message after that is an ordinary reply, without the image again.
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "Thanks"})
     wait_until_idle(client, session_id)
     sent = last_echo(client, session_id)
-    assert "--image" not in sent["args"]
+    assert sent["images"] == []
 
 
 def test_old_unsent_uploads_are_swept_at_startup(engine, tmp_path: Path) -> None:

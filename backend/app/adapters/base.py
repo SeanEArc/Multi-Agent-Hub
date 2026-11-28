@@ -30,7 +30,7 @@ class EventType(StrEnum):
     QUESTION = "question"  # turn ended waiting for user input
     RATE_LIMIT = "rate_limit"  # usage-window status; early warning before a limit
     USAGE = "usage"  # token / cost info for the turn
-    MODEL = "model"  # the model the agent used, when it is only known after the turn (Codex)
+    MODEL = "model"  # the model the agent used, when only the agent knows it (Codex's thread reply or reroute)
     LIMIT_REACHED = "limit_reached"  # usage limit hit; triggers handoff
     ERROR = "error"
     COMPLETED = "completed"
@@ -80,6 +80,10 @@ class AgentAdapter(ABC):
     @abstractmethod
     async def stop(self) -> None:
         """Stop the running turn, including any child processes."""
+
+    async def close(self) -> None:
+        """Release what the adapter keeps between turns (Codex's app server). The orchestrator calls it when the
+        session is deleted or hands off to another agent, and when the backend stops."""
 
     @property
     @abstractmethod

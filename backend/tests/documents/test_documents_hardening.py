@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 
 from app.adapters.claude import ClaudeAdapter
-from app.adapters.codex import CodexAdapter, toml_value
+from app.adapters.codex import CodexAdapter
 from app.adapters.base import EventType
 from app.files.attachments import AttachmentStore, make_read_only
 from app.doctool import cli, winproc
@@ -36,6 +36,7 @@ from app.files.documents import CLAUDE_RULES, DocumentAccess
 
 from support import document_samples as samples
 from support.attachments import upload
+from support.codex import echo as codex_turn_echo, run_turns
 from support.documents import FILE_SHARE_READ, Held, HubDoc, junction
 from support.hub import opened_files
 from support.office import alive, office_app
@@ -48,7 +49,7 @@ from support.wired import (
     make_chat_with_original,
     outputs_existed,
     same_path,
-    writable_roots,
+    turn_writable_roots,
 )
 
 WINDOWS = os.name == "nt"
@@ -505,8 +506,8 @@ def test_outputs_exist_on_handoff_waiting_switch_and_after_deletion(wired: Wired
     assert response.status_code == 202, response.text
     assert wait_until_idle(wired.client, session_id)["status"] == "completed"
     launch = wired.launches[-1]
-    assert launch.command[1:3] == ["exec", "--json"] and outputs_existed(launch, outputs)
-    assert same_path(writable_roots(launch.command[1:])[0][0], outputs)
+    assert launch.command[1] == "app-server" and outputs_existed(launch, outputs)
+    assert same_path(turn_writable_roots(wired.echo(session_id))[0], outputs)
 
     response = wired.client.post(f"/api/sessions/{session_id}/handoff", json={"agent": "claude", "wait": True})
     assert response.status_code == 202, response.text
@@ -530,43 +531,27 @@ def test_hub_doc_goes_first_on_path_and_the_users_path_is_kept(wired: WiredHub) 
     assert rest == users_path
 
 
-def run_adapter(adapter, prompt: str = "hi", reply: bool = False) -> list:
-    async def go() -> list:
-        events = []
-        stream = adapter.send_reply(prompt) if reply else adapter.start_task(prompt)
-        async for event in stream:
-            events.append(event)
-        return events
-
-    return asyncio.run(go())
-
-
 @pytest.mark.parametrize("folder", ["Sean O'Brien", "Jürgen – Résumé", "space and 😀 emoji", "a\"quote"])
 def test_codex_accepts_the_writable_root_for_any_folder_name(tmp_path: Path, folder: str) -> None:
-    """The probe found a Windows path in a double-quoted TOML string fails; JSON quoting fixed backslashes, but its
-    ASCII escapes write an emoji as a surrogate pair, which TOML refuses, so Codex stopped every turn with a config
-    error. Run through the fake CLI, which parses the override as codex-cli does, on new and resumed turns."""
+    """Any folder name reaches Codex exactly as the outputs root (quotes, accents, an emoji outside the BMP), on new
+    and resumed turns. Under `codex exec` this was a TOML `-c` override that broke on emoji; revision 11 part A sends
+    it as JSON in each turn's `sandboxPolicy`, and the cwd and instructions carry the same characters."""
     if folder == "a\"quote" and WINDOWS:
         pytest.skip("Windows folder names can't hold a double quote")
     outputs = tmp_path / folder / "attachments" / uuid.uuid4().hex / "outputs"
     outputs.mkdir(parents=True)
-    adapter = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"])
+    work = tmp_path / folder / "project"
+    work.mkdir()
+    adapter = CodexAdapter(work, command=[sys.executable, str(FAKE_CODEX), "ok"])
     adapter.documents = DocumentAccess(outputs=outputs)
-    for reply in (False, True):
-        events = run_adapter(adapter, "hello", reply=reply)
+    turns = run_turns(adapter, lambda a: a.start_task("hello"), lambda a: a.send_reply("again"))
+    for events in turns:
         types = [event.type for event in events]
         assert EventType.COMPLETED in types and EventType.ERROR not in types, [(e.type, e.data) for e in events]
-    instructions = next(o for o in adapter._options() if o.startswith("developer_instructions="))
-    import tomllib
-
-    assert str(outputs) in tomllib.loads("v = " + instructions.split("=", 1)[1])["v"]
-
-
-def test_toml_values_round_trip() -> None:
-    import tomllib
-
-    for value in ["C:\\Users\\O'Brien\\😀\\x", "tab\tnew\nline", "del\x7f", ["a\\b", "ü"], "quote \" back \\"]:
-        assert tomllib.loads("v = " + toml_value(value))["v"] == value
+        sent = codex_turn_echo(events)
+        assert turn_writable_roots(sent) == [str(outputs)]
+        assert str(outputs) in sent["thread"]["developerInstructions"]
+        assert sent["thread"]["cwd"] == str(work)
 
 
 def test_codex_commands_get_the_same_environment_as_turns(tmp_path: Path) -> None:

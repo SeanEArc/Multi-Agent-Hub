@@ -29,10 +29,6 @@ def stored(folder: Path, name: str, data: bytes, **extra) -> Attachment:
                       text_path=extra.pop("text_path", None), kind=kind, **extra)
 
 
-def codex_echo(events: list[AgentEvent]) -> dict:
-    return json.loads([e for e in events if e.type is EventType.MESSAGE][-1].data["text"])
-
-
 def last_echo(client: TestClient, session_id: str) -> dict:
     events = client.get(f"/api/sessions/{session_id}/events").json()
     return json.loads([e for e in events if e["type"] == "message"][-1]["payload"]["text"])

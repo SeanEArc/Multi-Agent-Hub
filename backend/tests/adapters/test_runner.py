@@ -25,10 +25,13 @@ class RecordingRunner(HostRunner):
 
 def run_turns(adapter, *prompts: str) -> list[list]:
     async def run() -> list[list]:
-        turns = [[event async for event in adapter.start_task(prompts[0])]]
-        for reply in prompts[1:]:
-            turns.append([event async for event in adapter.send_reply(reply)])
-        return turns
+        try:
+            turns = [[event async for event in adapter.start_task(prompts[0])]]
+            for reply in prompts[1:]:
+                turns.append([event async for event in adapter.send_reply(reply)])
+            return turns
+        finally:
+            await adapter.close()  # Codex's app server outlives a turn
 
     return asyncio.run(run())
 
@@ -51,7 +54,7 @@ def test_claude_launches_go_through_the_runner(tmp_path: Path) -> None:
 def test_codex_launches_go_through_the_runner(tmp_path: Path) -> None:
     runner = RecordingRunner()
     adapter = CodexAdapter(
-        tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], runner=runner, codex_home=tmp_path / "codex-home"
+        tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], runner=runner
     )
 
     turns = run_turns(adapter, "hello")

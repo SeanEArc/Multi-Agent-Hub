@@ -33,7 +33,7 @@ flowchart LR
     Orch --> DB[(SQLite)]
 ```
 
-The UI talks to a local FastAPI backend. For each session the orchestrator starts the first agent in the chain through its adapter. The Claude and Codex adapters launch the official CLI headless, one process per turn (`claude -p --output-format stream-json`, `codex exec --json`); the local model runs in the hub's own tool loop over Ollama's API. Every adapter turns its output into one shared event stream, saved to SQLite and pushed to the UI live. If a turn ends in a usage limit, the orchestrator builds a handoff brief and starts the next available agent with it.
+The UI talks to a local FastAPI backend. For each session the orchestrator starts the first agent in the chain through its adapter. The Claude adapter launches the official CLI headless, one process per turn (`claude -p --output-format stream-json`); the Codex adapter runs one `codex app-server` (Codex's documented JSON-RPC protocol) per session; the local model runs in the hub's own tool loop over Ollama's API. Every adapter turns its output into one shared event stream, saved to SQLite and pushed to the UI live. If a turn ends in a usage limit, the orchestrator builds a handoff brief and starts the next available agent with it.
 
 ## Requirements
 

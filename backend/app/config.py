@@ -39,8 +39,12 @@ class Settings(BaseSettings):
     log_level: str = "info"
     # acceptEdits: file edits run without asking; anything else needing approval is denied.
     claude_permission_mode: str = "acceptEdits"
-    # workspace-write: Codex may edit the project folder (and %TEMP%); read-only or danger-full-access also work.
+    # workspace-write: Codex may edit the project folder, the session's outputs folder and %TEMP%; read-only or
+    # danger-full-access also work.
     codex_sandbox: str = "workspace-write"
+    # Seconds a Codex session's `codex app-server` may sit idle before it is closed; the next message starts a new
+    # one and resumes the thread.
+    codex_idle_timeout: float = 900.0
     # Sessions' git worktrees, one folder each. Keep it outside any repository: Claude Code reads the
     # CLAUDE.md files in every folder above the one it runs in.
     worktrees_dir: Path = APP_DATA_DIR / "worktrees"

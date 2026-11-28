@@ -1,6 +1,6 @@
 """Attachments, the risky edges: hostile names and ids, auth on every route, streaming caps, broken documents and a
 misbehaving text-copy worker (and the worker capping its own memory), the per-agent delivery rules (Codex's
-greedy `--image`, Claude's per-request block budget), read-only originals and the Mark of the Web, formula
+`localImage` items, Claude's per-request block budget), read-only originals and the Mark of the Web, formula
 fallbacks in workbooks, the startup sweep, inline fences, the extraction gate, and handoffs that carry images.
 """
 
@@ -42,7 +42,8 @@ from app.files.attachments import (
 from app.files.extract import make_text_copy
 
 from support import attachment_samples as samples
-from support.attachments import codex_echo, collect, last_echo, stored, upload
+from support.attachments import collect, last_echo, stored, upload
+from support.codex import echo as codex_turn_echo, run_turns
 from support.fake_ollama import FakeOllama
 from support.hub import BASE_URL, opened_files
 from support.ollama import adapter as ollama_adapter, saved_messages
@@ -619,7 +620,7 @@ def test_a_manual_handoff_sends_recent_images_with_the_brief(client: TestClient,
     body = wait_until_idle(client, session_id)
     assert body["agent"] == "codex" and body["status"] == "completed"
     sent = last_echo(client, session_id)
-    assert sent["args"][sent["args"].index("--image") + 1] == image["path"]
+    assert sent["images"] == [image["path"]]
     assert "## Files the user attached" in sent["prompt"] and sheet["text_path"] in sent["prompt"]
 
 
@@ -633,11 +634,11 @@ def test_a_clean_handoff_sends_no_images(client: TestClient, tmp_path: Path) -> 
     assert response.status_code == 202, response.text
     wait_until_idle(client, session_id)
     sent = last_echo(client, session_id)
-    assert "--image" not in sent["args"] and "Files the user attached" not in sent["prompt"]
+    assert sent["images"] == [] and "Files the user attached" not in sent["prompt"]
 
 
 def test_a_handoff_skips_images_deleted_from_disk(client: TestClient, tmp_path: Path) -> None:
-    # Fake Codex, like the real one, fails a run whose --image can't be read.
+    # An image deleted from disk isn't sent as a `localImage` item.
     session_id = create(client, tmp_path, "claude:limit codex:ok")
     kept = upload(client, session_id, "kept.png", samples.png((0, 255, 0)))
     gone = upload(client, session_id, "gone.png", samples.png())
@@ -646,8 +647,8 @@ def test_a_handoff_skips_images_deleted_from_disk(client: TestClient, tmp_path: 
                 json={"text": "Look", "attachments": [kept["id"], gone["id"]]})
     body = wait_until_idle(client, session_id)
     assert body["agent"] == "codex" and body["status"] == "completed", body
-    args = last_echo(client, session_id)["args"]
-    assert args.count("--image") == 1 and args[args.index("--image") + 1] == kept["path"]
+    sent = last_echo(client, session_id)
+    assert sent["images"] == [kept["path"]] and sent["image_errors"] == []
 
 
 def test_a_waiting_handoff_with_a_new_image_sends_both_once(client: TestClient, tmp_path: Path) -> None:
@@ -659,9 +660,7 @@ def test_a_waiting_handoff_with_a_new_image_sends_both_once(client: TestClient, 
     new = upload(client, session_id, "new.png", samples.png((0, 0, 255)))
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "And this", "attachments": [new["id"]]})
     wait_until_idle(client, session_id)
-    args = last_echo(client, session_id)["args"]
-    images = [args[i + 1] for i, arg in enumerate(args) if arg == "--image"]
-    assert images == [old["path"], new["path"]]
+    assert last_echo(client, session_id)["images"] == [old["path"], new["path"]]
 
 
 def test_deleting_a_session_removes_its_files_but_not_others(client: TestClient, tmp_path: Path) -> None:
@@ -691,7 +690,7 @@ def test_a_plain_message_has_no_attachment_section(client: TestClient, tmp_path:
     client.post(f"/api/sessions/{codex}/messages", json={"text": "plain hello"})
     wait_until_idle(client, codex)
     sent = last_echo(client, codex)
-    assert sent["prompt"] == "plain hello" and "--image" not in sent["args"]
+    assert sent["prompt"] == "plain hello" and sent["images"] == []
 
 
 def test_classify_is_case_insensitive_for_every_allowed_document_type() -> None:
@@ -721,35 +720,21 @@ def test_the_composer_allows_exactly_what_the_backend_allows() -> None:
 windows_only = pytest.mark.skipif(os.name != "nt", reason="job objects and NTFS streams are Windows-only")
 
 
-def images_end_at_a_flag(args: list[str]) -> list[str]:
-    """The image paths in `args`, checking that clap's greedy `--image` list ends right after each path: the next
-    argument is a flag (a lone "-" is a value to clap, so it doesn't count)."""
-    images = []
-    for index, arg in enumerate(args):
-        if arg in ("--image", "-i"):
-            images.append(args[index + 1])
-            following = args[index + 2]
-            assert following.startswith("-") and following != "-", (args, index)
-    return images
-
-
 @pytest.mark.parametrize("count", [0, 1, 6])
 @pytest.mark.parametrize("options", [{}, {"model": "gpt-5.5", "effort": "high"}])
-def test_codex_image_lists_always_end_at_a_flag(tmp_path: Path, count: int, options: dict) -> None:
+def test_codex_images_are_local_image_items_on_new_and_resumed_turns(tmp_path: Path, count: int, options: dict) -> None:
+    """Revision 11 part A: every image goes as a `localImage` item in order, the rest by path, whatever the options."""
     files = tmp_path / "files"
     images = [stored(files, f"shot{i}.png", samples.png((i, 0, 0))) for i in range(count)]
     note = stored(files, "notes.txt", b"not an image")
-    codex = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], codex_home=tmp_path / "home",
-                         **options)
-    first = codex_echo(collect(codex.start_task("Look", attachments=[note, *images])))
-    assert images_end_at_a_flag(first["args"]) == [a.path for a in images]
-    assert first["images"] == [a.path for a in images] and first["image_errors"] == []
-    assert first["args"][-1] == "-"
-    again = codex_echo(collect(codex.send_reply("Again", attachments=[*images, note])))
-    assert again["args"][:2] == ["exec", "resume"]
-    assert images_end_at_a_flag(again["args"]) == [a.path for a in images]
-    assert again["images"] == [a.path for a in images] and again["image_errors"] == []
-    assert again["args"][-2:] == [codex.native_session_id, "-"]
+    codex = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], **options)
+    first, again = run_turns(codex, lambda a: a.start_task("Look", attachments=[note, *images]),
+                             lambda a: a.send_reply("Again", attachments=[*images, note]))
+    for turn in (first, again):
+        sent = codex_turn_echo(turn)
+        assert sent["images"] == [a.path for a in images] and sent["image_errors"] == []
+        assert note.path in sent["prompt"]
+    assert codex_turn_echo(again)["turn"]["threadId"] == codex.native_session_id
 
 
 def test_codex_images_named_like_flags_are_still_images(tmp_path: Path, monkeypatch) -> None:
@@ -760,12 +745,11 @@ def test_codex_images_named_like_flags_are_still_images(tmp_path: Path, monkeypa
     for attachment in weird:
         assert Path(attachment.path).is_absolute() and not attachment.path.startswith("-")
         assert Path(attachment.path).name == attachment.name
-    codex = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], codex_home=tmp_path / "home")
-    first = codex_echo(collect(codex.start_task("Look", attachments=weird)))
-    assert images_end_at_a_flag(first["args"]) == [a.path for a in weird]
-    assert first["images"] == [a.path for a in weird] and first["image_errors"] == []
-    again = codex_echo(collect(codex.send_reply("Again", attachments=weird[:1])))
-    assert again["images"] == [weird[0].path] and again["image_errors"] == []
+    codex = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"])
+    first, again = run_turns(codex, lambda a: a.start_task("Look", attachments=weird),
+                             lambda a: a.send_reply("Again", attachments=weird[:1]))
+    assert codex_turn_echo(first)["images"] == [a.path for a in weird]
+    assert codex_turn_echo(again)["images"] == [weird[0].path] and codex_turn_echo(again)["image_errors"] == []
 
 
 def test_codex_images_through_the_api_on_new_and_resumed_turns(client: TestClient, tmp_path: Path) -> None:
@@ -778,7 +762,6 @@ def test_codex_images_through_the_api_on_new_and_resumed_turns(client: TestClien
         events = client.get(f"/api/sessions/{session_id}/events").json()
         sent = json.loads([e for e in events if e["type"] == "message"][-1]["payload"]["text"])
         assert sent["images"] == [s["path"] for s in shots] and sent["image_errors"] == [], text
-        assert images_end_at_a_flag(sent["args"]) == [s["path"] for s in shots]
         shots = shots[:1]
 
 
