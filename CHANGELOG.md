@@ -11,6 +11,13 @@ workflow uses that section as the release notes and refuses a tag without one. S
 ## [Unreleased]
 
 ### Added
+- Images Codex generates show in the chat as image cards: a placeholder while the image is made, then the
+  picture with the prompt Codex used and **Save to project**. The hub keeps its own read-only copy. A reached
+  image limit or a stop shows on the card. When Codex also copies the picture into the session's files, the
+  chat shows it once. A handoff shows the next agent the newest generated images.
+- Every picture in a chat (your attached images, agents' image files and generated images) enlarges in the
+  middle of the window when clicked, over a blurred background. Right-click a picture for **Save as…**,
+  **Copy**, **Edit image** (adds it to your next message, to ask for changes) and **Display on side panel**.
 - CI on every pull request and push to `staging` and `main`: backend tests on Windows, UI typecheck and
   build, and a check that every file has the same version. A push to `staging` that passes moves `main`
   forward to it.

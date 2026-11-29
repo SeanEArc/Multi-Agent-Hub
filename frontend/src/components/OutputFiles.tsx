@@ -1,12 +1,13 @@
 // Files agents wrote to the session's outputs folder (backend/app/files/outputs.py): a list in the side panel, and cards in
 // the transcript where each file was created or edited. Both have Preview, Open and Save as….
-import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, type OutputFile } from "../api";
 import { kindOf, sizeText, useApiBlob, useObjectUrl } from "../attachments";
 import type { OutputChange } from "../outputs";
 import { outputPreview, outputUrl, usePreview } from "../preview";
 import { BADGES } from "./Attachments";
-import { FolderPicker } from "./FolderPicker";
+import { ViewableImage } from "./ImageViewer";
+import { SaveCopyDialog } from "./SaveCopyDialog";
 
 interface OutputsState {
   sessionId: string;
@@ -42,7 +43,14 @@ export function OutputsProvider({ sessionId, files, children }: { sessionId: str
   return (
     <OutputsContext.Provider value={{ sessionId, files, saveAs: setSaving }}>
       {children}
-      {saving && <SaveAsDialog sessionId={sessionId} file={saving} onClose={() => setSaving(null)} />}
+      {saving && (
+        <SaveCopyDialog
+          label={saving.name}
+          name={saving.name.split("/").at(-1) ?? saving.name}
+          onSave={async (destination) => (await api.saveOutput(sessionId, saving.name, destination)).path}
+          onClose={() => setSaving(null)}
+        />
+      )}
     </OutputsContext.Provider>
   );
 }
@@ -111,13 +119,16 @@ function OutputImage({ sessionId, file }: { sessionId: string; file: OutputFile 
   // The time makes an overwritten picture load again; the backend ignores it.
   const path = file.size > INLINE_IMAGE_BYTES ? null : `${outputUrl(sessionId, file.name)}&v=${file.modified}`;
   const url = useObjectUrl(useApiBlob(path).blob);
-  const preview = usePreview();
   if (!url) return null;
+  // Click to enlarge; right-click for Save as…, Copy, Edit image and the side panel.
   return (
     <div className="chat-output-image">
-      <button type="button" className="attach-image" title={`${file.name} · preview`} onClick={() => preview?.show(outputPreview(sessionId, file))}>
-        <img src={url} alt={file.name} />
-      </button>
+      <ViewableImage
+        url={url}
+        name={file.name.split("/").at(-1) ?? file.name}
+        previewTarget={outputPreview(sessionId, file)}
+        save={async (destination) => (await api.saveOutput(sessionId, file.name, destination)).path}
+      />
     </div>
   );
 }
@@ -167,63 +178,5 @@ function OutputDetails({ file, change }: { file: OutputFile; change?: OutputChan
         </button>
       </span>
     </>
-  );
-}
-
-/** Save as…: a folder from the hub's own folder picker plus a file name. The desktop app has no native save
- * dialog, and the backend runs on this PC, so it makes the copy. */
-function SaveAsDialog({ sessionId, file, onClose }: { sessionId: string; file: OutputFile; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [folder, setFolder] = useState("");
-  const [name, setName] = useState(file.name.split("/").at(-1) ?? file.name);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
-
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!folder.trim() || !name.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const separator = /[\\/]$/.test(folder.trim()) ? "" : "\\";
-      const result = await api.saveOutput(sessionId, file.name, `${folder.trim()}${separator}${name.trim()}`);
-      setSaved(result.path);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <dialog ref={dialog} className="dialog" onClose={onClose}>
-      <form onSubmit={submit}>
-        <h2>Save a copy</h2>
-        <p className="muted small">{file.name}</p>
-        <div className="field">
-          <span>Folder</span>
-          <FolderPicker value={folder} onChange={setFolder} recent={[]} />
-        </div>
-        <label>
-          File name
-          <input value={name} onChange={(e) => setName(e.target.value)} spellCheck={false} />
-        </label>
-        {saved && <div className="hint">Saved to {saved}</div>}
-        {error && <div className="composer-error">{error}</div>}
-        <div className="dialog-actions">
-          <button type="button" className="button" onClick={() => dialog.current?.close()}>
-            {saved ? "Close" : "Cancel"}
-          </button>
-          <button type="submit" className="button primary" disabled={busy || !folder.trim() || !name.trim()}>
-            {saved ? "Save again" : "Save"}
-          </button>
-        </div>
-      </form>
-    </dialog>
   );
 }

@@ -4,6 +4,7 @@ import { AgentName, agentClass } from "./AgentBadge";
 import { MessageAttachments } from "./Attachments";
 import { ChatOutputs, useOutputs } from "./OutputFiles";
 import { DiffStat, DiffView, startsOpen } from "./DiffView";
+import { GeneratedImage } from "./GeneratedImage";
 import { MarkdownText } from "./MarkdownText";
 import { AGENT_NAMES, api, type AgentKind, type Effort, type SessionEvent, type SessionStatus } from "../api";
 import { COMMAND_TOOLS, commandOutcome, editDiffs, isEditTool } from "../diffs";
@@ -24,6 +25,8 @@ interface Props {
   events: SessionEvent[];
   status: SessionStatus;
   projectPath: string;
+  // A chat has no project folder (a generated image's card then has no Save to project).
+  chat?: boolean;
   // Confirms a handoff the hub offered after a usage limit (the "ask first" policy).
   onAcceptHandoff: (agent: AgentKind, model: string | null, effort: Effort | null) => Promise<void>;
   // Shown at the top of the transcript (the progress card).
@@ -36,6 +39,9 @@ export const REASONS: Record<string, string> = {
   delegation: "delegated",
 };
 
+// A generated image (Codex's `imageGeneration` item), shown as a picture card rather than a tool row.
+const GENERATE_IMAGE = "GenerateImage";
+
 // Events that end a turn. The plan as it stood then is shown in the transcript.
 const TURN_ENDS = ["completed", "question", "error", "limit_reached", "user_message", "handoff"];
 
@@ -43,7 +49,7 @@ const TURN_ENDS = ["completed", "question", "error", "limit_reached", "user_mess
  * Renders a session's events as a conversation, pairing each tool call with its result.
  * A subagent's steps are folded under the tool call that started it.
  */
-export function Transcript({ sessionId, events, status, projectPath, onAcceptHandoff, header }: Props) {
+export function Transcript({ sessionId, events, status, projectPath, chat = false, onAcceptHandoff, header }: Props) {
   const outcomes = toolOutcomes(events);
   const { results, denied } = outcomes;
   const steps = stepsByParent(events);
@@ -117,6 +123,11 @@ export function Transcript({ sessionId, events, status, projectPath, onAcceptHan
       case "plan":
         return finalPlans.has(event.id) ? <PlanRow key={event.id} items={p.items ?? []} /> : null;
       case "tool_use":
+        if (p.name === GENERATE_IMAGE) {
+          return (
+            <GeneratedImage key={event.id} sessionId={sessionId} chat={chat} result={results.get(p.tool_use_id)} pending={running} />
+          );
+        }
         return (
           <ToolRow
             key={event.id}
