@@ -233,6 +233,40 @@ class AttachmentStore:
         self._write_meta(folder, attachment, sent=False)
         return attachment
 
+    def import_image(self, session_id: str, source: Path) -> Attachment:
+        """Copy an image an agent generated (Codex's `generated_images` file) into the session's attachments, as a
+        sent, read-only attachment named `image-<id>.<ext>`: the transcript shows it from here, and it can be
+        attached to a later message by id. AttachmentError if it isn't an image within the image cap."""
+        source = Path(source)
+        kind, mime = classify(source.name)
+        if kind != "image":
+            raise AttachmentError(f"{source.name} isn't an image.", 415)
+        size = source.stat().st_size
+        if size == 0:
+            raise AttachmentError(f"{source.name} is empty.")
+        if size > SIZE_CAPS[kind]:
+            raise AttachmentError(_too_big(source.name, kind), 413)
+        attachment_id = secrets.token_hex(6)
+        folder = self.session_dir(session_id) / attachment_id
+        folder.mkdir(parents=True, exist_ok=False)
+        path = folder / f"image-{attachment_id}{source.suffix.lower()}"
+        try:
+            shutil.copyfile(source, path)
+            # Checked again on the copy: the file could have changed since it was looked at.
+            if path.stat().st_size > SIZE_CAPS[kind]:
+                raise AttachmentError(_too_big(source.name, kind), 413)
+            with open(path, "rb") as file:
+                check_content(kind, mime, file.read(4096))
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        attachment = Attachment(id=attachment_id, name=path.name, mime=mime, size=path.stat().st_size,
+                                path=str(path.resolve()), text_path=None, kind=kind)
+        mark_from_elsewhere(path)
+        make_read_only(path)
+        self._write_meta(folder, attachment, sent=True)
+        return attachment
+
     def get(self, session_id: str, attachment_id: str) -> Attachment:
         return self._read_meta(session_id, attachment_id)[0]
 

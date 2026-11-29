@@ -330,3 +330,78 @@
   }
 }
 
+
+/* A generated image's card in the transcript (revision 5): the picture, the prompt used and its actions. */
+.generated-image {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.generated-image-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.generated-image-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.generated-image.failed .generated-image-status {
+  color: var(--danger);
+}
+
+.generated-image-placeholder {
+  display: grid;
+  place-items: center;
+  width: min(260px, 100%);
+  aspect-ratio: 1;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.generated-image-prompt summary {
+  cursor: pointer;
+}
+
+.generated-image-prompt p {
+  margin: 4px 0 0;
+  max-width: 60ch;
+}
+
+.generated-image-actions {
+  margin-left: 0;
+  flex-wrap: wrap;
+}
+
+/* Any picture in the conversation (ViewableImage): the short note after Copy or Edit image sits over its corner. */
+.viewable-image {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.image-flash {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.image-flash.error {
+  color: var(--danger);
+}

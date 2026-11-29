@@ -16,9 +16,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from app.files.attachments import Attachment, AttachmentError, AttachmentStore, openable
+from app.files.attachments import Attachment, AttachmentError, AttachmentStore, openable, safe_name
+from app.files.outputs import save_copy
 from app.db import get_session
 from app.models import AgentSession
+from app.orchestrator import AgentUnavailable, session_workdir
 
 router = APIRouter(prefix="/sessions/{session_id}/attachments", tags=["attachments"])
 
@@ -137,3 +139,51 @@ def open_file(session_id: str, attachment_id: str, request: Request, store: Stor
     opener: FileOpener = request.app.state.open_file
     opener(path, reveal)
     return OpenResult(action="revealed" if reveal else "opened")
+
+
+class SaveTo(BaseModel):
+    destination: str
+
+
+class SaveResult(BaseModel):
+    path: str
+
+
+@router.post("/{attachment_id}/save", response_model=SaveResult)
+def save_attachment(session_id: str, attachment_id: str, body: SaveTo, db: DbSession, store: Store) -> SaveResult:
+    """Copy the file to the path the user chose (Save as…; a generated image's card has it)."""
+    _check_session(db, session_id)
+    try:
+        _, path = store.file(session_id, attachment_id)
+        saved = save_copy(path, body.destination, store.root)
+    except AttachmentError as exc:
+        raise _http(exc) from None
+    return SaveResult(path=str(saved))
+
+
+@router.post("/{attachment_id}/save-to-project", response_model=SaveResult)
+def save_to_project(session_id: str, attachment_id: str, db: DbSession, store: Store) -> SaveResult:
+    """Copy the file into the folder the session's agents work in (its worktree, or the project), under its own name
+    or, when that is taken, `name (2).ext` and so on: nothing in the project is replaced. Not for chats."""
+    agent_session = db.get(AgentSession, session_id)
+    if agent_session is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found")
+    if agent_session.chat:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A chat has no project folder; use Save as… instead.")
+    try:
+        folder = session_workdir(db, agent_session)
+    except AgentUnavailable as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    if not folder.is_dir():
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The project folder {folder} doesn't exist.")
+    try:
+        attachment, path = store.file(session_id, attachment_id)
+        stem, suffix = os.path.splitext(safe_name(attachment.name))
+        target, number = folder / f"{stem}{suffix}", 1
+        while target.exists():
+            number += 1
+            target = folder / f"{stem} ({number}){suffix}"
+        saved = save_copy(path, str(target), store.root)
+    except AttachmentError as exc:
+        raise _http(exc) from None
+    return SaveResult(path=str(saved))

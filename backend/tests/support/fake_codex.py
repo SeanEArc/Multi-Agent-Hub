@@ -41,11 +41,25 @@ Modes (the turn's behavior):
 - resumefail: `thread/resume` fails with "no rollout found for thread id ..." (probe.md: a thread Codex doesn't know).
 - hang also holds commands: `/compact` never ends, and `/review` runs a command (a real child process) that never
   ends.
+- image: an `imageGeneration` item (started `in_progress`, then completed with `revisedPrompt`, base64 `result` and
+  `savedPath`), its PNG written to `$CODEX_HOME/generated_images/<thread>/<item id>.png` like the real server (probe
+  2026-11-29), then the echo. The item's `inputImages` are the turn's `localImage` paths. It refuses to run (exit 65)
+  without `CODEX_HOME`, so no test writes into the real ~/.codex.
+- imagecopy: like image, then a `commandExecution` that copies the PNG into the outputs folder (the first writable
+  root) as picture.png, as Codex's imagegen skill tells it to.
+- imagelimit: the image item fails with `{type: "usageLimitExceeded", limitId, resetsAt}` and no file; the turn
+  still completes.
+- imageoutside: like image, but `savedPath` is a PNG outside `generated_images` (in CODEX_HOME itself).
+- imagehang: the image item starts and never completes; `turn/interrupt` ends the turn as `interrupted`.
 `account/read` is never allowed: it exits with code 9.
 """
 
+import base64
 import json
 import os
+import shutil
+import struct
+import zlib
 import subprocess
 import sys
 import time
@@ -219,6 +233,57 @@ def spawn_child() -> int:
     return child.pid
 
 
+IMAGE_MODES = ("image", "imagecopy", "imagelimit", "imageoutside", "imagehang")
+RESETS_AT = 1796000000
+
+
+def png(width: int = 4, height: int = 4, rgb: tuple[int, int, int] = (0, 128, 128)) -> bytes:
+    """A small valid PNG, filled with one color."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def generate_image(thread: str, turn: str, params: dict) -> None:
+    """An `imageGeneration` item as the real server sends it (probe 2026-11-29)."""
+    home = os.environ.get("CODEX_HOME")
+    if not home:
+        log("exit", code=65)
+        sys.exit(65)
+    item_id = f"exec-{uuid.uuid4()}"
+    started = {"type": "imageGeneration", "id": item_id, "status": "in_progress", "revisedPrompt": None,
+               "result": "", "transparentBackground": None, "failure": None}
+    notify("item/started", {"threadId": thread, "turnId": turn, "item": started})
+    if mode == "imagehang":
+        turns[turn] = {"thread": thread, "image": item_id}
+        return
+    if mode == "imagelimit":
+        notify("item/completed", {"threadId": thread, "turnId": turn, "item": {
+            **started, "status": "failed", "failure": {"type": "usageLimitExceeded", "limitId": "codex",
+                                                       "resetsAt": RESETS_AT}}})
+        return
+    data = png()
+    folder = Path(home) if mode == "imageoutside" else Path(home) / "generated_images" / thread
+    folder.mkdir(parents=True, exist_ok=True)
+    saved = folder / f"{item_id}.png"
+    saved.write_bytes(data)
+    inputs = [{"path": i["path"], "sha256": "0" * 64} for i in params["input"] if i.get("type") == "localImage"]
+    notify("item/completed", {"threadId": thread, "turnId": turn, "item": {
+        **started, "status": "completed", "revisedPrompt": "A small teal square icon of a fox",
+        "result": base64.b64encode(data).decode("ascii"), "transparentBackground": False, "savedPath": str(saved),
+        **({"inputImages": inputs} if inputs else {})}})
+    if mode == "imagecopy":
+        roots = (params.get("sandboxPolicy") or {}).get("writableRoots") or []
+        target = Path(roots[0]) / "picture.png"
+        shutil.copyfile(saved, target)
+        item(thread, turn, {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}",
+                            "command": POWERSHELL + f"'Copy-Item -LiteralPath {saved} -Destination {target}'",
+                            "cwd": os.getcwd(), "status": "completed", "aggregatedOutput": "", "exitCode": 0,
+                            "commandActions": [], "processId": None})
+
+
 def run_turn(thread: str, turn: str, params: dict) -> None:
     global waiting_turn
     notify("turn/started", {"threadId": thread, "turn": {"id": turn, "items": [], "status": "inProgress",
@@ -306,6 +371,10 @@ def finish_turn(thread: str, turn: str, params: dict) -> None:
             {"step": "Run the tests", "status": "pending"}]})
     if mode == "tools":
         tools(thread, turn)
+    if mode in IMAGE_MODES:
+        generate_image(thread, turn, params)
+        if mode == "imagehang":
+            return
     usage(thread, turn)
     text = echo(thread, params, {"answers": answers} if mode == "requests" else None)
     if mode == "question":
@@ -452,7 +521,7 @@ def handle(message: dict) -> None:
         if thread not in threads:
             return reply(request_id, error=f"thread not found: {thread}")
         reply(request_id, {})
-        if mode == "slow" and turn in turns:
+        if mode in ("slow", "imagehang") and turn in turns:
             completed(thread, turn, "interrupted")
     elif method == "thread/compact/start":
         thread = params.get("threadId")

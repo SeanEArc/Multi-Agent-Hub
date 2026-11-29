@@ -480,6 +480,15 @@ export const api = {
   // Opens the file with its own app on this PC (code and scripts are shown in Explorer instead).
   openAttachment: (id: string, attachmentId: string) =>
     request<{ action: "opened" | "revealed" }>(`/sessions/${id}/attachments/${attachmentId}/open`, { method: "POST" }),
+  // Save as… for an attachment (a generated image's card): a copy at a full path the user chose.
+  saveAttachment: (id: string, attachmentId: string, destination: string) =>
+    request<{ path: string }>(`/sessions/${id}/attachments/${attachmentId}/save`, {
+      method: "POST",
+      body: JSON.stringify({ destination }),
+    }),
+  // A copy in the folder the session's agents work in, never replacing a file there (not for chats).
+  saveAttachmentToProject: (id: string, attachmentId: string) =>
+    request<{ path: string }>(`/sessions/${id}/attachments/${attachmentId}/save-to-project`, { method: "POST" }),
   listOutputs: (id: string) => request<OutputFile[]>(`/sessions/${id}/outputs`),
   // Opens an agent's file with its own app (scripts and code are shown in Explorer instead).
   openOutput: (id: string, name: string) =>

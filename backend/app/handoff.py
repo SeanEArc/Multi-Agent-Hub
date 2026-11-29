@@ -27,6 +27,9 @@ GIT_TIMEOUT = 10.0
 LISTED_ATTACHMENTS = 30
 RESENT_IMAGE_MESSAGES = 3
 RESENT_IMAGES = 5
+# Images agents generated (revision 5): the newest few go to a new agent with its first message, and more are listed.
+RESENT_GENERATED = 3
+LISTED_GENERATED = 10
 
 AGENT_NAMES = {AgentKind.CLAUDE: "Claude Code", AgentKind.CODEX: "Codex", AgentKind.OLLAMA: "a local model"}
 REASON_TEXT = {
@@ -126,6 +129,8 @@ def build_brief(
         ))
     if files_section := _attachments_section(events):
         sections.append(files_section)
+    if generated_section := _generated_section(events):
+        sections.append(generated_section)
     if agent_messages:
         sections.append(f"## Last messages from {AGENT_NAMES[from_agent]}, oldest first\n\n" + "\n\n---\n\n".join(
             clip(m, MAX_MESSAGE) for m in agent_messages[-LAST_AGENT_MESSAGES:]
@@ -175,6 +180,8 @@ def messages_brief(events: Sequence[SessionEvent], to_agent: AgentKind) -> str |
     body = "\n\n".join(f"- {clip(m, MAX_MESSAGE)}" for m in kept)
     if files_section := _attachments_section(events):
         body += "\n\n" + files_section
+    if generated_section := _generated_section(events):
+        body += "\n\n" + generated_section
     return clip(head + "\n\n" + body, MAX_BRIEF)
 
 
@@ -193,9 +200,30 @@ def session_attachments(events: Sequence[SessionEvent]) -> list[Attachment]:
     return list(found.values())
 
 
+def generated_images(events: Sequence[SessionEvent]) -> list[Attachment]:
+    """Images agents generated in the session (a tool result's `image.attachment`, the hub's copy), oldest first.
+    Files no longer on disk are skipped."""
+    found: dict[str, Attachment] = {}
+    for event in events:
+        image = event.payload.get("image") if event.type == EventType.TOOL_RESULT else None
+        if isinstance(image, dict) and isinstance(image.get("attachment"), dict):
+            attachment = Attachment.from_json(image["attachment"])
+            if Path(attachment.path).is_file():
+                found.setdefault(attachment.id, attachment)
+    return list(found.values())
+
+
 def recent_images(events: Sequence[SessionEvent], exclude: Sequence[str] = ()) -> list[Attachment]:
-    """Images from the user's last messages that had attachments (at most `RESENT_IMAGES`, the newest kept, oldest
-    first), sent again with a new agent's first message. Files no longer on disk are skipped."""
+    """The images a new agent gets with its first message: those from the user's last messages that had attachments
+    (at most `RESENT_IMAGES`, the newest kept, oldest first), then the newest `RESENT_GENERATED` images agents
+    generated, so the next agent sees them too. Files no longer on disk are skipped."""
+    shown = _recent_user_images(events, exclude)
+    taken = {a.id for a in shown} | set(exclude)
+    made = [a for a in generated_images(events) if a.id not in taken][-RESENT_GENERATED:]
+    return [*shown, *made]
+
+
+def _recent_user_images(events: Sequence[SessionEvent], exclude: Sequence[str]) -> list[Attachment]:
     images: list[Attachment] = []
     messages = 0
     for event in reversed(events):
@@ -227,6 +255,19 @@ def _attachments_section(events: Sequence[SessionEvent]) -> str:
         lines.append(line)
     if len(attachments) > LISTED_ATTACHMENTS:
         lines.append(f"- … and {len(attachments) - LISTED_ATTACHMENTS} earlier files in the same folder")
+    return "\n".join(lines)
+
+
+def _generated_section(events: Sequence[SessionEvent]) -> str:
+    images = generated_images(events)
+    if not images:
+        return ""
+    lines = ["## Images generated in this session", "",
+             "Read them from these paths; never change them. The newest come with this message, when your tools "
+             "take images.", ""]
+    lines += [f"- {a.name}: `{a.path}`" for a in images[-LISTED_GENERATED:]]
+    if len(images) > LISTED_GENERATED:
+        lines.append(f"- … and {len(images) - LISTED_GENERATED} earlier images in the same folder")
     return "\n".join(lines)
 
 

@@ -105,33 +105,40 @@ class OutputsStore:
         """Copy an output to `destination` (a full file path the user chose). Never into the attachments folder
         (where the originals are), never over a folder or a read-only file."""
         source = self.file(session_id, name)
-        if not isinstance(destination, str) or not destination.strip():
-            raise AttachmentError("Choose where to save the copy.", 400)
-        target = Path(destination.strip())
-        if not target.is_absolute():
-            raise AttachmentError("The destination must be a full path, such as C:\\Users\\you\\Documents\\x.docx.", 400)
-        if os.name == "nt" and (str(target).startswith(("\\\\.\\", "//./")) or "GLOBALROOT" in str(target).upper()
-                                or os.path.isreserved(target)):
-            # A device (\\.\, CON, NUL) or an alternate data stream (x.docx:name) is never a place for a copy.
-            raise AttachmentError(f"{destination.strip()} isn't a file name Windows can save to; choose a normal "
-                                  "file name.", 400)
-        # `\\?\C:\...` is the same place as `C:\...`, but realpath keeps the prefix for a file that doesn't exist yet,
-        # and the check below then misses the attachments folder (a copy landed among the originals).
-        resolved = real(target)
-        # By any spelling, and by file identity for each existing parent, so another route to the same folder (an
-        # admin share such as \\localhost\C$\...) is refused too.
-        if within(resolved, self.attachments.root) or within(target.parent, self.attachments.root):
-            raise AttachmentError("Copies can't be saved inside the hub's attachments folder, where the originals "
-                                  "are kept. Choose another folder.", 403)
-        if not resolved.parent.is_dir():
-            raise AttachmentError(f"The folder {resolved.parent} doesn't exist.", 400)
-        if resolved.is_dir():
-            raise AttachmentError(f"{resolved} is a folder; add a file name.", 400)
-        if resolved.exists() and not resolved.stat().st_mode & stat.S_IWRITE:
-            raise AttachmentError(f"{resolved.name} is read-only, so it wasn't replaced.", 409)
-        try:
-            shutil.copyfile(source, resolved)
-        except OSError as exc:
-            raise AttachmentError(f"The copy couldn't be saved: {exc.strerror or exc}", 409) from None
-        mark_from_elsewhere(resolved)
-        return resolved
+        return save_copy(source, destination, self.attachments.root)
+
+
+def save_copy(source: Path, destination: str, attachments_root: Path) -> Path:
+    """Copy a file to `destination` (a full file path the user chose), for Save as…: an output, or an attachment such
+    as a generated image. Never into the attachments folder (where the originals are), never over a folder or a
+    read-only file."""
+    if not isinstance(destination, str) or not destination.strip():
+        raise AttachmentError("Choose where to save the copy.", 400)
+    target = Path(destination.strip())
+    if not target.is_absolute():
+        raise AttachmentError("The destination must be a full path, such as C:\\Users\\you\\Documents\\x.docx.", 400)
+    if os.name == "nt" and (str(target).startswith(("\\\\.\\", "//./")) or "GLOBALROOT" in str(target).upper()
+                            or os.path.isreserved(target)):
+        # A device (\\.\, CON, NUL) or an alternate data stream (x.docx:name) is never a place for a copy.
+        raise AttachmentError(f"{destination.strip()} isn't a file name Windows can save to; choose a normal "
+                              "file name.", 400)
+    # `\\?\C:\...` is the same place as `C:\...`, but realpath keeps the prefix for a file that doesn't exist yet,
+    # and the check below then misses the attachments folder (a copy landed among the originals).
+    resolved = real(target)
+    # By any spelling, and by file identity for each existing parent, so another route to the same folder (an
+    # admin share such as \\localhost\C$\...) is refused too.
+    if within(resolved, attachments_root) or within(target.parent, attachments_root):
+        raise AttachmentError("Copies can't be saved inside the hub's attachments folder, where the originals "
+                              "are kept. Choose another folder.", 403)
+    if not resolved.parent.is_dir():
+        raise AttachmentError(f"The folder {resolved.parent} doesn't exist.", 400)
+    if resolved.is_dir():
+        raise AttachmentError(f"{resolved} is a folder; add a file name.", 400)
+    if resolved.exists() and not resolved.stat().st_mode & stat.S_IWRITE:
+        raise AttachmentError(f"{resolved.name} is read-only, so it wasn't replaced.", 409)
+    try:
+        shutil.copyfile(source, resolved)
+    except OSError as exc:
+        raise AttachmentError(f"The copy couldn't be saved: {exc.strerror or exc}", 409) from None
+    mark_from_elsewhere(resolved)
+    return resolved

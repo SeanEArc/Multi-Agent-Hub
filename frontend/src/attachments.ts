@@ -1,8 +1,15 @@
 // Files attached to messages (backend/app/files/attachments.py). The backend checks every upload again; these checks
 // only give a quick answer in the composer before anything is sent.
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 import { apiFetch } from "./connection";
+
+/** Adds files to the composer, as if pasted ("Edit image" on a picture); given by the session view. */
+export const AttachFilesContext = createContext<((files: File[]) => void) | null>(null);
+
+export function useAttachFiles(): ((files: File[]) => void) | null {
+  return useContext(AttachFilesContext);
+}
 
 export type AttachmentKind = "image" | "pdf" | "word" | "excel" | "csv" | "text";
 

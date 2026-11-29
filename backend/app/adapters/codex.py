@@ -24,7 +24,13 @@ Behavior verified against codex-cli 0.164.0 (ChatGPT login, Windows):
   running under the server, so a stop closes the open tool cards itself and kills the server's process tree.
 - With `approvalPolicy: "never"` no approval requests arrive; a blocked action simply fails (a command with exit
   code 1 and "Access denied").
-The hub never reads Codex's own files (its session logs or login): everything comes from the protocol.
+- Images (revision 5, probe 2026-11-29): `imageGeneration` starts as `{status: "in_progress", result: ""}` and
+  completes as `{status: "completed", revisedPrompt, savedPath, transparentBackground, failure, result}`, where
+  `result` is the whole image in base64 (hundreds of KB) and `savedPath` is
+  `$CODEX_HOME/generated_images/<thread id>/<item id>.png`. A failure is `{type: "usageLimitExceeded", limitId,
+  resetsAt}`. The turn goes on either way.
+The hub never reads Codex's own files (its session logs or login): everything comes from the protocol, except a
+generated image's file inside `generated_images`, which the orchestrator copies into the session's attachments.
 """
 
 import asyncio
@@ -44,6 +50,7 @@ from app.adapters.codex_server import REQUEST_TIMEOUT, AppServer, AppServerError
 from app.adapters.diffs import file_diff, hunks
 from app.adapters.runner import HostRunner, Runner
 from app.files.attachments import Attachment, with_files
+from app.model_list import default_codex_home
 from app.models import AgentKind
 
 # The npm package's `codex` launcher is a .cmd / .ps1 / node script; the native binary
@@ -57,8 +64,16 @@ NPM_NATIVE_BINARIES = [
 POWERSHELL_WRAPPER = re.compile(
     r"""^"?[^"]*powershell(?:\.exe)?"? -Command (?:"(?P<double>.*)"|'(?P<single>.*)')$""", re.IGNORECASE | re.DOTALL
 )
-TOOL_NAMES = {"commandExecution": "Shell", "fileChange": "Edit", "webSearch": "WebSearch"}
+TOOL_NAMES = {"commandExecution": "Shell", "fileChange": "Edit", "webSearch": "WebSearch",
+              "imageGeneration": "GenerateImage"}
 TOOL_ITEMS = {*TOOL_NAMES, "mcpToolCall"}
+# Where Codex saves the images it generates, inside CODEX_HOME. The hub copies only files from there.
+IMAGES_FOLDER = "generated_images"
+# Developer instructions: the hub shows each generated image itself, so Codex needn't copy it into the outputs folder
+# (the user saw it twice: once as the image, once as the copy).
+IMAGES_NOTE = ("Images you make with your image generation tool appear in the user's chat by themselves, and "
+               "Multi-Agent Hub keeps a copy of each. Don't copy them into the outputs folder or the project unless "
+               "the user asks for a file there.")
 PLAN_STATUS = {"inProgress": "in_progress", "completed": "completed", "pending": "pending"}
 # Usage windows by length in minutes, named like Claude's so the UI meter labels them.
 WINDOW_NAMES = {300: "five_hour", 10080: "seven_day"}
@@ -108,8 +123,11 @@ class CodexAdapter(AgentAdapter):
         review_base: str | None = None,
         idle_timeout: float = IDLE_TIMEOUT,
         request_timeout: float = REQUEST_TIMEOUT,
+        images_dir: Path | None = None,
     ) -> None:
         self.cwd = Path(cwd)
+        # Codex's folder of generated images: an image item's file is passed on only from inside it.
+        self.images_dir = Path(images_dir) if images_dir is not None else default_codex_home() / IMAGES_FOLDER
         self._command = list(command or [find_codex()])
         self.runner = runner or HostRunner()
         # The hub library's skills that are on for Codex, sent at the top of a turn's input when they change.
@@ -170,7 +188,7 @@ class CodexAdapter(AgentAdapter):
                     yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't start the turn: {exc}"})
                 return
             self._skills_sent = skills
-            parser = TurnParser(self._session_id or "", (reply.get("turn") or {}).get("id") or "")
+            parser = TurnParser(self._session_id or "", (reply.get("turn") or {}).get("id") or "", self.images_dir)
             self._running = (parser.thread, parser.turn)
             async for event in self._follow(server, parser):
                 yield event
@@ -334,8 +352,9 @@ class CodexAdapter(AgentAdapter):
     def _thread_settings(self, sandbox: str | None = None, instructions: str | None = None) -> dict[str, Any]:
         return _without_none({
             "cwd": str(self.cwd), "model": self.model, "approvalPolicy": "never", "sandbox": sandbox or self.sandbox,
-            # Fixed for the session (a thread keeps its first ones): HEADLESS_PROMPT, the outputs folder and hub-doc.
-            "developerInstructions": instructions or agent_instructions(self.documents, "Codex"),
+            # Fixed for the session (a thread keeps its first ones): HEADLESS_PROMPT, the outputs folder, hub-doc and
+            # how generated images reach the user.
+            "developerInstructions": instructions or f"{agent_instructions(self.documents, 'Codex')}\n\n{IMAGES_NOTE}",
         })
 
     def _turn_params(self, text: str, attachments: Sequence[Attachment]) -> tuple[dict[str, Any], str]:
@@ -420,8 +439,9 @@ def rate_limit_event(snapshot: dict[str, Any]) -> AgentEvent:
 class TurnParser:
     """Turns one app-server turn's notifications into shared AgentEvents (other threads' and turns' are skipped)."""
 
-    def __init__(self, thread: str, turn: str) -> None:
+    def __init__(self, thread: str, turn: str, images_dir: Path | None = None) -> None:
         self.thread, self.turn = thread, turn
+        self.images_dir = images_dir  # a generated image's file is passed on only from inside this folder
         self.finished = False
         self.status: str | None = None
         self.tokens: dict[str, int] = {}  # the sum of this turn's model calls' `last` usage
@@ -444,7 +464,7 @@ class TurnParser:
             return []
         events = self._events(method, params)
         if events and events[0].type is not EventType.RATE_LIMIT:
-            events[0].raw = message
+            events[0].raw = _without_image_data(message)
         return events
 
     def _events(self, method: str | None, params: dict[str, Any]) -> list[AgentEvent]:
@@ -532,6 +552,8 @@ class TurnParser:
             tool_input = {"path": ", ".join(c["path"] for c in changes), "changes": changes}
         elif kind == "webSearch":
             tool_input = {"query": item.get("query")}
+        elif kind == "imageGeneration":
+            tool_input = {}  # the prompt Codex used arrives with the result (`revisedPrompt`)
         else:
             tool_input = item.get("arguments") or {}
         name = TOOL_NAMES.get(kind) or f"mcp__{item.get('server')}__{item.get('tool')}"
@@ -553,16 +575,46 @@ class TurnParser:
         elif kind == "mcpToolCall":
             failed = failed or bool(item.get("error"))
             content = json.dumps(item.get("error") or item.get("result"), ensure_ascii=False)
+        elif kind == "imageGeneration":
+            failed, content, extra["image"] = self._image(item)
         else:
             content = ""
         return AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item.get("id"), "is_error": failed,
                                                   "content": content, "parent_tool_use_id": None, **extra})
 
+    def _image(self, item: dict[str, Any]) -> tuple[bool, str, dict[str, Any]]:
+        """A finished `imageGeneration` item: (failed, the result text, the result's `image`). `image.source` is the
+        file the orchestrator copies into the session; it is set only for a file inside Codex's images folder."""
+        image: dict[str, Any] = {"revised_prompt": item.get("revisedPrompt"),
+                                 "transparent": item.get("transparentBackground")}
+        failure, saved = item.get("failure"), item.get("savedPath")
+        if isinstance(failure, dict):
+            image["failure"] = "usage_limit" if failure.get("type") == USAGE_LIMIT else str(failure.get("type"))
+            image["resets_at"] = failure.get("resetsAt")
+            if image["failure"] == "usage_limit":
+                return True, "Codex's image generation limit is reached", image
+            return True, f"Codex couldn't make the image ({image['failure']})", image
+        if item.get("status") != "completed" or not isinstance(saved, str) or not saved:
+            return True, f"Codex couldn't make the image ({item.get('status') or 'no file'})", image
+        if not self._in_images_dir(Path(saved)):
+            return True, "Codex saved the image outside its images folder, so the hub didn't copy it", image
+        image["source"] = saved
+        return False, item.get("revisedPrompt") or "", image
+
+    def _in_images_dir(self, path: Path) -> bool:
+        if self.images_dir is None:
+            return False
+        try:
+            return path.resolve().is_relative_to(self.images_dir.resolve()) and path.is_file()
+        except OSError:
+            return False
+
     def close_open(self) -> list[AgentEvent]:
-        """Tool cards the turn left open (an interrupted command gets no `item/completed`), closed as errors."""
+        """Tool cards the turn left open (an interrupted command or image gets no `item/completed`), closed as
+        errors marked `stopped`."""
         events = [AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item_id, "is_error": True,
                                                      "content": "Stopped before it finished",
-                                                     "parent_tool_use_id": None})
+                                                     "parent_tool_use_id": None, "stopped": True})
                   for item_id in self._open]
         self._open.clear()
         return events
@@ -598,6 +650,17 @@ class TurnParser:
             return []
         self._failure_reported = True
         return [turn_failure(error, "Codex reported an error", self._limit_reached)]
+
+
+def _without_image_data(message: dict[str, Any]) -> dict[str, Any]:
+    """The message as stored in an event's `raw`: a generated image's base64 `result` (the whole picture) is cut, since
+    the hub keeps the file itself."""
+    item = (message.get("params") or {}).get("item")
+    if not isinstance(item, dict) or item.get("type") != "imageGeneration" or not item.get("result"):
+        return message
+    result = item["result"]
+    kept = f"<{len(result)} base64 characters, not kept>" if isinstance(result, str) else "<not kept>"
+    return {**message, "params": {**message["params"], "item": {**item, "result": kept}}}
 
 
 def _change_kind(change: dict[str, Any]) -> str:

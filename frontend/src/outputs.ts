@@ -6,6 +6,8 @@ import { parseTime } from "./format";
 export interface OutputChange {
   name: string;
   change: "created" | "edited";
+  // The agent's own copy of an image it generated this turn (the image's attachment id): its card already shows it.
+  image?: string;
 }
 
 /**
@@ -18,8 +20,10 @@ export function outputChanges(events: SessionEvent[], files: OutputFile[], runni
   for (const event of events) {
     const saved = event.payload.output_files;
     if (!Array.isArray(saved) || !saved.length) continue;
-    changes.set(event.id, saved);
     for (const change of saved) named.add(change.name);
+    // A copy of a generated image isn't shown a second time (it stays in the side panel's list).
+    const shown = (saved as OutputChange[]).filter((change) => !change.image);
+    if (shown.length) changes.set(event.id, shown);
   }
   for (const file of files) {
     if (named.has(file.name)) continue;

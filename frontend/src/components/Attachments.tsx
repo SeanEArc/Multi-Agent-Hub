@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { KIND_NAMES, kindOf, sizeText, useAttachmentUrl, type Attachment, type AttachmentKind } from "../attachments";
 import { attachmentPreview, usePreview } from "../preview";
+import { ViewableImage } from "./ImageViewer";
 
 // Short labels for the file badge.
 export const BADGES: Record<AttachmentKind, string> = {
@@ -83,13 +84,15 @@ function useOpen(sessionId: string, attachment: Attachment) {
   return { open, error, previews: preview !== null };
 }
 
+/** An attached image: click to enlarge, right-click for Save as…, Copy, Edit image and the side panel. */
 function InlineImage({ sessionId, attachment }: { sessionId: string; attachment: Attachment }) {
-  const url = useAttachmentUrl(sessionId, attachment.id);
-  const { open, error, previews } = useOpen(sessionId, attachment);
   return (
-    <button type="button" className="attach-image" title={error ?? `${attachment.name} · ${previews ? "preview" : "open full size"}`} onClick={() => void open()}>
-      {url ? <img src={url} alt={attachment.name} /> : <span className="attach-image-placeholder muted">{attachment.name}</span>}
-    </button>
+    <ViewableImage
+      url={useAttachmentUrl(sessionId, attachment.id)}
+      name={attachment.name}
+      previewTarget={attachmentPreview(sessionId, attachment)}
+      save={async (destination) => (await api.saveAttachment(sessionId, attachment.id, destination)).path}
+    />
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { AGENT_NAMES, type AgentKind, type SessionStatus, type SlashCommand } from "../api";
 import { ACCEPT, attachProblem, namePasted } from "../attachments";
 import { PendingChips } from "./Attachments";
@@ -26,6 +26,8 @@ interface Props {
   loadCommands?: () => Promise<SlashCommand[]>;
   // Changes when the menu would differ (another agent or folder), so it is loaded again.
   commandsKey?: string;
+  // Set to a function that adds files to this composer (as if pasted), for "Edit image" elsewhere in the session.
+  attachRef?: MutableRefObject<((files: File[]) => void) | null>;
 }
 
 const PLACEHOLDERS: Partial<Record<SessionStatus, string>> = {
@@ -52,6 +54,7 @@ export function Composer({
   sendBlocked,
   loadCommands,
   commandsKey,
+  attachRef,
 }: Props) {
   const [text, setText] = useState("");
   // The `/` menu: loaded on first use per commandsKey; open while the message is just "/" and a name.
@@ -151,6 +154,17 @@ export function Composer({
       window.removeEventListener("drop", drop);
     };
   }, []);
+  // addFiles reads the current files from a ref, so the function handed out stays correct between renders.
+  useEffect(() => {
+    if (!attachRef) return;
+    attachRef.current = (list) => {
+      addFiles(list);
+      input.current?.focus();
+    };
+    return () => {
+      attachRef.current = null;
+    };
+  }, [attachRef]);
   const working = status === "working" || status === "handing_off";
   const agentName = AGENT_NAMES[agent] ?? agent;
 

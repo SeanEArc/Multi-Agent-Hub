@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AGENT_NAMES,
   ApiError,
@@ -14,7 +14,7 @@ import {
 import { deriveProgress, toolOutcomes } from "../progress";
 import { useSessionStream } from "../useSessionStream";
 import { AgentChip, agentClass } from "./AgentBadge";
-import { sendWithFiles } from "../attachments";
+import { AttachFilesContext, sendWithFiles } from "../attachments";
 import { Composer } from "./Composer";
 import { AutoHandoffSwitch, FolderLock, ModelPicker } from "./ComposerControls";
 import { HistoryView } from "./HistoryView";
@@ -55,6 +55,9 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
   const [jumpTo, setJumpTo] = useState<number | null>(null);
   // The file in the preview pane, if one is open.
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  // "Edit image" on any picture in the session adds it to the composer (which sets this).
+  const attachRef = useRef<((files: File[]) => void) | null>(null);
+  const attachFiles = useCallback((files: File[]) => attachRef.current?.(files), []);
 
   // Loaded again when the list may have changed: a turn ended or a tool finished.
   const outputs = useOutputList(session.id, `${status}:${lastOf(events, "tool_result", "completed")?.id ?? 0}`);
@@ -233,6 +236,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
       </header>
 
       <PreviewContext.Provider value={{ current: preview, show: setPreview }}>
+      <AttachFilesContext.Provider value={attachFiles}>
         <OutputsProvider sessionId={session.id} files={outputs}>
           <div className={`session-body ${layout}${preview ? " previewing" : ""}${filesAside ? " with-files" : ""}`}>
             <div className="session-main">
@@ -275,6 +279,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
                       events={events}
                       status={status}
                       projectPath={folder}
+                      chat={session.chat}
                       onAcceptHandoff={async (agent, model, effort) => {
                         stickToBottom.current = true;
                         await api.handoff(session.id, { agent, model, effort });
@@ -292,6 +297,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
                 agent={session.agent}
                 loadCommands={async () => (await api.commands(session.agent, { sessionId: session.id })).commands}
                 commandsKey={`${session.id}:${session.agent}`}
+                attachRef={attachRef}
                 notes={controlError ? <span className="hint warning">{controlError}</span> : undefined}
                 picker={
                   <ModelPicker
@@ -339,6 +345,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
             {preview && <PreviewPane target={preview} onClose={() => setPreview(null)} />}
           </div>
         </OutputsProvider>
+      </AttachFilesContext.Provider>
       </PreviewContext.Provider>
 
       {showWorktree && worktree && (

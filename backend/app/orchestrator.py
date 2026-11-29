@@ -9,6 +9,7 @@ event and status change.
 """
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections import defaultdict
@@ -592,6 +593,24 @@ class Orchestrator:
         roots = (outputs.parent, outputs, *([Path(workdir)] if workdir else []))
         adapter.documents = self.documents.access(outputs, read_roots=roots)
 
+    def _keep_image(self, session_id: str, event: AgentEvent, generated: dict[tuple[int, str], str]) -> None:
+        """A generated image's result (`image.source`, a file in the agent's own images folder): copy the file into
+        the session's attachments and put the attachment on the event in its place, or make the result an error."""
+        image = event.data["image"]
+        source = image.pop("source", None)
+        if not isinstance(source, str):
+            return
+        try:
+            attachment = self.attachments.import_image(session_id, Path(source))
+            path = Path(attachment.path)
+            generated[(attachment.size, _sha256(path))] = attachment.id
+        except (AttachmentError, OSError, ValueError) as exc:
+            log.warning("Couldn't keep the image %s for session %s: %s", source, session_id, exc)
+            event.data["is_error"] = True
+            event.data["content"] = f"The hub couldn't copy the image: {exc}"
+            return
+        image["attachment"] = attachment.to_json()
+
     def _output_files(self, session_id: str) -> dict[str, OutputFile]:
         try:
             return {file.name: file for file in self.outputs.list(session_id)}
@@ -623,6 +642,8 @@ class Orchestrator:
         try:
             # Before the agent starts (it does on the first event), so only this turn's changes are reported.
             known = await asyncio.to_thread(self._output_files, session_id)
+            # The images generated this turn, as (size, sha256) → attachment id, to spot the agent's own copy of one.
+            generated: dict[tuple[int, str], str] = {}
             async with aclosing(events):
                 async for event in events:
                     if event.type is EventType.ERROR and event.data.get("stopped"):
@@ -642,11 +663,15 @@ class Orchestrator:
                         capabilities = event.data.pop("capabilities", None)
                         if capabilities:
                             self._record_capabilities(stint.agent, capabilities)
+                    if event.type is EventType.TOOL_RESULT and isinstance(event.data.get("image"), dict):
+                        await asyncio.to_thread(self._keep_image, session_id, event, generated)
                     if event.type is EventType.TOOL_RESULT or event.type in RESTING_STATUS:
                         # Files written to the outputs folder since the last look, for the transcript: by this tool,
                         # or (at the turn's end) by something no result reported, such as a background command.
                         current = await asyncio.to_thread(self._output_files, session_id)
                         if changed := changes(known, current):
+                            if generated:
+                                await asyncio.to_thread(_mark_image_copies, changed, current, generated)
                             event.data["output_files"] = changed
                         known = current
                     self._save_event(session_id, stint, event)
@@ -951,6 +976,31 @@ def _events(db: Session, session_id: str) -> list[SessionEvent]:
     return list(db.exec(
         select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
     ).all())
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for chunk in iter(lambda: file.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _mark_image_copies(changed: list[dict[str, Any]], files: dict[str, OutputFile],
+                       generated: dict[tuple[int, str], str]) -> None:
+    """Mark an output the agent created as a copy of an image it generated this turn (`image`: the attachment id), so
+    the transcript shows the picture once. Only files of a generated image's size are read."""
+    sizes = {size for size, _ in generated}
+    for change in changed:
+        file = files.get(change["name"])
+        if file is None or change["change"] != "created" or file.size not in sizes:
+            continue
+        try:
+            match = generated.get((file.size, _sha256(Path(file.path))))
+        except OSError:
+            continue
+        if match:
+            change["image"] = match
 
 
 def _takes_attachments(command: Route) -> bool:
