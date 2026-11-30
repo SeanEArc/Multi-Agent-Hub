@@ -78,6 +78,23 @@
   background: repeating-conic-gradient(var(--panel-raised) 0 25%, var(--border) 0 50%) 0 0 / 16px 16px;
 }
 
+/* A drawing scales to the pane: an SVG's own size is often small or unset (300 × 150 in an <img>). */
+.preview-image.preview-svg {
+  width: calc(100% - 32px);
+  height: auto;
+}
+
+/* An HTML drawing (revision 9): the page is paper in both themes, as most pages assume a white background. */
+.preview-html {
+  flex: 1;
+  min-height: 320px;
+  margin: 0 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  color-scheme: light;
+}
+
 .preview-text {
   margin: 0;
   padding: 12px 14px;

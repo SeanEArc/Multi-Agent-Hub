@@ -224,6 +224,12 @@
   cursor: default;
 }
 
+/* An SVG drawing is enlarged to the window, not shown at its own (often tiny) size. */
+.image-viewer.drawing img {
+  width: min(92vw, 1600px, 88vh);
+  height: auto;
+}
+
 .image-viewer-close {
   position: fixed;
   top: 16px;

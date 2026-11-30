@@ -11,6 +11,11 @@ workflow uses that section as the release notes and refuses a tag without one. S
 ## [Unreleased]
 
 ### Added
+- Claude's drawings show in the hub: an SVG file Claude writes (a logo, icon, chart or diagram) is drawn in its
+  card in the chat, enlarges on click, and opens in the side panel; an HTML file (a poster or page layout) is
+  drawn in the side panel with **Source** to see its code. Scripts, links and outside images are turned off
+  there, so interactive pages stay still; **Open** shows the file in File Explorer. Claude is told to draw this way
+  and to suggest Codex for photo-style images.
 - Images Codex generates show in the chat as image cards: a placeholder while the image is made, then the
   picture with the prompt Codex used and **Save to project**. The hub keeps its own read-only copy. A reached
   image limit or a stop shows on the card. When Codex also copies the picture into the session's files, the

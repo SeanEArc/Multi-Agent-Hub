@@ -58,6 +58,17 @@ STOP_GRACE = 3.0  # how long a stop waits for the interrupted turn's result befo
 # Left out of what arrived between turns when it is shown at the next turn's start: what would start or end a turn.
 HELD_LEFT_OUT = {EventType.STARTED, EventType.COMPLETED, EventType.QUESTION, EventType.ERROR,
                  EventType.LIMIT_REACHED}
+# Revision 9: Claude has no image generator but draws with code; the hub draws SVG in the chat and HTML in its preview
+# pane, with scripts, outside resources and links turned off (frontend/src/visuals.ts). Only with an outputs folder.
+DRAWINGS_NOTE = (
+    "## Drawings\n\n"
+    "You can't generate photos or illustrations, but you can draw with code. When the user asks for a picture, "
+    "logo, icon, chart or diagram, write it as an SVG file in the outputs folder; for a poster, card or page layout, "
+    "a single self-contained HTML file there. Multi-Agent Hub draws SVG files in the chat and HTML files in its "
+    "preview pane. Keep them self-contained: inline styles and shapes, images only as data: URIs, no scripts, "
+    "outside images, fonts or links (the hub turns those off, so they wouldn't show). For a photo-style image, "
+    "suggest switching this chat to Codex, which can generate images."
+)
 
 
 class ClaudeCliNotFound(RuntimeError):
@@ -445,6 +456,10 @@ class ClaudeAdapter(CliAdapter):
     async def _discard(self, kill: bool = False) -> None:
         if self._process is not None:
             await self._drop(self._process, kill)
+
+    def _instructions(self, author: str) -> str:
+        base = super()._instructions(author)
+        return f"{base}\n\n{DRAWINGS_NOTE}" if self.documents is not None else base
 
     def _args(self, session_args: list[str]) -> list[str]:
         """The launch flags of the session's process (or a one-off command's), after the command itself."""

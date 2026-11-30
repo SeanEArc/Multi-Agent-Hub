@@ -171,6 +171,12 @@
   object-fit: contain;
 }
 
+/* An SVG drawing (revision 9) fills the card's width; its own size is often small or unset. */
+.drawing .attach-image img {
+  width: min(360px, 100%);
+  height: auto;
+}
+
 .attach-image-placeholder {
   display: block;
   padding: 24px 16px;

@@ -1,9 +1,10 @@
 // The preview pane beside the chat (revision 4, attachments PR 3): an attachment or an agent's output file, shown
 // as it is, never edited. PDF, Word and Excel engines are lazy chunks, so their WebAssembly and fonts load only
 // when a preview opens, and unmount (releasing their worker) when the pane closes or shows another file.
-import { Component, Suspense, lazy, useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, Suspense, lazy, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useApiBlob, useObjectUrl } from "../attachments";
 import { engineFor, openLink, type PreviewTarget } from "../preview";
+import { VISUAL_BYTES, htmlText, sanitizeHtml, svgBlob } from "../visuals";
 
 const PdfView = lazy(() => import("./preview/PdfView"));
 const DocxView = lazy(() => import("./preview/DocxView"));
@@ -66,10 +67,15 @@ function Pane({ target, onClose }: Props) {
 }
 
 function PreviewBody({ target, onOpen }: { target: PreviewTarget; onOpen: () => void }) {
-  const engine = engineFor(target.name);
-  const tooLarge = engine !== null && engine !== "text" && target.size > VIEWER_BYTES;
+  // An HTML file too large to draw still shows its first part as text, as it did before revision 9.
+  const drawn = engineFor(target.name);
+  const engine = drawn === "html" && target.size > VISUAL_BYTES ? "text" : drawn;
+  const cap = engine === "svg" || engine === "html" ? VISUAL_BYTES : VIEWER_BYTES;
+  const tooLarge = engine !== null && engine !== "text" && target.size > cap;
   const [failed, setFailed] = useState<string | null>(null);
   const { blob, error } = useApiBlob(engine && !tooLarge ? target.url : null, engine === "text" ? TEXT_BYTES : undefined);
+  // The API sends SVG as a download: typed here, once per fetch, so the image's object URL stays put.
+  const svg = useMemo(() => (engine === "svg" && blob ? svgBlob(blob) : null), [engine, blob]);
 
   if (!engine || tooLarge || failed || error) {
     const reason = failed
@@ -77,7 +83,7 @@ function PreviewBody({ target, onOpen }: { target: PreviewTarget; onOpen: () => 
       : error
         ? error
         : tooLarge
-          ? `This file is too large to preview here (over ${VIEWER_BYTES / 1024 / 1024} MB).`
+          ? `This file is too large to preview here (over ${cap / 1024 / 1024} MB).`
           : target.name.toLowerCase().endsWith(".xls")
             ? "The preview reads .xlsx workbooks, not the older .xls format."
             : "This type can't be previewed here.";
@@ -88,6 +94,10 @@ function PreviewBody({ target, onOpen }: { target: PreviewTarget; onOpen: () => 
     switch (engine) {
       case "image":
         return <ImageView blob={blob} name={target.name} />;
+      case "svg":
+        return <ImageView blob={svg!} name={target.name} drawing />;
+      case "html":
+        return <HtmlView blob={blob} name={target.name} onOpen={onOpen} />;
       case "text":
         return <TextView blob={blob} />;
       case "pdf":
@@ -107,9 +117,48 @@ function PreviewBody({ target, onOpen }: { target: PreviewTarget; onOpen: () => 
   );
 }
 
-function ImageView({ blob, name }: { blob: Blob; name: string }) {
+function ImageView({ blob, name, drawing }: { blob: Blob; name: string; drawing?: boolean }) {
   const url = useObjectUrl(blob);
-  return url ? <img className="preview-image" src={url} alt={name} /> : null;
+  return url ? <img className={`preview-image${drawing ? " preview-svg" : ""}`} src={url} alt={name} /> : null;
+}
+
+/** An HTML page drawn from a sanitized copy (frontend/src/visuals.ts) in a frame with every sandbox flag off: no
+ * scripts, forms, popups or navigation, and the frame's own CSP loads nothing but inline styles and data: images.
+ * Source shows the file as text. A page sanitizeHtml refuses shows its source only. */
+function HtmlView({ blob, name, onOpen }: { blob: Blob; name: string; onOpen: () => void }) {
+  const [html, setHtml] = useState<{ source: string; safe: string | null } | null>(null);
+  const [source, setSource] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void htmlText(blob).then((text) => current && setHtml({ source: text, safe: sanitizeHtml(text) }));
+    return () => {
+      current = false;
+    };
+  }, [blob]);
+  if (html === null) return <div className="preview-status muted">Loading…</div>;
+  const showSource = source || html.safe === null;
+  return (
+    <>
+      <div className="preview-note">
+        {html.safe === null
+          ? "This page can't be drawn here (a parser trick, or too many tags), so its source is shown."
+          : "Scripts, links and outside images are off here, so interactive parts stay still. Open shows the file in File Explorer."}
+        {html.safe !== null && (
+          <button type="button" className="button subtle" onClick={() => setSource(!source)} aria-pressed={source}>
+            {source ? "Page" : "Source"}
+          </button>
+        )}
+        <button type="button" className="button subtle" onClick={onOpen}>
+          Open
+        </button>
+      </div>
+      {showSource ? (
+        <pre className="preview-text">{html.source}</pre>
+      ) : (
+        <iframe className="preview-html" title={name} sandbox="" referrerPolicy="no-referrer" srcDoc={html.safe!} />
+      )}
+    </>
+  );
 }
 
 function TextView({ blob }: { blob: Blob }) {

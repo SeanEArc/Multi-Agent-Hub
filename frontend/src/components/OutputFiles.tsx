@@ -1,10 +1,11 @@
 // Files agents wrote to the session's outputs folder (backend/app/files/outputs.py): a list in the side panel, and cards in
 // the transcript where each file was created or edited. Both have Preview, Open and Save as….
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, type OutputFile } from "../api";
 import { kindOf, sizeText, useApiBlob, useObjectUrl } from "../attachments";
 import type { OutputChange } from "../outputs";
 import { outputPreview, outputUrl, usePreview } from "../preview";
+import { VISUAL_BYTES, svgBlob, visualKind } from "../visuals";
 import { BADGES } from "./Attachments";
 import { ViewableImage } from "./ImageViewer";
 import { SaveCopyDialog } from "./SaveCopyDialog";
@@ -91,7 +92,9 @@ export function ChatOutputs({ changes }: { changes: OutputChange[] }) {
         const file = outputs.files.find((f) => f.name === change.name);
         return (
           <div key={change.name} className="output-row chat-output" title={file?.path}>
-            {file && kindOf(file.name) === "image" && <OutputImage sessionId={outputs.sessionId} file={file} />}
+            {file && (kindOf(file.name) === "image" || visualKind(file.name) === "svg") && (
+              <OutputImage sessionId={outputs.sessionId} file={file} />
+            )}
             {file ? (
               <OutputDetails file={file} change={change.change} />
             ) : (
@@ -116,9 +119,12 @@ export function ChatOutputs({ changes }: { changes: OutputChange[] }) {
 const INLINE_IMAGE_BYTES = 20 * 1024 * 1024;
 
 function OutputImage({ sessionId, file }: { sessionId: string; file: OutputFile }) {
+  // Revision 9: an SVG drawing (Claude's) is an image too; the API sends it as a download, so it is typed here.
+  const svg = visualKind(file.name) === "svg";
   // The time makes an overwritten picture load again; the backend ignores it.
-  const path = file.size > INLINE_IMAGE_BYTES ? null : `${outputUrl(sessionId, file.name)}&v=${file.modified}`;
-  const url = useObjectUrl(useApiBlob(path).blob);
+  const path = file.size > (svg ? VISUAL_BYTES : INLINE_IMAGE_BYTES) ? null : `${outputUrl(sessionId, file.name)}&v=${file.modified}`;
+  const { blob } = useApiBlob(path);
+  const url = useObjectUrl(useMemo(() => (blob && svg ? svgBlob(blob) : blob), [blob, svg]));
   if (!url) return null;
   // Click to enlarge; right-click for Save as…, Copy, Edit image and the side panel.
   return (
@@ -127,6 +133,7 @@ function OutputImage({ sessionId, file }: { sessionId: string; file: OutputFile 
         url={url}
         name={file.name.split("/").at(-1) ?? file.name}
         previewTarget={outputPreview(sessionId, file)}
+        drawing={svg}
         save={async (destination) => (await api.saveOutput(sessionId, file.name, destination)).path}
       />
     </div>
@@ -139,6 +146,7 @@ function OutputDetails({ file, change }: { file: OutputFile; change?: OutputChan
   const preview = usePreview();
   const [error, setError] = useState<string | null>(null);
   const kind = kindOf(file.name);
+  const visual = visualKind(file.name);
   if (!outputs) return null;
   const { sessionId, saveAs } = outputs;
 
@@ -154,7 +162,9 @@ function OutputDetails({ file, change }: { file: OutputFile; change?: OutputChan
   const time = new Date(file.modified * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return (
     <>
-      <span className={`attach-badge kind-${kind ?? "text"}`}>{kind ? BADGES[kind] : "FILE"}</span>
+      <span className={`attach-badge kind-${visual === "svg" ? "image" : (kind ?? "text")}`}>
+        {visual ? visual.toUpperCase() : kind ? BADGES[kind] : "FILE"}
+      </span>
       <span className="output-name">{file.name}</span>
       {/* Size and time are the latest version's, so the transcript says only what was done. */}
       <span className="muted output-details">{change ?? `${sizeText(file.size)} · ${time}`}</span>
