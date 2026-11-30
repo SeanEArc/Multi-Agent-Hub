@@ -16,10 +16,12 @@ interface ViewableImageProps {
   // Save as…: copies it to the full path chosen and returns where it went.
   save: (destination: string) => Promise<string>;
   className?: string;
+  // An SVG drawing: drawn at the card's and the viewer's full size, as its own size is often small or unset.
+  drawing?: boolean;
 }
 
 /** A picture in the conversation, with the enlarged view and the right-click menu. */
-export function ViewableImage({ url, name, previewTarget, save, className }: ViewableImageProps) {
+export function ViewableImage({ url, name, previewTarget, save, className, drawing }: ViewableImageProps) {
   const preview = usePreview();
   const attachFiles = useAttachFiles();
   const [viewing, setViewing] = useState(false);
@@ -50,9 +52,17 @@ export function ViewableImage({ url, name, previewTarget, save, className }: Vie
   }
 
   async function edit() {
-    const blob = await (await fetch(url!)).blob();
-    attachFiles?.([new File([blob], name, { type: blob.type || "image/png" })]);
-    setFlash({ text: "Added to your message", error: false });
+    try {
+      const blob = await (await fetch(url!)).blob();
+      // Attachments take PNG, JPEG, GIF and WebP: an SVG drawing goes as a PNG of it.
+      const file = ATTACHABLE.has(blob.type)
+        ? new File([blob], name, { type: blob.type })
+        : new File([await toPng(blob)], `${name.replace(/\.[^.]+$/, "")}.png`, { type: "image/png" });
+      attachFiles?.([file]);
+      setFlash({ text: "Added to your message", error: false });
+    } catch (e) {
+      setFlash({ text: `Couldn't add it: ${e instanceof Error ? e.message : String(e)}`, error: true });
+    }
   }
 
   const items: MenuItem[] = [
@@ -63,7 +73,7 @@ export function ViewableImage({ url, name, previewTarget, save, className }: Vie
   ];
 
   return (
-    <span className={`viewable-image${className ? ` ${className}` : ""}`}>
+    <span className={`viewable-image${drawing ? " drawing" : ""}${className ? ` ${className}` : ""}`}>
       <button
         type="button"
         className="attach-image"
@@ -80,7 +90,7 @@ export function ViewableImage({ url, name, previewTarget, save, className }: Vie
         </span>
       )}
       {viewing && url && (
-        <ImageViewer url={url} name={name} onClose={() => setViewing(false)} onContextMenu={openMenu}>
+        <ImageViewer url={url} name={name} drawing={drawing} onClose={() => setViewing(false)} onContextMenu={openMenu}>
           {/* Inside the viewer: it is in the top layer, above anything put in <body>. */}
           {menu && <ContextMenu x={menu.x} y={menu.y} items={items} onClose={closeMenu} inline />}
         </ImageViewer>
@@ -97,16 +107,32 @@ async function copyImage(blob: Blob): Promise<void> {
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
 
+const ATTACHABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+// An SVG drawing is converted at least this many pixels on its longer side (its own size is often tiny or unset).
+const SVG_PIXELS = 1024;
+
 async function toPng(blob: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(blob);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("the picture couldn't be converted"))), "image/png"),
-  );
+  // An <img> decodes every type the app draws, SVG included (createImageBitmap refuses SVG in Chromium).
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    // An SVG may report one side or neither: a missing side takes the other's (square when both are unknown).
+    const side = image.naturalWidth || image.naturalHeight || SVG_PIXELS;
+    const width = image.naturalWidth || side;
+    const height = image.naturalHeight || side;
+    const scale = blob.type === "image/svg+xml" ? Math.max(1, SVG_PIXELS / Math.max(width, height)) : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve, reject) =>
+      canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("the picture couldn't be converted"))), "image/png"),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** The picture centered and as large as the window allows. Escape, the close button or a click beside it closes. */
@@ -115,10 +141,11 @@ export function ImageViewer(props: {
   name: string;
   onClose: () => void;
   onContextMenu?: (e: MouseEvent) => void;
+  drawing?: boolean;
   // Shown inside the dialog (the right-click menu while it's open).
   children?: ReactNode;
 }) {
-  const { url, name, onClose, onContextMenu, children } = props;
+  const { url, name, onClose, onContextMenu, drawing, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -128,7 +155,7 @@ export function ImageViewer(props: {
   return (
     <dialog
       ref={dialog}
-      className="image-viewer"
+      className={`image-viewer${drawing ? " drawing" : ""}`}
       aria-label={name}
       onClose={onClose}
       // A click on the dialog itself is beside the picture (the picture and the button are its children).

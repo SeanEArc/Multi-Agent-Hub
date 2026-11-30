@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 import { api, type OutputFile } from "./api";
 import { fileUrl, kindOf, type Attachment } from "./attachments";
 import { inDesktopApp } from "./connection";
+import { visualKind } from "./visuals";
 
 /** A file the pane can show: an attachment or an agent's output file. */
 export interface PreviewTarget {
@@ -48,10 +49,12 @@ export function outputPreview(sessionId: string, file: OutputFile): PreviewTarge
   };
 }
 
-export type PreviewEngine = "pdf" | "word" | "excel" | "image" | "text";
+export type PreviewEngine = "pdf" | "word" | "excel" | "image" | "text" | "svg" | "html";
 
 /** Which engine draws the file, or null for the fallback (text copy and Open): `.xls`, and any other type. */
 export function engineFor(name: string): PreviewEngine | null {
+  const visual = visualKind(name); // revision 9: SVG drawn as an image, HTML in a locked frame
+  if (visual) return visual;
   const kind = kindOf(name);
   const lower = name.toLowerCase();
   if (kind === "word") return lower.endsWith(".docx") ? "word" : null;

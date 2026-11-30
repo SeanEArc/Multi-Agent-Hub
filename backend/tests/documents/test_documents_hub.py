@@ -74,6 +74,19 @@ def test_claude_pre_approves_hub_doc_only_when_it_is_installed(tmp_path: Path) -
             assert tuple(args[start:start + 2]) == CLAUDE_RULES
         # The outputs folder is readable and writable even without the attachments folder as an --add-dir.
         assert str(adapter.documents.outputs) in args
+        # Revision 9: Claude is told to draw SVG and HTML into the outputs folder, and to suggest Codex for photos.
+        prompt = args[args.index("--append-system-prompt") + 1]
+        assert "## Drawings" in prompt and "SVG" in prompt and "Codex" in prompt
+        assert prompt.index("## Documents and the outputs folder") < prompt.index("## Drawings")
+
+
+def test_claude_gets_no_drawing_note_without_an_outputs_folder(tmp_path: Path) -> None:
+    from app.adapters.claude import ClaudeAdapter
+
+    adapter = ClaudeAdapter(tmp_path, command=["claude.exe"])
+    assert "## Drawings" not in adapter._instructions("Claude")
+    adapter.documents = access(tmp_path)
+    assert "## Drawings" in adapter._instructions("Claude")
 
 
 def test_local_tools_write_root(tmp_path: Path) -> None:
