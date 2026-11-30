@@ -43,10 +43,10 @@ def test_claude_launches_go_through_the_runner(tmp_path: Path) -> None:
     turns = run_turns(adapter, "hello", "again")
 
     assert [turn[-1].type for turn in turns] == [EventType.COMPLETED, EventType.COMPLETED]
-    assert len(runner.launches) == 2
-    command, cwd, env = runner.launches[1]
+    assert len(runner.launches) == 1  # revision 11 part B: one kept-open process takes both turns
+    command, cwd, env = runner.launches[0]
     assert command[:3] == [sys.executable, str(FAKE_CLAUDE), "ok"]
-    assert "--resume" in command
+    assert "--session-id" in command
     assert cwd == tmp_path
     assert env == HEADLESS_GIT_ENV
 
@@ -69,11 +69,14 @@ def test_stop_kills_through_the_runner(tmp_path: Path) -> None:
 
     async def run() -> list:
         events = []
-        async for event in adapter.start_task("wait"):
-            events.append(event)
-            if event.type is EventType.STARTED:
-                asyncio.get_running_loop().call_later(0.1, lambda: asyncio.ensure_future(adapter.stop()))
+        try:
+            async for event in adapter.start_task("wait"):
+                events.append(event)
+                if event.type is EventType.STARTED:
+                    asyncio.get_running_loop().call_later(0.1, lambda: asyncio.ensure_future(adapter.stop()))
+        finally:
+            await adapter.close()  # revision 11 part B: the process outlives an interrupted turn
         return events
 
-    events = asyncio.run(asyncio.wait_for(run(), timeout=10))
+    events = asyncio.run(asyncio.wait_for(run(), timeout=15))
     assert events[-1].data.get("stopped") is True

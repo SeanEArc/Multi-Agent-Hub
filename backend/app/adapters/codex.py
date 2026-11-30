@@ -45,7 +45,8 @@ from typing import Any
 
 from app.adapters import codex_commands
 from app.adapters.base import AgentAdapter, AgentEvent, EventType
-from app.adapters.cli import NEEDS_INPUT_MARKER, PLAN_MARKER, agent_env, agent_instructions, split_plan
+from app.adapters.cli import (NEEDS_INPUT_MARKER, PLAN_MARKER, agent_env, agent_instructions, closed_cards,
+                              split_plan, stopped_event)
 from app.adapters.codex_server import REQUEST_TIMEOUT, AppServer, AppServerError
 from app.adapters.diffs import file_diff, hunks
 from app.adapters.runner import HostRunner, Runner
@@ -248,7 +249,7 @@ class CodexAdapter(AgentAdapter):
 
     @staticmethod
     def _stopped() -> AgentEvent:
-        return AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
+        return stopped_event()
 
     async def stop(self) -> None:
         """Interrupt the running turn; kill the server's process tree if it doesn't end in a few seconds (a running
@@ -612,10 +613,7 @@ class TurnParser:
     def close_open(self) -> list[AgentEvent]:
         """Tool cards the turn left open (an interrupted command or image gets no `item/completed`), closed as
         errors marked `stopped`."""
-        events = [AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item_id, "is_error": True,
-                                                     "content": "Stopped before it finished",
-                                                     "parent_tool_use_id": None, "stopped": True})
-                  for item_id in self._open]
+        events = closed_cards(list(self._open))
         self._open.clear()
         return events
 

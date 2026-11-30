@@ -1,4 +1,4 @@
-"""Shared plumbing for adapters that run an agent CLI headless, one process per turn."""
+"""Shared plumbing for adapters that run an agent CLI headless (a one-off process per call in `CliAdapter`)."""
 
 import asyncio
 import re
@@ -57,6 +57,19 @@ def split_plan(text: str) -> tuple[str, list[dict[str, str]] | None]:
             break
     kept = "\n".join(line for i, line in enumerate(lines) if i not in marks).strip()
     return kept, plan_items(steps) or None
+
+
+def stopped_event() -> AgentEvent:
+    """How a turn the user stopped ends: an error marked `stopped` (the orchestrator then sets the session ready)."""
+    return AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
+
+
+def closed_cards(tool_use_ids: Sequence[str]) -> list[AgentEvent]:
+    """Results for tool cards a stopped turn left open (no result will come), as errors marked `stopped`."""
+    return [AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": tool_use_id, "is_error": True,
+                                               "content": "Stopped before it finished",
+                                               "parent_tool_use_id": None, "stopped": True})
+            for tool_use_id in tool_use_ids]
 
 
 def agent_env(documents: DocumentAccess | None) -> dict[str, str]:
@@ -122,7 +135,7 @@ class CliAdapter(AgentAdapter):
             stderr = (await stderr_task).decode("utf-8", "replace").strip()
 
             if self._stopping:
-                yield AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
+                yield stopped_event()
             elif not parser.finished:
                 yield AgentEvent(
                     EventType.ERROR,

@@ -37,6 +37,7 @@ from app.db import make_engine
 from app.main import create_app
 from app.orchestrator import default_adapter_factory
 
+from support.claude import LOG_ENV as CLAUDE_LOG_ENV, ClaudeLog
 from support.codex import LOG_ENV, CodexLog, kill as kill_process
 from support.hub import TEST_TOKEN, hub_app, make_client, opened_files
 from support.office import running_office
@@ -208,6 +209,18 @@ def codex_log(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.Monk
     process still running at the end is killed, so a missing close never leaks processes into later tests."""
     log = CodexLog(tmp_path_factory.mktemp("codex-log") / "fake-codex.jsonl")
     monkeypatch.setenv(LOG_ENV, str(log.path))
+    yield log
+    for pid in [*log.children(), *log.pids()]:
+        kill_process(pid)
+
+
+@pytest.fixture
+def claude_log(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[ClaudeLog]:
+    """What fake Claude receives and sends in this test, with its pids and child processes (revision 11 part B); also
+    makes the fake track saved conversations, so a `--resume` of one never saved fails as with the real CLI. Any
+    fake or command process still running at the end is killed, so a missing close never leaks into later tests."""
+    log = ClaudeLog(tmp_path_factory.mktemp("claude-log") / "fake-claude.jsonl")
+    monkeypatch.setenv(CLAUDE_LOG_ENV, str(log.path))
     yield log
     for pid in [*log.children(), *log.pids()]:
         kill_process(pid)

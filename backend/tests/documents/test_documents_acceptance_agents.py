@@ -88,7 +88,8 @@ def test_claude_gets_hub_doc_pre_approved_on_every_turn(wired: WiredHub) -> None
         assert body["status"] == "completed", body
         launch = wired.launches[-1]
         args = launch.command[1:]
-        assert ("--session-id" in args) if text.startswith("Fix") else ("--resume" in args)
+        # Revision 11 part B: one kept-open process, launched with --session-id, takes both turns.
+        assert "--session-id" in args and len(wired.launches) == 1
         rules = allowed_tools(args)
         assert CLAUDE_RULES <= set(rules), args
         # The first tool the hub pre-approves, and the only one: nothing broader than hub-doc by its bare name.

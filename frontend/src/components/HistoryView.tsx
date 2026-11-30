@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { AgentSession, SessionEvent, SessionStatus } from "../api";
 import { formatDuration, formatTime } from "../format";
-import { deriveHistory, formatTokens, historyTotals, type StintHistory, type Turn, type TurnOutcome } from "../history";
+import { deriveHistory, formatTokenCount, formatTokens, historyTotals, TOKENS_TITLE, type StintHistory, type Turn, type TurnOutcome } from "../history";
 import { SummaryPanel } from "./SummaryPanel";
 import { AgentName } from "./AgentBadge";
 import { REASONS, agentName, relativeTo, truncate, useBrief } from "./Transcript";
@@ -42,7 +42,8 @@ export function HistoryView({ session, events, status, projectPath, onShowInTran
         <Stat label="Turns" value={String(totals.turns)} />
         <Stat label="Tool calls" value={String(totals.toolCalls)} />
         <Stat label="Files edited" value={String(totals.files)} />
-        <Stat label="Tokens" value={formatTokens(totals.tokens)} />
+        <Stat label="New tokens" value={formatTokens(totals.tokens.total - totals.tokens.cached)} title={TOKENS_TITLE} />
+        <Stat label="Cached tokens" value={formatTokens(totals.tokens.cached)} title={TOKENS_TITLE} />
         {totals.costUsd !== null && (
           <Stat
             label="API price"
@@ -149,7 +150,7 @@ function TurnRow({
     turn.files.length ? `${turn.files.length} file${turn.files.length === 1 ? "" : "s"} edited` : null,
     turn.plan ? `plan ${turn.plan.done} of ${turn.plan.total}` : null,
     turn.costUsd !== null ? `$${turn.costUsd.toFixed(4)}` : null,
-    turn.tokens ? `${formatTokens(turn.tokens)} tokens` : null,
+    turn.tokens.total ? formatTokenCount(turn.tokens) : null,
   ].filter(Boolean);
 
   return (

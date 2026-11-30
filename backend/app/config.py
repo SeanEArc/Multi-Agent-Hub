@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     log_level: str = "info"
     # acceptEdits: file edits run without asking; anything else needing approval is denied.
     claude_permission_mode: str = "acceptEdits"
+    # Seconds a Claude session's `claude -p` process may sit idle between turns before it is closed (0 or less: never);
+    # a background task still running keeps it open up to an hour after the last turn. The next message resumes.
+    claude_idle_timeout: float = 900.0
     # workspace-write: Codex may edit the project folder, the session's outputs folder and %TEMP%; read-only or
     # danger-full-access also work.
     codex_sandbox: str = "workspace-write"

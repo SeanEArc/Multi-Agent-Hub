@@ -51,7 +51,8 @@ def test_question_then_reply_resumes_same_session(client: TestClient, tmp_path: 
     final = client.get(f"/api/sessions/{session_id}/events").json()[-1]
     sent = json.loads(final["payload"]["text"])
     assert sent["prompt"] == "blue"
-    assert sent["args"][sent["args"].index("--resume") + 1] == first["native_session_id"]
+    # Revision 11 part B: the reply goes to the same kept-open process, started with the session's id.
+    assert sent["args"][sent["args"].index("--session-id") + 1] == first["native_session_id"]
 
 
 def test_codex_session_saves_reported_thread_and_resumes_it(client: TestClient, tmp_path: Path) -> None:

@@ -9,6 +9,8 @@ import pytest
 from app.adapters.base import AgentEvent, EventType
 from app.adapters.claude import ClaudeAdapter, TurnParser
 
+from support.claude import FAKE_TURN_COST, ClaudeLog, claude_adapter
+from support.codex import collect_turn, run_turns, wait_dead, wait_for
 from support.paths import FAKE_CLAUDE
 
 
@@ -168,8 +170,9 @@ def test_unparseable_line() -> None:
 
 
 def test_start_then_reply_uses_same_session(tmp_path: Path) -> None:
+    # Revision 11 part B: one kept-open process, launched with --session-id, takes both messages.
     adapter = fake_adapter("ok", tmp_path, model="haiku")
-    first = collect(adapter.start_task("hello there"))
+    first, second = run_turns(adapter, lambda a: a.start_task("hello there"), lambda a: a.send_reply('blue & "quotes"'))
     assert first[-1].type is EventType.COMPLETED
     sent = json.loads(first[-1].data["text"])
     assert sent["prompt"] == "hello there"
@@ -177,19 +180,18 @@ def test_start_then_reply_uses_same_session(tmp_path: Path) -> None:
     assert sent["args"][sent["args"].index("--permission-prompts") + 1] == "none"
     assert sent["args"][sent["args"].index("--model") + 1] == "haiku"
 
-    second = collect(adapter.send_reply('blue & "quotes"'))
-    sent = json.loads(second[-1].data["text"])
-    assert sent["prompt"] == 'blue & "quotes"'
-    assert sent["args"][sent["args"].index("--resume") + 1] == adapter.native_session_id
+    again = json.loads(second[-1].data["text"])
+    assert again["prompt"] == 'blue & "quotes"'
+    assert again["pid"] == sent["pid"] and again["args"] == sent["args"]
 
 
 def test_question_turn(tmp_path: Path) -> None:
-    events = collect(fake_adapter("question", tmp_path).start_task("hi"))
+    [events] = run_turns(fake_adapter("question", tmp_path), lambda a: a.start_task("hi"))
     assert events[-1].type is EventType.QUESTION
 
 
 def test_crash_without_result_is_an_error(tmp_path: Path) -> None:
-    events = collect(fake_adapter("crash", tmp_path).start_task("hi"))
+    [events] = run_turns(fake_adapter("crash", tmp_path), lambda a: a.start_task("hi"))
     assert events[-1].type is EventType.ERROR
     assert "code 2" in events[-1].data["message"]
     assert events[-1].data["stderr"] == "boom"
@@ -200,10 +202,13 @@ def test_stop_kills_a_running_turn(tmp_path: Path) -> None:
 
     async def run() -> list[AgentEvent]:
         events = []
-        async for event in adapter.start_task("hi"):
-            events.append(event)
-            if event.type is EventType.STARTED:
-                asyncio.get_running_loop().call_later(0.1, lambda: asyncio.ensure_future(adapter.stop()))
+        try:
+            async for event in adapter.start_task("hi"):
+                events.append(event)
+                if event.type is EventType.STARTED:
+                    asyncio.get_running_loop().call_later(0.1, lambda: asyncio.ensure_future(adapter.stop()))
+        finally:
+            await adapter.close()  # revision 11 part B: the process outlives an interrupted turn
         return events
 
     events = asyncio.run(asyncio.wait_for(run(), timeout=15))
@@ -214,3 +219,117 @@ def test_stop_kills_a_running_turn(tmp_path: Path) -> None:
 def test_reply_before_start_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError):
         fake_adapter("ok", tmp_path).send_reply("hi")
+
+
+# --- The kept-open process: settings and lines between turns (revision 11 part B) ---------------------------
+
+
+def _argv_value(argv: list[str], name: str) -> str | None:
+    return argv[argv.index(name) + 1] if name in argv else None
+
+
+def test_a_model_claude_refuses_restarts_with_it_on_the_launch(claude_log: ClaudeLog, tmp_path: Path) -> None:
+    """`set_model` with a model Claude doesn't know is an error reply; the process is restarted with `--model`, so
+    the turn fails (or works) the way a launch with that model always did, and the model pickers can learn from it."""
+    adapter = claude_adapter("ok", tmp_path, model="haiku")
+
+    def change(a: ClaudeAdapter):
+        a.model = "not-a-model"
+        return a.send_reply("two")
+
+    _, second = run_turns(adapter, lambda a: a.start_task("one"), change)
+    assert second[-1].type is EventType.COMPLETED, [(e.type, e.data) for e in second]
+    old, new = claude_log.pids()
+    assert claude_log.controls("set_model", old) == [{"subtype": "set_model", "model": "not-a-model"}]
+    assert _argv_value(claude_log.argv(new), "--model") == "not-a-model"
+    assert _argv_value(claude_log.argv(new), "--resume") == adapter.native_session_id
+
+
+@pytest.mark.parametrize("setting", ["model", "effort"])
+def test_back_to_the_default_restarts_the_process(claude_log: ClaudeLog, tmp_path: Path, setting: str) -> None:
+    """No control request clears a model or effort back to Claude Code's default: the process restarts without the
+    flag."""
+    adapter = claude_adapter("ok", tmp_path, model="haiku", effort="low")
+
+    def change(a: ClaudeAdapter):
+        setattr(a, setting, None)
+        return a.send_reply("two")
+
+    _, second = run_turns(adapter, lambda a: a.start_task("one"), change)
+    assert second[-1].type is EventType.COMPLETED
+    old, new = claude_log.pids()
+    assert f"--{setting}" in claude_log.argv(old) and f"--{setting}" not in claude_log.argv(new)
+
+
+def test_the_held_unprompted_turn_keeps_its_own_cost_and_no_start(claude_log: ClaudeLog, tmp_path: Path) -> None:
+    """The turn Claude runs on its own after a background task is held for the next turn: its text and usage (with
+    its own cost) come first, but not its `init` or outcome, so the next turn has one STARTED and ends at its own
+    result with its own cost."""
+    adapter = claude_adapter("ok", tmp_path)
+
+    async def go() -> list[AgentEvent]:
+        try:
+            await collect_turn(adapter.start_task("!bg 0.2"))
+            await wait_for(lambda: any(e["kind"] == "send" and e["msg"].get("origin") for e in claude_log.entries()),
+                           what="the unprompted turn")
+            return await collect_turn(adapter.send_reply("two"))
+        finally:
+            await adapter.close()
+
+    events = asyncio.run(asyncio.wait_for(go(), 60))
+    assert [e.type for e in events].count(EventType.STARTED) == 1
+    assert [e.type for e in events if e.type in (EventType.COMPLETED, EventType.QUESTION, EventType.ERROR)] == [
+        EventType.COMPLETED]
+    usage = [round(e.data["cost_usd"], 6) for e in events if e.type is EventType.USAGE]
+    assert usage == [FAKE_TURN_COST, FAKE_TURN_COST]
+    texts = [e.data["text"] for e in events if e.type is EventType.MESSAGE]
+    assert texts[0].startswith("The background task") and texts[-1] == "echo: two"
+
+
+@pytest.mark.parametrize(("before", "after"), [("low", "max"), ("max", "low")])
+def test_an_effort_change_to_or_from_max_restarts_with_the_flag(claude_log: ClaudeLog, tmp_path: Path, before: str,
+                                                                after: str) -> None:
+    """Claude Code 2.1.332 drops `apply_flag_settings {effortLevel: "max"}` (the effort falls back to the default;
+    the fake does the same), so a change to or from `max` restarts the process with `--resume --effort <new>`."""
+    adapter = claude_adapter("ok", tmp_path, effort=before)
+
+    def change(a: ClaudeAdapter):
+        a.effort = after
+        return a.send_reply("two")
+
+    _, second = run_turns(adapter, lambda a: a.start_task("one"), change)
+    assert second[-1].type is EventType.COMPLETED
+    sent = json.loads(second[-1].data["text"])
+    assert sent["settings"]["effort"] == after
+    old, new = claude_log.pids()
+    assert _argv_value(claude_log.argv(new), "--effort") == after
+    assert _argv_value(claude_log.argv(new), "--resume") == adapter.native_session_id
+    assert not claude_log.controls("apply_flag_settings")
+
+
+def test_a_stop_while_the_start_hangs_kills_it_and_ends_as_a_stop(claude_log: ClaudeLog, tmp_path: Path) -> None:
+    """A process that never answers `initialize`: a stop kills it after the stop's grace and the turn ends as a stop
+    (not an error, and not only when the orchestrator gives up); the message is never written."""
+    adapter = claude_adapter("noinit", tmp_path)
+
+    async def go() -> tuple[list[AgentEvent], float]:
+        events: list[AgentEvent] = []
+
+        async def drain() -> None:
+            async for event in adapter.start_task("one"):
+                events.append(event)
+
+        task = asyncio.create_task(drain())
+        try:
+            await wait_for(claude_log.pids, what="the launch")
+            began = asyncio.get_running_loop().time()
+            await adapter.stop()
+            await asyncio.wait_for(task, 10)
+            return events, asyncio.get_running_loop().time() - began
+        finally:
+            await adapter.close()
+
+    events, took = asyncio.run(asyncio.wait_for(go(), 30))
+    assert [(e.type, e.data.get("stopped")) for e in events] == [(EventType.ERROR, True)]
+    assert took < 8 and claude_log.user_texts() == []
+    assert wait_dead(claude_log.pids(), 10) == []

@@ -60,6 +60,15 @@ workflow uses that section as the release notes and refuses a tag without one. S
   shipped package is missing from the notices or has a license the app can't ship.
 
 ### Changed
+- A turn's tokens now show as new and cached ("320 new · 32.9k cached") instead of one total, for Claude
+  and Codex, in the chat and the History view. Cached tokens are the agent's setup and the earlier
+  conversation read back from the prompt cache at about a tenth of the price. Hover the count for what each
+  part means.
+- Each Claude chat now keeps one Claude Code process open for all its messages instead of starting a new
+  one per message. Stop ends the running command cleanly and the next message goes on in the same process;
+  model, effort, a first attachment and skills toggled reach the open process. It closes after 15 idle
+  minutes (`HUB_CLAUDE_IDLE_TIMEOUT`; a background command keeps it open up to an hour), and when the chat is
+  deleted, hands off or the app closes. The cost shown for each turn stays that turn's own.
 - Codex runs through `codex app-server`, Codex's documented protocol, instead of `codex exec`: one server per
   chat, closed when the chat is deleted, hands off, sits idle (`HUB_CODEX_IDLE_TIMEOUT`, 15 minutes) or the app
   closes. Usage limits, the usage meter, the model and edit diffs now come from Codex's own messages; the hub no

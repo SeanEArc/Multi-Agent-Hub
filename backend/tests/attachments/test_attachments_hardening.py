@@ -503,12 +503,17 @@ def test_claude_add_dir_once_the_session_has_files(client: TestClient, tmp_path:
 
     files = tmp_path / "attachments" / SESSION
     claude = ClaudeAdapter(tmp_path, command=[sys.executable, str(FAKE_CLAUDE), "ok"], add_dirs=[files])
-    first = echoed(collect(claude.start_task("hi")))
+    from support.codex import run_turns
+
+    def attach_then_reply(adapter):
+        image = stored(files, "shot.png", samples.png())  # the folder now exists
+        return adapter.send_reply("look", attachments=[image])
+
+    first, second = (echoed(t) for t in run_turns(claude, lambda a: a.start_task("hi"), attach_then_reply))
     assert "--add-dir" not in first["args"]
-    image = stored(files, "shot.png", samples.png())  # the folder now exists
-    second = echoed(collect(claude.send_reply("look", attachments=[image])))
-    assert second["args"][second["args"].index("--add-dir") + 1] == str(files)
-    assert "--resume" in second["args"]
+    # Revision 11 part B: the folder reaches the open process (apply_flag_settings), not a new launch.
+    assert second["pid"] == first["pid"]
+    assert str(files) in second["settings"]["additional_directories"]
 
 
 def test_local_inline_text_has_a_total_budget(tmp_path: Path) -> None:

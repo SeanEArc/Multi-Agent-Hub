@@ -8,7 +8,7 @@ import { GeneratedImage } from "./GeneratedImage";
 import { MarkdownText } from "./MarkdownText";
 import { AGENT_NAMES, api, type AgentKind, type Effort, type SessionEvent, type SessionStatus } from "../api";
 import { COMMAND_TOOLS, commandOutcome, editDiffs, isEditTool } from "../diffs";
-import { formatTokens, turnTokens } from "../history";
+import { formatTokenCount, formatTokens, NO_TOKENS, TOKENS_TITLE, turnTokens, type TokenCount } from "../history";
 import { outputChanges } from "../outputs";
 import {
   editedPaths,
@@ -68,7 +68,7 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
 
   const tokens = turnTokens(events);
   let lastUsage: SessionEvent | null = null;
-  let lastTokens = 0;
+  let lastTokens = NO_TOKENS;
   // Files the current turn edited, for its turn-end row.
   let turnFiles = new Set<string>();
   // Files agents wrote for the user, shown after the tool call that wrote them.
@@ -153,7 +153,7 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
         );
       case "usage":
         lastUsage = event;
-        lastTokens = tokens.get(event.id) ?? 0;
+        lastTokens = tokens.get(event.id) ?? NO_TOKENS;
         return null;
       case "question":
         return (
@@ -659,7 +659,7 @@ function TurnEnd(props: { outcome: TurnOutcome; label: string; files: number; ch
 }
 
 /** `tokens` is this turn's own count, shown for every agent so they can be compared. */
-function UsageSummary({ usage, tokens }: { usage: SessionEvent | null; tokens: number }) {
+function UsageSummary({ usage, tokens }: { usage: SessionEvent | null; tokens: TokenCount }) {
   if (!usage) return null;
   const { cost_usd, num_turns, duration_ms } = usage.payload;
   const parts = [
@@ -668,7 +668,7 @@ function UsageSummary({ usage, tokens }: { usage: SessionEvent | null; tokens: n
         ${cost_usd.toFixed(4)}
       </span>
     ) : null,
-    tokens ? `${formatTokens(tokens)} tokens` : null,
+    tokens.total ? <span title={TOKENS_TITLE}>{formatTokenCount(tokens)}</span> : null,
     num_turns ? `${num_turns} step${num_turns === 1 ? "" : "s"}` : null,
     duration_ms ? `${(duration_ms / 1000).toFixed(1)}s` : null,
   ].filter(Boolean);
