@@ -16,6 +16,7 @@ from support.attachments import collect, echoed, last_echo, stored, upload
 from support.fake_ollama import FakeOllama
 from support.hub import opened_files
 from support.ollama import adapter as ollama_adapter, saved_messages
+from support.codex import run_turns
 from support.paths import FAKE_CLAUDE
 from support.sessions import create, wait_until_idle
 
@@ -32,7 +33,10 @@ def test_claude_gets_images_and_pdfs_as_blocks_and_the_rest_by_path(tmp_path: Pa
     work.mkdir()
     claude = ClaudeAdapter(work, command=[sys.executable, str(FAKE_CLAUDE), "ok"], add_dirs=[files])
 
-    sent = echoed(collect(claude.start_task("What do these show?", attachments=[image, report, sheet])))
+    # Revision 11 part B: both turns on one kept-open process, so one event loop.
+    first, second = run_turns(claude, lambda a: a.start_task("What do these show?", attachments=[image, report, sheet]),
+                              lambda a: a.send_reply("And this one?", attachments=[image]))
+    sent = echoed(first)
     assert sent["blocks"] == [
         {"type": "text", "media_type": None, "bytes": None},
         {"type": "image", "media_type": "image/png", "bytes": image.size},
@@ -46,18 +50,19 @@ def test_claude_gets_images_and_pdfs_as_blocks_and_the_rest_by_path(tmp_path: Pa
     assert args[args.index("--add-dir") + 1] == str(files)
     assert sent["cwd"] == str(work)  # --add-dir doesn't move the working folder
 
-    # A resumed turn takes blocks the same way.
-    again = echoed(collect(claude.send_reply("And this one?", attachments=[image])))
+    # A later message on the same process takes blocks the same way.
+    again = echoed(second)
     assert [b["type"] for b in again["blocks"]] == ["text", "image"]
-    assert "--resume" in again["args"]
+    assert again["pid"] == sent["pid"]
 
 
 def test_claude_every_turn_is_stream_json(tmp_path: Path) -> None:
     claude = ClaudeAdapter(tmp_path, command=[sys.executable, str(FAKE_CLAUDE), "ok"],
                            add_dirs=[tmp_path / "not-made-yet"])
-    for events in (claude.start_task("hi"), claude.send_reply("/context"), claude.run_command("/usage"),
-                   claude.summarize("Summarize", "Be brief")):
-        sent = echoed(collect(events))
+    turns = run_turns(claude, lambda a: a.start_task("hi"), lambda a: a.send_reply("/context"),
+                      lambda a: a.run_command("/usage"), lambda a: a.summarize("Summarize", "Be brief"))
+    for events in turns:
+        sent = echoed(events)
         assert sent["blocks"] == [{"type": "text", "media_type": None, "bytes": None}]
         assert "--add-dir" not in sent["args"]  # the folder doesn't exist until something is attached
     assert sent["prompt"] == "Summarize"

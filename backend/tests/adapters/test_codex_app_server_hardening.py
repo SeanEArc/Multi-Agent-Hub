@@ -447,11 +447,13 @@ def test_a_thread_codex_doesnt_know_is_a_clean_error_not_a_hang(codex_log: Codex
 # === The per-agent close() hook and the orchestrator =================================================================
 
 
-def test_agents_without_a_process_ignore_close(tmp_path: Path) -> None:
-    """Claude (a process per turn) and the base class keep close() as a no-op, also on an adapter that never ran."""
+def test_close_on_an_adapter_that_never_ran_does_nothing(tmp_path: Path) -> None:
+    """close() on an adapter that never ran starts nothing and may be called twice (revision 11 part B: Claude now
+    keeps a process too, so it has a close of its own); the base class keeps close() a no-op."""
     claude = ClaudeAdapter(tmp_path, command=[sys.executable, str(FAKE_CLAUDE), "ok"])
     assert run(claude.close()) is None and run(claude.close()) is None
-    assert ClaudeAdapter.close is AgentAdapter.close
+    assert claude.native_session_id is None
+    assert run(AgentAdapter.close(claude)) is None
 
 
 def test_a_close_that_raises_never_breaks_a_delete_or_a_shutdown(engine: Engine, tmp_path_factory, tmp_path: Path,

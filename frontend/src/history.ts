@@ -19,7 +19,7 @@ export interface Turn {
   toolCalls: number;
   subagents: number;
   files: string[];
-  tokens: number;
+  tokens: TokenCount;
   costUsd: number | null;
   // The plan as it stood when the turn ended.
   plan: { done: number; total: number } | null;
@@ -36,7 +36,7 @@ export interface HistoryTotals {
   turns: number;
   toolCalls: number;
   files: number;
-  tokens: number;
+  tokens: TokenCount;
   costUsd: number | null;
 }
 
@@ -103,7 +103,7 @@ export function deriveHistory(events: SessionEvent[], stints: Stint[], running: 
       turn.plan = { done, total };
     }
     if (event.type === "usage") {
-      turn.tokens = tokens.get(event.id) ?? 0;
+      turn.tokens = tokens.get(event.id) ?? NO_TOKENS;
       if (typeof p.cost_usd === "number") turn.costUsd = p.cost_usd;
     }
     const outcome = TURN_ENDS[event.type];
@@ -133,7 +133,7 @@ export function historyTotals(history: StintHistory[]): HistoryTotals {
     turns: turns.length,
     toolCalls: turns.reduce((sum, t) => sum + t.toolCalls, 0),
     files: new Set(turns.flatMap((t) => t.files)).size,
-    tokens: turns.reduce((sum, t) => sum + t.tokens, 0),
+    tokens: turns.reduce((sum, t) => addTokens(sum, t.tokens), NO_TOKENS),
     costUsd: costs.length ? costs.reduce((sum, c) => sum + c, 0) : null,
   };
 }
@@ -150,48 +150,81 @@ function newTurn(start: SessionEvent, prompt: string | null): Turn {
     toolCalls: 0,
     subagents: 0,
     files: [],
-    tokens: 0,
+    tokens: NO_TOKENS,
     costUsd: null,
     plan: null,
   };
 }
 
 /**
+ * A turn's tokens: `total` is every token the model processed; `cached` is the part read from the
+ * prompt cache (Claude's cache reads, Codex's cached input), billed at about a tenth of new input.
+ */
+export interface TokenCount {
+  total: number;
+  cached: number;
+}
+
+export const NO_TOKENS: TokenCount = { total: 0, cached: 0 };
+
+export function addTokens(a: TokenCount, b: TokenCount): TokenCount {
+  return { total: a.total + b.total, cached: a.cached + b.cached };
+}
+
+/**
  * Each usage event's tokens for its own turn. Codex reports the thread's running total, so a
  * turn's own tokens are the growth since the last report; a handoff starts a new thread.
  */
-export function turnTokens(events: SessionEvent[]): Map<number, number> {
-  const counts = new Map<number, number>();
-  let threadTokens = 0;
+export function turnTokens(events: SessionEvent[]): Map<number, TokenCount> {
+  const counts = new Map<number, TokenCount>();
+  let thread = NO_TOKENS;
   for (const event of events) {
-    if (event.type === "handoff") threadTokens = 0;
+    if (event.type === "handoff") thread = NO_TOKENS;
     if (event.type !== "usage") continue;
-    const total = tokenTotal(event.payload.usage);
+    const count = tokenCount(event.payload.usage);
     // Events saved before the `cumulative` flag existed are Codex totals too.
     if (event.payload.cumulative ?? event.agent === "codex") {
       // A smaller total means a new thread started (e.g. the first turn failed before Codex saved it).
-      counts.set(event.id, total >= threadTokens ? total - threadTokens : total);
-      threadTokens = total;
+      const grew = count.total >= thread.total;
+      counts.set(event.id, grew
+        ? { total: count.total - thread.total, cached: Math.max(0, count.cached - thread.cached) }
+        : count);
+      thread = count;
     } else {
-      counts.set(event.id, total);
+      counts.set(event.id, count);
     }
   }
   return counts;
 }
 
 /**
- * Every token the model processed. Codex's input_tokens already includes cached input;
- * Claude reports cache writes and reads separately from input_tokens, so they are added.
+ * Every token the model processed, and the cached part. Codex's input_tokens already includes
+ * cached input; Claude reports cache writes and reads separately from input_tokens, so they are
+ * added. Claude's cache writes count as new: the model processed them for the first time.
  */
-function tokenTotal(usage: Record<string, number> | null | undefined): number {
-  return (
-    (usage?.input_tokens ?? 0) +
-    (usage?.cache_creation_input_tokens ?? 0) +
-    (usage?.cache_read_input_tokens ?? 0) +
-    (usage?.output_tokens ?? 0)
-  );
+function tokenCount(usage: Record<string, number> | null | undefined): TokenCount {
+  return {
+    total:
+      (usage?.input_tokens ?? 0) +
+      (usage?.cache_creation_input_tokens ?? 0) +
+      (usage?.cache_read_input_tokens ?? 0) +
+      (usage?.output_tokens ?? 0),
+    cached: (usage?.cache_read_input_tokens ?? 0) + (usage?.cached_input_tokens ?? 0),
+  };
 }
 
 export function formatTokens(count: number): string {
   return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
 }
+
+/** "1.2k new · 30.1k cached", or "1.2k tokens" when nothing came from the cache. */
+export function formatTokenCount({ total, cached }: TokenCount): string {
+  return cached > 0
+    ? `${formatTokens(total - cached)} new · ${formatTokens(cached)} cached`
+    : `${formatTokens(total)} tokens`;
+}
+
+export const TOKENS_TITLE =
+  "New: tokens the model processed for the first time (your message, files and tool output, the reply, " +
+  "and anything written to the prompt cache). Cached: the agent's setup and the earlier conversation read " +
+  "back from the cache, billed at about a tenth of new input.";

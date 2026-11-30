@@ -30,19 +30,21 @@ def test_claude_gets_effort_and_it_changes_between_turns(client: TestClient, tmp
     args = last_args(client, session_id)
     assert args[args.index("--effort") + 1] == "high"
 
-    # Changed between turns on the same stint: the next turn (a resume) uses it.
+    # Changed between turns on the same stint: the next turn uses it. Revision 11 part B: on the same kept-open
+    # process, by `apply_flag_settings` (the fake echoes the effort it now has).
     session = client.patch(f"/api/sessions/{session_id}", json={"effort": "low"}).json()
     assert (session["effort"], len(session["stints"])) == ("low", 1)
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "more"})
     wait_until_idle(client, session_id)
-    args = last_args(client, session_id)
-    assert "--resume" in args and args[args.index("--effort") + 1] == "low"
+    echo = last_echo(client, session_id)
+    assert echo["args"] == args and echo["settings"]["effort"] == "low"
 
-    # Back to the CLI's default: no flag.
+    # Back to the CLI's default: no control request clears it, so a new process resumes without the flag.
     client.patch(f"/api/sessions/{session_id}", json={"effort": None})
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "again"})
     wait_until_idle(client, session_id)
-    assert "--effort" not in last_args(client, session_id)
+    args = last_args(client, session_id)
+    assert "--resume" in args and "--effort" not in args
 
 
 def test_unknown_effort_is_rejected(client: TestClient, tmp_path: Path) -> None:

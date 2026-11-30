@@ -138,7 +138,9 @@ def default_adapter_factory(session: AgentSession, stint: Stint, cwd: Path) -> A
                     permission_mode=settings.claude_permission_mode,
                     effort=stint.effort,
                     plugin_dirs=[d for d in [library.claude_plugin_dir()] if d],
+                    plugin_source=lambda: [d for d in [library.claude_plugin_dir()] if d],
                     add_dirs=[d for d in [attachments_dir] if d],
+                    idle_timeout=settings.claude_idle_timeout,
                 )
             case AgentKind.CODEX:
                 return CodexAdapter(

@@ -70,8 +70,10 @@ def test_claude_compacts_its_own_conversation(client: TestClient, tmp_path: Path
 
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "next step"})
     wait_until_idle(client, session_id)
+    # Revision 11 part B: the same kept-open process (launched once with --session-id) took the compaction and the
+    # next message, so it compacted the conversation that continues.
     first, last = claude_args(client, session_id)
-    assert "--resume" in last and last[last.index("--resume") + 1] == first[first.index("--session-id") + 1]
+    assert last == first and "--session-id" in last and "--resume" not in last
 
 
 def test_compact_before_the_conversation_starts_sends_nothing(client: TestClient, tmp_path: Path) -> None:
