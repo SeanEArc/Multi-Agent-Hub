@@ -13,8 +13,11 @@ Verified with Claude Code 2.1.332 (`sub-agents/runs/2026-11-29-rev11b-claude-kep
   `origin: {kind: "task-notification"}`.
 - Closing stdin ends the process with code 0 in under a second.
 
-Claude may send control requests of its own (`can_use_tool` with `--permission-prompts host`, revision 7); with
-`--permission-prompts none` none come, and any that does is refused (`_answer`).
+Claude may send control requests of its own: `can_use_tool` with `--permission-prompts host --permission-prompt-tool
+stdio` (revision 7). A process started with `approvals` passes each one on with the turn's lines while a user's turn
+reads them (`reading`), for the adapter to show as a card and answer later with `respond` (other lines keep coming
+meanwhile); between turns (in a turn Claude started on its own) no one could answer, so it is denied at once
+(`UNATTENDED`). With `--permission-prompts none` none come, and any other request is refused at once (`_answer`).
 """
 
 import asyncio
@@ -28,6 +31,8 @@ from app.adapters.runner import Runner
 from app.adapters.stdio import StdioProcess
 
 REQUEST_TIMEOUT = 60.0  # a first launch loads plugins and MCP servers before it answers `initialize`
+# The answer to a `can_use_tool` request no user's turn is there to show.
+UNATTENDED = {"behavior": "deny", "message": "No one was there to approve this"}
 CLOSE_WAIT = 3.0  # how long a close waits for Claude to exit after stdin is closed, before killing the tree
 # After the last background task finished, how long an idle close still waits for the turn Claude starts on its own.
 UNPROMPTED_GRACE = 1.0
@@ -45,9 +50,13 @@ class ClaudeProcess(StdioProcess):
     initializes it), then `request` control requests, `send_user` lines, and read the turn's lines from `lines`."""
 
     def __init__(self, command: Sequence[str], cwd: Path, runner: Runner, env: Mapping[str, str],
-                 request_timeout: float = REQUEST_TIMEOUT) -> None:
+                 request_timeout: float = REQUEST_TIMEOUT, approvals: bool = False) -> None:
         super().__init__(command, cwd, runner, env)
         self.request_timeout = request_timeout
+        # Launched with host permission prompts: `can_use_tool` requests go to the turn instead of being refused.
+        self.approvals = approvals
+        # A user's turn is reading the lines (set by the adapter): only then can a `can_use_tool` become a card.
+        self.reading = False
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self._lines: asyncio.Queue[Line | None] = asyncio.Queue()
         self._next_id = 0
@@ -110,6 +119,11 @@ class ClaudeProcess(StdioProcess):
             raise ClaudeProcessError(reply.get("error") or f"{subtype} failed")
         return reply.get("response") or {}
 
+    async def respond(self, request_id: Any, response: dict[str, Any]) -> None:
+        """Answer one of Claude's control requests (a `can_use_tool` passed on with the lines)."""
+        await self._send({"type": "control_response", "response": {
+            "subtype": "success", "request_id": request_id, "response": response}})
+
     async def send_user(self, line: bytes) -> None:
         """One user line (`claude.user_line`): a turn that ends at its `result`."""
         await self._write(line)
@@ -156,7 +170,7 @@ class ClaudeProcess(StdioProcess):
                     await self._changed.wait()
 
     async def _answer(self, request_id: Any, request: dict[str, Any]) -> None:
-        """Answer a control request from Claude: nothing is approved here (live approvals are revision 7)."""
+        """Refuse a control request from Claude that isn't passed on: nothing is approved here."""
         await self._send({"type": "control_response", "response": {
             "subtype": "error", "request_id": request_id,
             "error": f"Multi-Agent Hub doesn't support {request.get('subtype')} requests"}})
@@ -170,6 +184,13 @@ class ClaudeProcess(StdioProcess):
                 future.set_result(response)
             return
         if kind == "control_request":
+            if self.approvals and (message.get("request") or {}).get("subtype") == "can_use_tool":
+                if self.reading:
+                    await self._lines.put(message)  # the adapter answers it (`respond`) when the user has
+                else:
+                    with contextlib.suppress(OSError, RuntimeError):
+                        await self.respond(message.get("request_id"), UNATTENDED)
+                return
             with contextlib.suppress(OSError, RuntimeError):
                 await self._answer(message.get("request_id"), message.get("request") or {})
             return

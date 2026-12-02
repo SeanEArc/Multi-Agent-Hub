@@ -6,15 +6,20 @@ the UI or history. An adapter instance belongs to one session and is created
 with that session's working directory and model.
 """
 
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from app.files.attachments import Attachment
 from app.files.documents import DocumentAccess
-from app.models import AgentKind
+from app.models import AccessLevel, AgentKind
+
+# The answers an approval card can get. `allow_session` is offered only where the agent remembers it for the session.
+Decision = Literal["allow", "allow_session", "deny"]
+CLIP = 2000  # characters kept of each text in a card's detail (the agent gets the whole request back)
 
 
 class EventType(StrEnum):
@@ -37,6 +42,14 @@ class EventType(StrEnum):
     # A note from the hub shown in the transcript, such as the local model's conversation being shortened
     # to fit its context: {message, reason}. Doesn't end the turn.
     NOTICE = "notice"
+    # Revision 7. The agent asks the user during a turn and waits (the turn goes on streaming):
+    # {approval_id, agent, kind: command|file_change|tool|mcp|folder|web, title, detail, reason, choices}, where
+    # `choices` are the decisions `answer_approval` takes for it. Built with `approval_request`.
+    APPROVAL_REQUEST = "approval_request"
+    # A request was answered: {approval_id, decision, by: user|timeout|stop|reviewer}. The orchestrator saves it for the
+    # user's answers, timeouts and stops; an adapter emits it only for its agent's own reviewer (Codex's auto_review,
+    # with no card before it), adding {risk, authorization, rationale, command}.
+    APPROVAL_RESOLVED = "approval_resolved"
 
 
 @dataclass
@@ -52,6 +65,9 @@ class AgentAdapter(ABC):
     # Set by the orchestrator before each turn: the session's outputs folder and the hub-doc toolkit
     # (`app.files.documents`). Each adapter hands them over its agent's way: environment, instructions, write access.
     documents: DocumentAccess | None = None
+    # Set by the orchestrator before each turn (revision 7): what the agent may do without asking. Each adapter maps it
+    # to its CLI's flags or parameters; a change applies from the next turn. The local model ignores it (always Project).
+    access_level: AccessLevel = AccessLevel.PROJECT
 
     @abstractmethod
     def start_task(self, prompt: str, attachments: Sequence[Attachment] = ()) -> AsyncGenerator[AgentEvent]:
@@ -77,6 +93,12 @@ class AgentAdapter(ABC):
         one-off that isn't saved, for a session whose conversation hasn't started yet."""
         raise NotImplementedError(f"The {self.kind} agent has no commands of its own to run")
 
+    async def answer_approval(self, approval_id: str, decision: Decision) -> None:
+        """Send the user's answer to a pending APPROVAL_REQUEST of the running turn, in the agent's own form; the turn's
+        events keep streaming meanwhile. Only the orchestrator calls it, for the user's API call, a timeout or a stop
+        (never for anything parsed from the agent's output). KeyError if the request isn't pending."""
+        raise KeyError(approval_id)
+
     @abstractmethod
     async def stop(self) -> None:
         """Stop the running turn, including any child processes."""
@@ -89,3 +111,23 @@ class AgentAdapter(ABC):
     @abstractmethod
     def native_session_id(self) -> str | None:
         """The agent's own session id, once known, so the task can be resumed."""
+
+
+def approval_request(agent: AgentKind, kind: str, title: str, detail: dict[str, Any], reason: str | None,
+                     remembered: bool) -> AgentEvent:
+    """An APPROVAL_REQUEST with a new id. `remembered`: the agent keeps "allow for this session", so it is offered."""
+    choices = ["allow", "allow_session", "deny"] if remembered else ["allow", "deny"]
+    return AgentEvent(EventType.APPROVAL_REQUEST, {
+        "approval_id": uuid.uuid4().hex, "agent": agent, "kind": kind, "title": clip(title, 200),
+        "detail": clip(detail), "reason": clip(reason) if reason else None, "choices": choices})
+
+
+def clip(value: Any, limit: int = CLIP) -> Any:
+    """`value` with every text cut to `limit` characters, for a card (a command or file can be huge)."""
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + " …"
+    if isinstance(value, dict):
+        return {key: clip(item, limit) for key, item in value.items()}
+    if isinstance(value, list):
+        return [clip(item, limit) for item in value]
+    return value

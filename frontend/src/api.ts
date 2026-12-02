@@ -8,6 +8,7 @@ export type SessionStatus =
   | "working"
   | "handing_off"
   | "waiting_for_input"
+  | "waiting_for_approval"
   | "completed"
   | "failed";
 

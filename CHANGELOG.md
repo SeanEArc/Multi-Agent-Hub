@@ -11,6 +11,11 @@ workflow uses that section as the release notes and refuses a tag without one. S
 ## [Unreleased]
 
 ### Added
+- Access levels for each session (backend; the picker and approval cards come in the UI next): Project (as before),
+  Ask (anything outside the project waits for your approval, answered through the API), Auto (Claude's auto mode and
+  Codex's own reviewer decide) and Full access. The default is `HUB_ACCESS_LEVEL` (Project). An approval left
+  unanswered for `HUB_APPROVAL_TIMEOUT` seconds (10 minutes) pauses the session until you send a message. The hub
+  never changes your Claude or Codex settings files when you allow something for the session.
 - Claude's drawings show in the hub: an SVG file Claude writes (a logo, icon, chart or diagram) is drawn in its
   card in the chat, enlarges on click, and opens in the side panel; an HTML file (a poster or page layout) is
   drawn in the side panel with **Source** to see its code. Scripts, links and outside images are turned off

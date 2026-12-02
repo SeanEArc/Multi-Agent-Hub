@@ -113,7 +113,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
   const lastUsageReport = lastOf(events, "rate_limit", "limit_reached");
   const agentName = AGENT_NAMES[session.agent];
   const model = reportedModel ?? session.reported_model ?? session.model ?? "default model";
-  const busy = status === "working" || status === "handing_off";
+  const busy = status === "working" || status === "handing_off" || status === "waiting_for_approval";
   const folder = workdir(session);
   // The panel layout has no side panel of its own, so one shows only when there are files to list.
   const filesAside = layout === "panel" && !preview && outputs.length > 0;

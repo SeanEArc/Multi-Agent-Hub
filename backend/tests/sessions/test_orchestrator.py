@@ -9,7 +9,7 @@ from sqlmodel import Session
 from app.config import get_settings
 from app.db import init_db
 from app.main import create_app
-from app.models import AgentKind, AgentSession, SessionStatus, Stint, StintReason
+from app.models import AgentKind, AgentSession, SessionEvent, SessionStatus, Stint, StintReason
 from app.orchestrator import Orchestrator
 
 from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
@@ -124,6 +124,35 @@ def test_interrupted_turns_fail_on_startup(engine: Engine, tmp_path: Path) -> No
     with make_client(create_app(engine, fake_adapter_factory, token=TEST_TOKEN)) as client:
         assert client.get("/api/sessions/s1").json()["status"] == "failed"
         assert event_types(client, "s1") == ["error"]
+
+
+def test_a_turn_waiting_for_approval_ends_paused_after_a_crash(engine: Engine, tmp_path: Path) -> None:
+    """Revision 7: the backend died (no clean shutdown) while a card waited; the next start times out the requests
+    still unanswered and ends the turn paused, naming the first one."""
+    init_db(engine)
+    with Session(engine) as db:
+        db.add(AgentSession(id="s1", title="x", project_path=str(tmp_path),
+                            status=SessionStatus.WAITING_FOR_APPROVAL))
+        stint = Stint(session_id="s1", seq=1, agent=AgentKind.CODEX, reason=StintReason.NEW)
+        db.add(stint)
+        db.commit()
+        cards = [{"approval_id": aid, "agent": "codex", "kind": "command", "title": f"Run `{command}`",
+                  "choices": ["allow", "deny"]} for aid, command in (("a1", "git push"), ("a2", "git tag"), ("a3", "x"))]
+        db.add_all([SessionEvent(session_id="s1", stint_id=stint.id, agent=AgentKind.CODEX, type="approval_request",
+                                 payload=card) for card in cards])
+        db.add(SessionEvent(session_id="s1", stint_id=stint.id, agent=AgentKind.CODEX, type="approval_resolved",
+                            payload={"approval_id": "a1", "decision": "allow", "by": "user"}))
+        db.commit()
+
+    with make_client(create_app(engine, fake_adapter_factory, token=TEST_TOKEN)) as client:
+        assert client.get("/api/sessions/s1").json()["status"] == "waiting_for_input"
+        events = client.get("/api/sessions/s1/events").json()
+        resolved = [e["payload"] for e in events if e["type"] == "approval_resolved"][1:]
+        assert [(r["approval_id"], r["decision"], r["by"]) for r in resolved] == [
+            ("a2", "deny", "timeout"), ("a3", "deny", "timeout")]
+        assert events[-1]["type"] == "question"
+        assert events[-1]["payload"]["text"] == "Paused: Codex asked to run `git tag`. Send a message to continue."
+        assert client.post("/api/sessions/s1/approvals/a2", json={"decision": "allow"}).status_code == 409
 
 
 def test_follow_sends_backlog_then_live_events(engine: Engine, tmp_path: Path) -> None:

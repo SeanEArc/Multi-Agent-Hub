@@ -86,6 +86,19 @@ class ClaudeLog:
         """Exit codes the fake logged itself (none when it was killed)."""
         return [e["code"] for e in self.entries() if e["kind"] == "exit" and e["pid"] == pid]
 
+    def violations(self) -> list[str]:
+        """What the fake refused in the hub's answers to its approval requests (revision 7; it exits 7 on one)."""
+        return [e["error"] for e in self.entries() if e["kind"] == "violation"]
+
+    def can_use_tool(self) -> list[dict[str, Any]]:
+        """Every `can_use_tool` control request the fake sent, as the whole line {type, request_id, request}."""
+        return [e["msg"] for e in self.entries() if e["kind"] == "send" and e["msg"].get("type") == "control_request"
+                and (e["msg"].get("request") or {}).get("subtype") == "can_use_tool"]
+
+    def answers(self) -> list[dict[str, Any]]:
+        """Every `control_response` line the hub wrote, whole, in order."""
+        return [m for m in self.received() if m.get("type") == "control_response"]
+
     def overlaps(self) -> int:
         """User lines that arrived while a turn was running (the hub must never send one)."""
         return sum(1 for e in self.entries() if e["kind"] == "overlap")

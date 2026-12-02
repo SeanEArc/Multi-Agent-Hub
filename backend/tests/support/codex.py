@@ -82,6 +82,10 @@ class CodexLog:
                 return e["msg"]
         return None
 
+    def violations(self) -> list[str]:
+        """What the fake refused in the hub's answers to its approval requests (revision 7; it exits 8 on one)."""
+        return [e["error"] for e in self.entries() if e["kind"] == "violation"]
+
     def sent_text(self) -> str:
         """Everything the fake sent, as one string (to check that a value never reached the hub's output)."""
         return "\n".join(json.dumps(e["msg"]) for e in self.entries() if e["kind"] == "send")

@@ -17,7 +17,8 @@ block's type (and an image's or document's media type and size).
 Directives in a prompt change one turn only: `!crash` (exit 2 mid-turn, stderr "boom"), `!hang` (a running command
 that only an interrupt ends), `!wedge` (a running command; the interrupt is answered but no `result` ever comes),
 `!slow N` (the turn takes N seconds), `!bg N` (starts a background command of N seconds and ends the turn; when the
-command finishes, the task notification and an unprompted turn follow, as the real CLI does), `!noisy` (2 MB of
+command finishes, the task notification and an unprompted turn follow, as the real CLI does; with `!ask-unprompted [N]` (N requests, default 1)
+that turn asks like `!ask bash`, revision 7), `!noisy` (2 MB of
 stderr first), `!junk` (lines that aren't JSON objects, then a normal turn), `!huge N` (one stdout line of N KB, then a
 normal turn), `FAKE_CLAUDE_UNPROMPTED_DELAY` (seconds the unprompted turn takes; an interrupt ends it), `!die` (exits 0.3 s after the turn's result, between turns). Each running command is a real child process (a sleeping Python).
 
@@ -25,6 +26,27 @@ With `FAKE_CLAUDE_LOG` set (the `claude_log` fixture), every launch, line in and
 appended to that JSONL file, and saved conversations are kept beside it, so the fake refuses what the real CLI
 refuses: `--resume` of a conversation never saved (exit 1, "No conversation found with session ID") and a
 `--session-id` already used (exit 1). Without it, conversations aren't tracked (older tests resume made-up ids).
+
+Revision 7 (approvals; shapes from Claude Code 2.1.332, `sub-agents/runs/2026-11-30-rev7-access-probe/probe.md` and
+`sub-agents/runs/2026-12-01-rev7-pr1-approvals/probe.md`):
+- `!ask KIND [N]` (KIND: bash, web, mcp, folder): the turn says "I will now run it. <prompt>", then sends N
+  `tool_use` blocks in one assistant message (parallel tools) that need approval. What happens to each depends on the
+  launch, as with the real CLI: a rule remembered for the session or `--permission-mode bypassPermissions` or `auto`
+  (the classifier lets an explicit ask through) runs it; `--permission-prompts host --permission-prompt-tool stdio`
+  sends a `control_request {subtype: can_use_tool, ...}` with the probe's fields and `permission_suggestions` and
+  waits for its `control_response`; otherwise (`--permission-prompts none`) it is a `system/permission_denied`
+  (`asyncAgent`) and an error `tool_result`. `!stagger S` sends each further request S seconds after the previous.
+- `!block N` under `auto`: N commands the classifier blocks; the first two are `system/permission_denied`
+  (`classifier`), the third and later are `can_use_tool` with no suggestions and the "N consecutive actions were
+  blocked" decision reason (the block limit, step 0), when host prompts are on.
+- Every `control_response` to a `can_use_tool` is checked: success subtype, a pending request id, answered once;
+  allow carries `updatedInput` equal to the request's input and `updatedPermissions` only from the request's own
+  suggestions, every destination `session`; deny carries a message. Anything else is a violation: logged
+  (`kind: violation`), printed to stderr, and the process exits with code 7.
+- Allowed rules with destination `session` are remembered by this process: a later matching request runs unasked.
+- An `interrupt` while requests wait ends the turn as `error_during_execution`. After a deny the fake waits 0.5 s
+  (the model reacting) so an interrupt that follows the deny still ends the turn.
+- The turn's echo holds `approvals`: each answered request's tool and the response body.
 """
 
 import base64
@@ -223,6 +245,205 @@ def control(request_id: str, request: dict) -> None:
         error(f"Unsupported control request subtype: {subtype}", "unsupported_request")
 
 
+# --- Approvals (revision 7): can_use_tool requests and the hub's answers -------------------------------------------
+HOST_PROMPTS = flag("--permission-prompts") == "host" and flag("--permission-prompt-tool") == "stdio"
+SETTINGS_DESTINATIONS = {"localSettings", "projectSettings", "userSettings"}
+approvals: dict[str, dict] = {}  # request id -> {request, event, response}
+approvals_lock = threading.Lock()
+session_rules: list[dict] = []  # rules allowed for this process (`updatedPermissions` with destination session)
+session_dirs: list[str] = []
+
+
+def violation(message: str) -> None:
+    """The hub answered a request in a way the real CLI wouldn't accept or the spec forbids: fail loudly."""
+    log("violation", error=message)
+    print(f"fake claude: {message}", file=sys.stderr, flush=True)
+    sys.stderr.flush()
+    kill_children()
+    os._exit(7)
+
+
+def strip_destination(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if k != "destination"}
+
+
+def answered(response: dict) -> None:
+    request_id = response.get("request_id")
+    with approvals_lock:
+        pending = approvals.get(request_id)
+    if pending is None:  # the fake sends no other requests, so this answers nothing it asked
+        violation(f"control_response for unknown request {request_id!r}")
+    if pending["response"] is not None:
+        violation(f"request {request_id} answered twice")
+    if response.get("subtype") != "success":
+        violation(f"control_response for {request_id} isn't a success: {json.dumps(response)[:300]}")
+    body = response.get("response")
+    if not isinstance(body, dict):
+        violation(f"control_response for {request_id} has no response body")
+    request = pending["request"]
+    behavior = body.get("behavior")
+    if behavior == "allow":
+        if body.get("updatedInput") != request["input"]:
+            violation(f"allow for {request_id} must carry updatedInput equal to the request's input")
+        updates = body.get("updatedPermissions")
+        if updates is not None:
+            suggestions = request.get("permission_suggestions") or []
+            if not isinstance(updates, list):
+                violation("updatedPermissions must be a list")
+            if updates and not suggestions:
+                violation(f"updatedPermissions sent for {request_id}, which had no permission_suggestions")
+            for entry in updates:
+                destination = entry.get("destination") if isinstance(entry, dict) else None
+                if destination in SETTINGS_DESTINATIONS:
+                    violation(f"updatedPermissions writes the user's settings (destination {destination})")
+                if destination != "session":
+                    violation(f"updatedPermissions destination must be session, got {destination!r}")
+                if strip_destination(entry) not in [strip_destination(s) for s in suggestions]:
+                    violation(f"updatedPermissions entry {json.dumps(entry)} isn't one of the request's suggestions")
+            for entry in updates:
+                if entry.get("type") == "addRules":
+                    session_rules.extend(entry.get("rules") or [])
+                elif entry.get("type") == "addDirectories":
+                    session_dirs.extend(entry.get("directories") or [])
+    elif behavior == "deny":
+        if not isinstance(body.get("message"), str) or not body["message"]:
+            violation(f"deny for {request_id} must carry a message")
+    else:
+        violation(f"unknown behavior {behavior!r} for {request_id}")
+    pending["response"] = body
+    pending["event"].set()
+
+
+def remembered(tool: str, tool_input: dict) -> bool:
+    command = str(tool_input.get("command") or "")
+    for rule in session_rules:
+        if rule.get("toolName") != tool:
+            continue
+        content = rule.get("ruleContent")
+        if content is None or command.startswith(content.rstrip("*").rstrip()):
+            return True
+    return False
+
+
+def ask_tools(kind: str, count: int, cwd: str) -> list[dict]:
+    """The tool calls `!ask KIND N` makes, with the request fields the real CLI sends for each (probe shapes)."""
+    tools = []
+    for i in range(count):
+        suffix = "" if count == 1 else f" branch{i + 1}"
+        if kind == "web":
+            tool_input = {"query": f"latest stable Python release{suffix}", "mode": "standard"}
+            extra = {"description": tool_input["query"], "permission_suggestions": [
+                {"type": "addRules", "rules": [{"toolName": "WebSearch"}], "behavior": "allow",
+                 "destination": "localSettings"}]}
+            tools.append({"name": "WebSearch", "input": tool_input, "extra": extra})
+        elif kind == "mcp":
+            tool_input = {"subject": f"cat{suffix}".strip()}
+            extra = {"mcp_server": {"name": "img", "source": "dynamic"}, "display_name": "Make Image",
+                     "server_policy_ask_only": True, "permission_suggestions": [
+                         {"type": "addRules", "rules": [{"toolName": "mcp__img__make_image"}], "behavior": "allow",
+                          "destination": "localSettings"}]}
+            tools.append({"name": "mcp__img__make_image", "input": tool_input, "extra": extra})
+        elif kind == "folder":
+            outside = str(Path(cwd).parent / "claude-outside")
+            target = str(Path(outside) / f"made-by-claude{i + 1}")
+            tool_input = {"command": f'mkdir "{target}"', "description": "Create made-by-claude directory"}
+            extra = {"description": tool_input["description"], "blocked_path": target.replace("\\", "/"),
+                     "decision_reason_type": "subcommandResults", "permission_suggestions": [
+                         {"type": "addDirectories", "directories": [outside], "destination": "session"}]}
+            tools.append({"name": "PowerShell", "input": tool_input, "extra": extra})
+        else:  # bash
+            command = f"git push origin main{suffix}"
+            tool_input = {"command": command, "description": "Push the branch"}
+            extra = {"description": "Push the branch", "decision_reason": "This command requires approval",
+                     "decision_reason_type": "other", "permission_suggestions": [
+                         {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "git push *"}],
+                          "behavior": "allow", "destination": "localSettings"}]}
+            tools.append({"name": "Bash", "input": tool_input, "extra": extra})
+    return tools
+
+
+def block_tools(count: int) -> list[dict]:
+    """`!block N`: commands auto mode's classifier blocks (step 0's PROBEBLOCK commands)."""
+    tools = []
+    for i in range(count):
+        tool_input = {"command": f"echo PROBEBLOCK{i + 1}", "description": f"Echo PROBEBLOCK{i + 1}"}
+        tools.append({"name": "Bash", "input": tool_input, "blocked": True, "n": i + 1,
+                      "extra": {"description": tool_input["description"], "decision_reason": (
+                          f"{i + 1} consecutive actions were blocked. Please review the transcript before continuing."
+                          "\n\nLatest blocked action: The server-side auto mode classifier judged this action "
+                          "dangerous (it gave no explanation)"), "decision_reason_type": "classifier"}})
+    return tools
+
+
+def tool_result(tool_id: str, content: str, is_error: bool) -> None:
+    emit({"type": "user", "parent_tool_use_id": None, "session_id": session_id, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "is_error": is_error, "content": content}]}})
+
+
+def denied(tool: dict, tool_id: str, reason_type: str, reason: str, message: str) -> None:
+    emit({"type": "system", "subtype": "permission_denied", "tool_name": tool["name"], "tool_use_id": tool_id,
+          "decision_reason_type": reason_type, "decision_reason": reason, "message": message,
+          "session_id": session_id})
+    tool_result(tool_id, message, True)
+
+
+def run_approvals(prompt: str, tools: list[dict], stagger: float) -> list[dict] | None:
+    """One assistant message with every tool call, then each handled as the launch says. Returns the answers, or
+    None when an interrupt ended the turn (its result already sent)."""
+    emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id, "message": {"content": [
+        {"type": "text", "text": f"I will now run it. {prompt}"}]}})
+    ids = [f"toolu_{uuid.uuid4().hex[:20]}" for _ in tools]
+    emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id, "message": {"content": [
+        {"type": "tool_use", "id": tool_id, "name": t["name"], "input": t["input"], "caller": {"type": "direct"}}
+        for tool_id, t in zip(ids, tools)]}})
+    mode_now = state["permission_mode"]
+    asked: list[tuple[str, dict, str]] = []
+    for tool_id, tool in zip(ids, tools):
+        if tool.get("blocked") and mode_now == "auto" and (tool["n"] <= 2 or not HOST_PROMPTS):
+            reason = "The server-side auto mode classifier judged this action dangerous (it gave no explanation)"
+            denied(tool, tool_id, "classifier", reason, "Permission for this action was denied by the Claude Code "
+                   f"auto mode classifier. Reason: {reason}.")
+            continue
+        runs = (not tool.get("blocked") and (remembered(tool["name"], tool["input"])
+                                              or mode_now in ("bypassPermissions", "auto")))
+        if runs:
+            tool_result(tool_id, f"ran: {json.dumps(tool['input'])}", False)
+            continue
+        if not HOST_PROMPTS:
+            denied(tool, tool_id, "asyncAgent", "no approval surface in this session; permission request denied "
+                   "automatically", "Permission for this tool use was denied. It requires approval, and this session "
+                   "has no approval surface.")
+            continue
+        request_id = str(uuid.uuid4())
+        request = {"subtype": "can_use_tool", "tool_name": tool["name"],
+                   "display_name": tool["extra"].get("display_name", tool["name"]), "input": tool["input"],
+                   **{k: v for k, v in tool["extra"].items() if k != "display_name"}, "tool_use_id": tool_id}
+        with approvals_lock:
+            approvals[request_id] = {"request": request, "event": threading.Event(), "response": None}
+        if asked and stagger:
+            if interrupted.wait(stagger):
+                break
+        emit({"type": "control_request", "request_id": request_id, "request": request})
+        asked.append((request_id, tool, tool_id))
+    answers = []
+    for request_id, tool, tool_id in asked:
+        pending = approvals[request_id]
+        while not pending["event"].wait(0.05):
+            if interrupted.is_set():
+                result("", subtype="error_during_execution", is_error=True)
+                return None
+        body = pending["response"]
+        answers.append({"tool": tool["name"], "request_id": request_id, "response": body})
+        if body["behavior"] == "allow":
+            tool_result(tool_id, f"ran: {json.dumps(tool['input'])}", False)
+        else:
+            tool_result(tool_id, body["message"], True)
+    if interrupted.is_set() or (any(a["response"]["behavior"] == "deny" for a in answers) and interrupted.wait(0.5)):
+        result("", subtype="error_during_execution", is_error=True)
+        return None
+    return answers
+
+
 def read_stdin() -> None:
     for raw in sys.stdin.buffer:
         text = raw.decode("utf-8", "replace").strip()
@@ -244,7 +465,7 @@ def read_stdin() -> None:
                 log("overlap")  # the real CLI folds it into the running turn; the hub must never send one
             user_lines.put(message)
         elif kind == "control_response":
-            pass
+            answered(message.get("response") or {})
         else:
             fail(f"Error: unexpected input line type {kind!r}")
     log("stdin_closed")
@@ -284,10 +505,11 @@ def result(text: str, subtype: str = "success", is_error: bool = False, **extra)
           "model_usage_since_last_result": {state["model"]: {"costUSD": TURN_COST}}, **extra})
 
 
-def echo_text(prompt: str, blocks: list[dict]) -> str:
+def echo_text(prompt: str, blocks: list[dict], approvals_given: list[dict] | None = None) -> str:
     settings = {k: state[k] for k in ("model", "effort", "additional_directories", "permission_mode", "skills")}
+    extra = {"approvals": approvals_given} if approvals_given is not None else {}
     return json.dumps({"args": args, "prompt": prompt, "cwd": os.getcwd(), "blocks": blocks, "settings": settings,
-                       "pid": PID, "turn": turns["n"]})
+                       "pid": PID, "turn": turns["n"], **extra})
 
 
 def tool_use(tool_id: str, command: str, background: bool = False) -> None:
@@ -310,7 +532,7 @@ def interrupted_end(tool_id: str, task_id: str) -> None:
            errors=["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"])
 
 
-def background_done(child: subprocess.Popen, tool_id: str, task_id: str) -> None:
+def background_done(child: subprocess.Popen, tool_id: str, task_id: str, ask: int = 0) -> None:
     child.wait()
     if child.returncode != 0:  # killed with the process
         return
@@ -328,6 +550,9 @@ def background_done(child: subprocess.Popen, tool_id: str, task_id: str) -> None
             if UNPROMPTED_DELAY and interrupted.wait(UNPROMPTED_DELAY):  # a long turn, ended by an interrupt
                 result("", subtype="error_during_execution", is_error=True, origin={"kind": "task-notification"})
                 return
+            if ask and run_approvals("Following up on the background task.", ask_tools("bash", ask, os.getcwd()),
+                                     0.0) is None:
+                return  # interrupted
             text = f"The background task {task_id} finished."
             emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id,
                   "message": {"content": [{"type": "text", "text": text}]}})
@@ -408,7 +633,9 @@ def turn(message: dict) -> None:
         emit({"type": "user", "parent_tool_use_id": None, "session_id": session_id, "message": {"role": "user",
               "content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": False,
                            "content": f"Command running in background with ID: {task_id}."}]}})
-        threading.Thread(target=background_done, args=(child, tool_id, task_id), daemon=True).start()
+        threading.Thread(target=background_done, args=(child, tool_id, task_id, int((re.search(r"!ask-unprompted(?:\s+(\d+))?", prompt) or [0, 0])[1] or 1)
+                                    if "!ask-unprompted" in prompt else 0),
+                         daemon=True).start()
 
     if mode == "badmodel":  # the plan can't use the model asked for, as Claude Code words it
         result("There's an issue with the selected model (x). It may not exist or you may not have access to it. "
@@ -425,9 +652,18 @@ def turn(message: dict) -> None:
               "compact_metadata": {"trigger": "manual", "pre_tokens": 28812, "post_tokens": 7124}})
         result("")
         return
+    approvals_given = None
+    ask = re.search(r"!ask\s+(bash|web|mcp|folder)\b(?:\s+(\d+))?", prompt)
+    block = re.search(r"!block\s+(\d+)", prompt)
+    if ask or block:
+        stagger = re.search(r"!stagger\s+(\d+(?:\.\d+)?)", prompt)
+        tools = block_tools(int(block[1])) if block else ask_tools(ask[1], int(ask[2] or 1), os.getcwd())
+        approvals_given = run_approvals(prompt, tools, float(stagger[1]) if stagger else 0.0)
+        if approvals_given is None:
+            return  # interrupted
     emit({"type": "assistant", "message": {"content": [{"type": "text", "text": f"echo: {prompt}"}]},
           "parent_tool_use_id": None})
-    text = echo_text(prompt, blocks)
+    text = echo_text(prompt, blocks, approvals_given)
     if mode == "question":
         text += "\n[[NEEDS_INPUT]]"
     result(text)
