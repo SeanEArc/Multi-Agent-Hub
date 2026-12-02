@@ -115,6 +115,22 @@ export interface ModelCatalog {
   checked_at: Partial<Record<CatalogAgent, string | null>>;
 }
 
+/** What a session's agents may do without asking (revision 7; backend AccessLevel). */
+export type AccessLevel = "project" | "ask" | "auto" | "full";
+export const ACCESS_LEVELS: { level: AccessLevel; name: string; description: string }[] = [
+  { level: "project", name: "Project", description: "Only this folder; anything else is refused." },
+  { level: "ask", name: "Ask", description: "Asks you before anything outside the folder." },
+  { level: "auto", name: "Auto", description: "The agent's own reviewer decides; asks only when it blocks." },
+  { level: "full", name: "Full access", description: "No restrictions." },
+];
+
+export function accessName(level: AccessLevel): string {
+  return ACCESS_LEVELS.find((l) => l.level === level)?.name ?? level;
+}
+
+/** An answer to an approval card (POST /sessions/{id}/approvals/{approval_id}). */
+export type ApprovalDecision = "allow" | "allow_session" | "deny";
+
 export type StintReason = "new" | "limit" | "manual" | "delegation";
 export type LimitPolicy = "auto" | "ask";
 
@@ -175,6 +191,10 @@ export interface AgentSession {
   // null means the defaults in HubSettings.
   chain: ChainEntry[] | null;
   limit_policy: LimitPolicy | null;
+  // As stored (null: the Settings default), and the level the current agent actually runs at (the local model: always
+  // Project). Missing from older backends.
+  access_level?: AccessLevel | null;
+  effective_access_level?: AccessLevel;
   stints: Stint[];
   // null when the session runs in the project folder itself.
   worktree: Worktree | null;
@@ -247,6 +267,8 @@ export interface HubSettings {
   default_model: string | null;
   // The reasoning effort new Claude and Codex sessions start with.
   default_effort?: Effort;
+  // The access level of sessions that don't pick one; null: HUB_ACCESS_LEVEL (Ask unless changed).
+  default_access_level?: AccessLevel | null;
 }
 
 /** Fields of a session that can change after it is created; null means the Settings default. */
@@ -256,6 +278,8 @@ export interface SessionUpdate {
   chain?: ChainEntry[] | null;
   // Used from the current agent's next turn on.
   effort?: Effort | null;
+  // Used from the next turn on.
+  access_level?: AccessLevel | null;
 }
 
 export interface HandoffRequest {
@@ -302,6 +326,8 @@ export interface NewSession {
   chain: ChainEntry[] | null;
   limit_policy: LimitPolicy | null;
   use_worktree: boolean;
+  // null: the Settings default.
+  access_level?: AccessLevel | null;
 }
 
 export interface GitInfo {
@@ -508,6 +534,9 @@ export const api = {
   office: () => request<OfficeStatus>("/office"),
   // Runs the test conversion now; waits until it has finished (up to a minute).
   checkOffice: () => request<OfficeStatus>("/office/check", { method: "POST" }),
+  // 409: no longer pending (answered, timed out or stopped); its approval_resolved event follows.
+  answerApproval: (id: string, approvalId: string, decision: ApprovalDecision) =>
+    request<AgentSession>(`/sessions/${id}/approvals/${approvalId}`, { method: "POST", body: JSON.stringify({ decision }) }),
   stop: (id: string) => request<AgentSession>(`/sessions/${id}/stop`, { method: "POST" }),
   updateSession: (id: string, body: SessionUpdate) =>
     request<AgentSession>(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

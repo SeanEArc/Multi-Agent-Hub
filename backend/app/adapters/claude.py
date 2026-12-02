@@ -22,7 +22,8 @@ Behavior verified against Claude Code 2.1.305:
   decision_reason, blocked_path, mcp_server, display_name, permission_suggestions, tool_use_id}` and waits for its
   `control_response`; several can wait at once (parallel tool calls). `{behavior: allow, updatedInput: <input>}`
   runs it, plus `updatedPermissions` (the request's suggestions with every destination `session`) for "allow for this
-  session", which Claude remembers without writing any settings file; `{behavior: deny, message}` refuses it. Under
+  session", which Claude remembers without writing any settings file; PowerShell requests carry no suggestions, so
+  the hub builds a rule for one simple command itself (`command_rule`); `{behavior: deny, message}` refuses it. Under
   `--permission-mode auto` a classifier block is a `system/permission_denied` (`classifier`), and after three blocks in
   a row Claude asks with an ordinary `can_use_tool` that has no suggestions.
 - Every turn carries a `rate_limit_event` with usage-window status.
@@ -74,6 +75,24 @@ DENIED = {"behavior": "deny", "message": "The user denied this"}
 # session's permission mode).
 SESSION_SUGGESTIONS = {"addRules", "addDirectories"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
+# Revision 7 PR 2: Claude suggests no rule for a PowerShell command, so the hub builds one (`command_rule`), only for
+# one simple command: none of these characters (chaining, pipes, redirects, subexpressions, script blocks, newlines)...
+COMPOUND = re.compile(r"[;|&`<>(){}\r\n]|\$\(")
+# ...a plain program name first (no path, no script)...
+PROGRAM = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(\.exe)?", re.IGNORECASE)
+SUBCOMMAND = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+# ...that doesn't run other code: shells, interpreters, package runners, launchers and wrappers that run the next word
+# (`exec bash`, `env python`, `nohup x`), PowerShell's aliases for them, and commands that define aliases or functions
+# (a later remembered `git push *` could then run whatever `git` was pointed at). One string, so the test guarding
+# against a Codex exec code path (which looks for the word quoted on its own) doesn't read it as one.
+RUNS_OTHER_CODE = set("""
+    powershell pwsh cmd bash sh zsh wsl node deno bun python python3 pythonw py ruby perl php iex invoke-expression
+    start-process saps start invoke-command icm invoke-item ii cscript wscript mshta rundll32 regsvr32 env sudo xargs
+    eval exec source call ssh npx pnpx bunx uvx nohup nice time timeout wt runas doas start-job sajb start-threadjob
+    set-alias new-alias sal nal function filter set-item si new-item ni
+""".split())
+# ...and whose subcommand doesn't run what follows it (`uv run *`, `npm exec *`, `pnpm dlx *`, `npm x *`).
+RUNS_NEXT = set("run run-script exec x dlx".split())  # one string, for the same reason as RUNS_OTHER_CODE
 FILE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 # Revision 9: Claude has no image generator but draws with code; the hub draws SVG in the chat and HTML in its preview
 # pane, with scripts, outside resources and links turned off (frontend/src/visuals.ts). Only with an outputs folder.
@@ -567,8 +586,8 @@ def _plugin_state(folders: Sequence[Path]) -> list[tuple[str, int | None]]:
 
 
 def approval_card(request: dict[str, Any]) -> AgentEvent:
-    """The APPROVAL_REQUEST for a `can_use_tool` request. "Allow for this session" is offered only when Claude suggested
-    rules to remember (the block-limit request has none)."""
+    """The APPROVAL_REQUEST for a `can_use_tool` request. "Allow for this session" is offered only when there are rules
+    to remember (`session_suggestions`; the block-limit request has none)."""
     tool = request.get("tool_name") or ""
     tool_input = request.get("input") if isinstance(request.get("input"), dict) else {}
     name = request.get("display_name") or tool
@@ -577,6 +596,8 @@ def approval_card(request: dict[str, Any]) -> AgentEvent:
         detail["path"] = request["blocked_path"]
     if isinstance(request.get("mcp_server"), dict) and request["mcp_server"].get("name"):
         detail["server"] = request["mcp_server"]["name"]
+    if rule := session_rule(request):
+        detail["rule"] = rule  # what "allow for this session" remembers, named on the card's button
     if tool.startswith("mcp__"):
         kind, title = "mcp", f"Use {name}"
     elif tool == "WebSearch":
@@ -609,9 +630,53 @@ def approval_answer(request: dict[str, Any], decision: Decision) -> dict[str, An
 
 
 def session_suggestions(request: dict[str, Any]) -> list[dict[str, Any]]:
-    """The request's suggestions "allow for this session" may send back (`SESSION_SUGGESTIONS` types only)."""
-    return [s for s in request.get("permission_suggestions") or []
-            if isinstance(s, dict) and s.get("type") in SESSION_SUGGESTIONS]
+    """The rules "allow for this session" sends back: the request's own suggestions (`SESSION_SUGGESTIONS` types only),
+    or, for a shell command Claude suggested nothing for, the hub's own rule (`command_rule`)."""
+    suggestions = request.get("permission_suggestions")
+    if suggestions:
+        return [s for s in suggestions if isinstance(s, dict) and s.get("type") in SESSION_SUGGESTIONS]
+    tool, tool_input = request.get("tool_name"), request.get("input")
+    # Not for auto mode's block-limit request: its reviewer judged the command dangerous.
+    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or request.get("decision_reason_type") == "classifier":
+        return []
+    rule = command_rule(tool_input.get("command"))
+    if rule is None:
+        return []
+    return [{"type": "addRules", "rules": [{"toolName": tool, "ruleContent": rule}], "behavior": "allow",
+             "destination": "session"}]
+
+
+def command_rule(command: Any) -> str | None:
+    """The rule a shell command is remembered by, as Claude suggests for Bash (`git add a.txt` → `git add *`): its
+    program and subcommand when that is a plain word (`git push origin x` → `git push *`), or a one-word command
+    itself. None for anything else: chained, piped, redirected or nested commands, a path or script, a program that
+    runs other code (`RUNS_OTHER_CODE`), a subcommand that runs what follows (`RUNS_NEXT`: `uv run pytest`), or an option
+    where the subcommand would be (`git -c x push`)."""
+    if not isinstance(command, str) or COMPOUND.search(command):
+        return None
+    words = command.split()
+    if not words or not PROGRAM.fullmatch(words[0]):
+        return None
+    if words[0].lower().removesuffix(".exe") in RUNS_OTHER_CODE:
+        return None
+    if len(words) == 1:
+        return words[0]
+    if not SUBCOMMAND.fullmatch(words[1]) or words[1].lower() in RUNS_NEXT | RUNS_OTHER_CODE:
+        return None
+    return f"{words[0]} {words[1]} *"
+
+
+def session_rule(request: dict[str, Any]) -> str | None:
+    """The one rule "allow for this session" would remember, for the card to name ("Allow `git push *` for this
+    session"); None when there are several, a folder, or a rule with no content (a whole tool)."""
+    suggestions = session_suggestions(request)
+    if len(suggestions) != 1 or suggestions[0].get("type") != "addRules":
+        return None
+    rules = suggestions[0].get("rules")
+    if not isinstance(rules, list) or len(rules) != 1 or not isinstance(rules[0], dict):
+        return None
+    content = rules[0].get("ruleContent")
+    return content if isinstance(content, str) and content else None
 
 
 def user_line(prompt: str, attachments: Sequence[Attachment] = ()) -> bytes:

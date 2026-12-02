@@ -25,7 +25,7 @@ Copyright 2026 Elia Hilse, The OpenOOXML Project
 | betteroffice-xlsx | 0.2.2 | Apache-2.0 | OpenOOXML | https://betteroffice.dev | `licenses/python/betteroffice-xlsx/` |
 | click | 8.5.0 | BSD-3-Clause | Pallets | https://github.com/pallets/click/ | `licenses/python/click/` |
 | et_xmlfile | 2.0.0 | MIT | See AUTHORS.txt | https://foss.heptapod.net/openpyxl/et_xmlfile | `licenses/python/et_xmlfile/` |
-| fastapi | 0.163.1 | MIT | Sebastián Ramírez | https://github.com/fastapi/fastapi | `licenses/python/fastapi/` |
+| fastapi | 0.165.0 | MIT | Sebastián Ramírez | https://github.com/fastapi/fastapi | `licenses/python/fastapi/` |
 | h11 | 0.16.0 | MIT | Nathaniel J. Smith | https://github.com/python-hyper/h11 | `licenses/python/h11/` |
 | httpcore2 | 2.16.2 | BSD-3-Clause | Tom Christie | https://github.com/pydantic/httpx2 | `licenses/python/httpcore2/` |
 | httptools | 0.9.0 | MIT | Yury Selivanov | https://github.com/MagicStack/httptools | `licenses/python/httptools/` |
@@ -43,7 +43,7 @@ Copyright 2026 Elia Hilse, The OpenOOXML Project
 | pypdfium2 | 5.15.2 | BSD-3-Clause AND Apache-2.0 AND CC-BY-4.0 | pypdfium2-team | https://github.com/pypdfium2-team/pypdfium2 | `licenses/python/pypdfium2/` |
 | python-docx | 1.2.0 | MIT | Steve Canny | https://github.com/python-openxml/python-docx | `licenses/python/python-docx/` |
 | python-dotenv | 1.2.4 | BSD-3-Clause | Saurabh Kumar | https://github.com/theskumar/python-dotenv | `licenses/python/python-dotenv/` |
-| PyYAML | 6.0.3 | MIT | Kirill Simonov | https://github.com/yaml/pyyaml | `licenses/python/PyYAML/` |
+| PyYAML | 6.0.4 | MIT | Kirill Simonov | https://github.com/yaml/pyyaml | `licenses/python/PyYAML/` |
 | SQLAlchemy | 2.1.5 | MIT | Mike Bayer | https://www.sqlalchemy.org | `licenses/python/SQLAlchemy/` |
 | sqlmodel | 0.0.50 | MIT | Sebastián Ramírez | https://github.com/fastapi/sqlmodel | `licenses/python/sqlmodel/` |
 | starlette | 1.9.0 | BSD-3-Clause | Tom Christie | https://github.com/Kludex/starlette | `licenses/python/starlette/` |
@@ -96,6 +96,7 @@ Copyright 2026 Elia Hilse, The OpenOOXML Project
 | @radix-ui/react-visually-hidden | 1.2.13 | MIT |  | https://github.com/radix-ui/primitives | `licenses/npm/radix-ui-react-visually-hidden/` |
 | @radix-ui/rect | 1.1.3 | MIT |  | https://github.com/radix-ui/primitives | `licenses/npm/radix-ui-rect/` |
 | @tauri-apps/api | 2.12.5 | Apache-2.0 OR MIT |  | https://github.com/tauri-apps/tauri | `licenses/npm/tauri-apps-api/` |
+| @tauri-apps/plugin-notification | 2.8.1 | MIT OR Apache-2.0 |  | https://github.com/tauri-apps/plugins-workspace | `licenses/npm/tauri-apps-plugin-notification/` |
 | @ungap/structured-clone | 1.4.0 | ISC | Andrea Giammarchi | https://github.com/ungap/structured-clone | `licenses/npm/ungap-structured-clone/` |
 | aria-hidden | 1.2.6 | MIT | Anton Korzunov | https://github.com/theKashey/aria-hidden | `licenses/npm/aria-hidden/` |
 | bail | 2.0.2 | MIT | Titus Wormer | https://github.com/wooorm/bail | `licenses/npm/bail/` |
@@ -231,8 +232,10 @@ Copyright 2026 Elia Hilse, The OpenOOXML Project
 | cargo_metadata | 0.19.2 | MIT | Oliver Schneider | https://github.com/oli-obk/cargo_metadata | `licenses/rust/cargo_metadata/` |
 | cfb | 0.14.0 | MIT | Matthew D. Steele | https://github.com/mdsteele/rust-cfb | `licenses/rust/cfb/` |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | Alex Crichton | https://github.com/rust-lang/cfg-if | `licenses/rust/cfg-if/` |
+| chacha20 | 0.10.2 | MIT OR Apache-2.0 | RustCrypto Developers | https://github.com/RustCrypto/stream-ciphers | `licenses/rust/chacha20/` |
 | chrono | 0.4.45 | MIT OR Apache-2.0 |  | https://github.com/chronotope/chrono | `licenses/rust/chrono/` |
 | cookie | 0.18.2 | MIT OR Apache-2.0 | Sergio Benitez, Alex Crichton | https://github.com/SergioBenitez/cookie-rs | `licenses/rust/cookie/` |
+| cpufeatures | 0.3.1 | MIT OR Apache-2.0 | RustCrypto Developers | https://github.com/RustCrypto/utils | `licenses/rust/cpufeatures/` |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 |  | https://github.com/crossbeam-rs/crossbeam | `licenses/rust/crossbeam-channel/` |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |  | https://github.com/crossbeam-rs/crossbeam | `licenses/rust/crossbeam-utils/` |
 | cssparser | 0.37.0 | MPL-2.0 | Simon Sapin | https://github.com/servo/rust-cssparser | `licenses/rust/cssparser/` |
@@ -288,6 +291,7 @@ Copyright 2026 Elia Hilse, The OpenOOXML Project
 | mio | 1.2.4 | MIT | Carl Lerche, Thomas de Zeeuw, Tokio Contributors | https://github.com/tokio-rs/mio | `licenses/rust/mio/` |
 | muda | 0.20.0 | Apache-2.0 OR MIT |  | https://github.com/tauri-apps/muda | `licenses/rust/muda/` |
 | new_debug_unreachable | 1.0.6 | MIT | Matt Brubeck, Jonathan Reem | https://github.com/mbrubeck/rust-debug-unreachable | `licenses/rust/new_debug_unreachable/` |
+| notify-rust | 4.19.0 | MIT OR Apache-2.0 | Hendrik Sollich | https://github.com/hoodie/notify-rust | `licenses/rust/notify-rust/` |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 | Jacob Pratt | https://github.com/jhpratt/num-conv | `licenses/rust/num-conv/` |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | The Rust Project Developers | https://github.com/rust-num/num-traits | `licenses/rust/num-traits/` |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | Aleksey Kladov | https://github.com/matklad/once_cell | `licenses/rust/once_cell/` |
@@ -305,6 +309,8 @@ Copyright 2026 Elia Hilse, The OpenOOXML Project
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | David Tolnay, Alex Crichton | https://github.com/dtolnay/proc-macro2 | `licenses/rust/proc-macro2/` |
 | quick-xml | 0.42.0 | MIT |  | https://github.com/tafia/quick-xml | `licenses/rust/quick-xml/` |
 | quote | 1.0.47 | MIT OR Apache-2.0 | David Tolnay | https://github.com/dtolnay/quote | `licenses/rust/quote/` |
+| rand | 0.10.4 | MIT OR Apache-2.0 | The Rand Project Developers, The Rust Project Developers | https://github.com/rust-random/rand | `licenses/rust/rand/` |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 | The Rand Project Developers | https://github.com/rust-random/rand_core | `licenses/rust/rand_core/` |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | Osspial | https://github.com/rust-windowing/raw-window-handle | `licenses/rust/raw-window-handle/` |
 | ref-cast | 1.0.27 | MIT OR Apache-2.0 | David Tolnay | https://github.com/dtolnay/ref-cast | `licenses/rust/ref-cast/` |
 | regex | 1.13.1 | MIT OR Apache-2.0 | The Rust Project Developers, Andrew Gallant | https://github.com/rust-lang/regex | `licenses/rust/regex/` |
@@ -331,11 +337,13 @@ Copyright 2026 Elia Hilse, The OpenOOXML Project
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | Robert Grosse | https://github.com/storyyeller/stable_deref_trait | `licenses/rust/stable_deref_trait/` |
 | string_cache | 0.9.0 | MIT OR Apache-2.0 | The Servo Project Developers | https://github.com/servo/string-cache | `licenses/rust/string_cache/` |
 | tao | 0.37.2 | Apache-2.0 | Tauri Programme within The Commons Conservancy, The winit contributors | https://github.com/tauri-apps/tao | `licenses/rust/tao/` |
-| tauri | 2.12.6 | Apache-2.0 OR MIT | Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri | `licenses/rust/tauri/` |
+| tauri | 2.12.7 | Apache-2.0 OR MIT | Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri | `licenses/rust/tauri/` |
+| tauri-plugin-notification | 2.8.1 | Apache-2.0 OR MIT | Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/plugins-workspace | `licenses/rust/tauri-plugin-notification/` |
 | tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT | Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/plugins-workspace | `licenses/rust/tauri-plugin-single-instance/` |
 | tauri-runtime | 2.12.4 | Apache-2.0 OR MIT | Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri | `licenses/rust/tauri-runtime/` |
 | tauri-runtime-wry | 2.12.5 | Apache-2.0 OR MIT | Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri | `licenses/rust/tauri-runtime-wry/` |
 | tauri-utils | 2.10.4 | Apache-2.0 OR MIT | Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/tauri | `licenses/rust/tauri-utils/` |
+| tauri-winrt-notification | 0.8.1 | MIT OR Apache-2.0 | allenbenz, Tauri Programme within The Commons Conservancy | https://github.com/tauri-apps/winrt-notification | `licenses/rust/tauri-winrt-notification/` |
 | tendril | 0.5.1 | MIT OR Apache-2.0 | Keegan McAllister, Simon Sapin, Chris Morgan | https://github.com/servo/html5ever | `licenses/rust/tendril/` |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | David Tolnay | https://github.com/dtolnay/thiserror | `licenses/rust/thiserror/` |
 | time | 0.3.55 | MIT OR Apache-2.0 | Jacob Pratt, Time contributors | https://github.com/time-rs/time | `licenses/rust/time/` |

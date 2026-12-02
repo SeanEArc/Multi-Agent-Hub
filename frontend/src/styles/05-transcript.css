@@ -565,6 +565,73 @@
   color: var(--muted);
 }
 
+/* A turn paused on an approval (revision 7). */
+.turn-end.paused .turn-end-label {
+  color: var(--warn);
+}
+
+/* --- Approval cards (revision 7, ApprovalCard.tsx) ----------------------------------------- */
+
+.approval-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px 12px;
+  border: 1px solid color-mix(in srgb, var(--agent) 55%, var(--border));
+  border-left-width: 3px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--agent) 6%, var(--panel));
+  font-size: 13px;
+}
+
+.approval-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.approval-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--agent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.approval-reason {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 12.5px;
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.approval-actions .button.primary {
+  background: var(--agent);
+  border-color: var(--agent);
+}
+
+.approval-actions code {
+  font-size: 12px;
+}
+
+.approval-line.small {
+  font-size: 12px;
+}
+
 .notice {
   padding: 10px 14px;
   border-radius: var(--radius);

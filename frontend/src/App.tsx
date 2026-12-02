@@ -8,6 +8,7 @@ import { SkillsDialog } from "./components/SkillsDialog";
 import { Sidebar } from "./components/Sidebar";
 import { BackendBanner } from "./components/BackendBanner";
 import { inDesktopApp } from "./connection";
+import { useApprovalAlerts } from "./notify";
 
 const SELECTED_KEY = "hub.selectedSession";
 // The dashboard polls often; with a session open, that session streams live and the rest poll slower.
@@ -38,6 +39,9 @@ export function App() {
     setDrafting(false);
     setSelectedId(id);
   }
+
+  // A card waiting while the window isn't focused: a notification, and focusing the app opens that session.
+  useApprovalAlerts(sessions, select);
 
   function startNew() {
     setSelectedId(null);

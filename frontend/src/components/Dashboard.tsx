@@ -213,6 +213,8 @@ function activity(session: AgentSession): string {
       return `${p.name} ${summarize(p.input ?? {}, workdir(session))}`;
     case "question":
       return `Asked: ${firstLine(p.text)}`;
+    case "approval_request":
+      return `Asked to approve: ${firstLine(String(p.title ?? "").replaceAll("`", ""))}`;
     case "error":
       return p.stopped ? "Stopped" : `Error: ${firstLine(p.message || p.subtype || "something went wrong")}`;
     case "handoff":

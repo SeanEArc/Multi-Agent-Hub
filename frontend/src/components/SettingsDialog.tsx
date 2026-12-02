@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, effortName, effortsFor, type AgentKind, type Effort, type CatalogAgent, type HubSettings, type ModelCatalog, type OfficeStatus, type ProgressLayout } from "../api";
+import { ACCESS_LEVELS, api, effortName, effortsFor, type AccessLevel, type AgentKind, type Effort, type CatalogAgent, type HubSettings, type ModelCatalog, type OfficeStatus, type ProgressLayout } from "../api";
 import { useTheme } from "../theme";
 import { ChainEditor } from "./ChainEditor";
-import { AGENT_OPTIONS } from "./ComposerControls";
+import { AGENT_OPTIONS, FULL_ACCESS_WARNING } from "./ComposerControls";
 import { ModelSelect, firstModel, localProblem, useLocalModels, useModelCatalog } from "./ModelSelect";
 
 interface Props {
@@ -107,6 +107,25 @@ export function SettingsDialog({ onClose }: Props) {
               </span>
             </div>
             <ModelCheck />
+            <label>
+              Default access level
+              <select
+                value={settings.default_access_level ?? ""}
+                onChange={(e) => setSettings({ ...settings, default_access_level: (e.target.value || null) as AccessLevel | null })}
+              >
+                <option value="">App default (HUB_ACCESS_LEVEL, Ask unless set)</option>
+                {ACCESS_LEVELS.map((l) => (
+                  <option key={l.level} value={l.level}>
+                    {l.name}: {l.description.replace(/\.$/, "").toLowerCase()}
+                  </option>
+                ))}
+              </select>
+              <span className={`hint${settings.default_access_level === "full" ? " warning" : ""}`}>
+                {settings.default_access_level === "full"
+                  ? FULL_ACCESS_WARNING
+                  : "What agents may do without asking in sessions that don't pick a level, existing ones included, from their next turn. The local model always works at Project."}
+              </span>
+            </label>
 
             <div className="field">
               <label className="checkbox">

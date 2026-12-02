@@ -37,8 +37,9 @@ class Settings(BaseSettings):
     # Development only: restart the server when code changes.
     reload: bool = False
     log_level: str = "info"
-    # The access level of a session that doesn't choose one (revision 7): project, ask, auto or full.
-    access_level: AccessLevel = AccessLevel.PROJECT
+    # The access level of a session that has none and no Settings default (revision 7): project, ask (default), auto
+    # or full.
+    access_level: AccessLevel = AccessLevel.ASK
     # Seconds an approval card may wait for the user's answer before the session pauses (0: wait forever).
     approval_timeout: float = 600.0
     # Claude's permission mode at the Project level (acceptEdits: file edits run without asking; anything else needing

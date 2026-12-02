@@ -233,6 +233,77 @@
   }
 }
 
+/* The access level picker (revision 7, AccessPicker): the model menu's look, one column, opening from the left. */
+.access-button {
+  cursor: pointer;
+}
+
+.access-button:hover:not(:disabled),
+.access-button.open {
+  background: var(--panel);
+}
+
+.access-button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.access-button.access-full {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.access-button-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.access-menu {
+  left: 0;
+  right: auto;
+  display: block;
+  width: 320px;
+  height: auto;
+}
+
+.access-item .model-menu-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  white-space: normal;
+}
+
+.access-item-name {
+  font-weight: 600;
+}
+
+.access-item-description {
+  font-size: 11.5px;
+}
+
+.access-warning {
+  padding: 4px 8px 6px;
+}
+
+.access-warning .hint {
+  display: block;
+  margin: 0 0 8px;
+  white-space: normal;
+}
+
+.access-warning-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The session header's access badge. */
+.chip.access-full {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
 /* The `/` menu above the composer's text box. */
 .composer {
   position: relative;

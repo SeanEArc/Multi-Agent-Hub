@@ -116,8 +116,14 @@
 }
 
 .status-dot.status-working,
-.status-dot.status-handing_off {
+.status-dot.status-handing_off,
+.status-dot.status-waiting_for_approval {
   animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* An approval card waits: the one status that blocks an agent until the user acts, so it stands out. */
+.status-badge.status-waiting_for_approval {
+  box-shadow: inset 0 0 0 1px var(--status);
 }
 
 .status-badge {

@@ -29,7 +29,7 @@ refuses: `--resume` of a conversation never saved (exit 1, "No conversation foun
 
 Revision 7 (approvals; shapes from Claude Code 2.1.332, `sub-agents/runs/2026-11-30-rev7-access-probe/probe.md` and
 `sub-agents/runs/2026-12-01-rev7-pr1-approvals/probe.md`):
-- `!ask KIND [N]` (KIND: bash, web, mcp, folder): the turn says "I will now run it. <prompt>", then sends N
+- `!ask KIND [N]` (KIND: bash, web, mcp, folder, ps): the turn says "I will now run it. <prompt>", then sends N
   `tool_use` blocks in one assistant message (parallel tools) that need approval. What happens to each depends on the
   launch, as with the real CLI: a rule remembered for the session or `--permission-mode bypassPermissions` or `auto`
   (the classifier lets an explicit ask through) runs it; `--permission-prompts host --permission-prompt-tool stdio`
@@ -43,6 +43,8 @@ Revision 7 (approvals; shapes from Claude Code 2.1.332, `sub-agents/runs/2026-11
   allow carries `updatedInput` equal to the request's input and `updatedPermissions` only from the request's own
   suggestions, every destination `session`; deny carries a message. Anything else is a violation: logged
   (`kind: violation`), printed to stderr, and the process exits with code 7.
+- A request with no suggestions (PowerShell, `!ask ps`: `git push origin main`) accepts only the hub's own rule for it
+  (revision 7 PR 2): one `addRules` for the request's tool, destination `session`.
 - Allowed rules with destination `session` are remembered by this process: a later matching request runs unasked.
 - An `interrupt` while requests wait ends the turn as `error_during_execution`. After a deny the fake waits 0.5 s
   (the model reacting) so an interrupt that follows the deny still ends the turn.
@@ -290,7 +292,7 @@ def answered(response: dict) -> None:
             suggestions = request.get("permission_suggestions") or []
             if not isinstance(updates, list):
                 violation("updatedPermissions must be a list")
-            if updates and not suggestions:
+            if updates and not suggestions and not hub_rule(request, updates):
                 violation(f"updatedPermissions sent for {request_id}, which had no permission_suggestions")
             for entry in updates:
                 destination = entry.get("destination") if isinstance(entry, dict) else None
@@ -298,7 +300,7 @@ def answered(response: dict) -> None:
                     violation(f"updatedPermissions writes the user's settings (destination {destination})")
                 if destination != "session":
                     violation(f"updatedPermissions destination must be session, got {destination!r}")
-                if strip_destination(entry) not in [strip_destination(s) for s in suggestions]:
+                if suggestions and strip_destination(entry) not in [strip_destination(s) for s in suggestions]:
                     violation(f"updatedPermissions entry {json.dumps(entry)} isn't one of the request's suggestions")
             for entry in updates:
                 if entry.get("type") == "addRules":
@@ -312,6 +314,18 @@ def answered(response: dict) -> None:
         violation(f"unknown behavior {behavior!r} for {request_id}")
     pending["response"] = body
     pending["event"].set()
+
+
+def hub_rule(request: dict, updates: list) -> bool:
+    """The hub's own rule for a request Claude suggested nothing for: exactly one allow rule for the request's tool whose
+    content is the command's program and subcommand (`git push *`), never a whole-tool rule."""
+    words = str((request.get("input") or {}).get("command") or "").split()
+    expected = f"{words[0]} {words[1]} *" if len(words) > 1 else (words[0] if words else None)
+    update = updates[0] if len(updates) == 1 and isinstance(updates[0], dict) else {}
+    rules = update.get("rules") if isinstance(update.get("rules"), list) else []
+    return (update.get("type") == "addRules" and update.get("behavior") == "allow" and len(rules) == 1
+            and isinstance(rules[0], dict) and rules[0].get("toolName") == request["tool_name"]
+            and isinstance(rules[0].get("ruleContent"), str) and rules[0]["ruleContent"] == expected)
 
 
 def remembered(tool: str, tool_input: dict) -> bool:
@@ -351,6 +365,9 @@ def ask_tools(kind: str, count: int, cwd: str) -> list[dict]:
                      "decision_reason_type": "subcommandResults", "permission_suggestions": [
                          {"type": "addDirectories", "directories": [outside], "destination": "session"}]}
             tools.append({"name": "PowerShell", "input": tool_input, "extra": extra})
+        elif kind == "ps":  # PowerShell requests carry no suggestions (PR 1's probe)
+            tool_input = {"command": f"git push origin main{suffix}", "description": "Push the branch"}
+            tools.append({"name": "PowerShell", "input": tool_input, "extra": {"description": "Push the branch"}})
         else:  # bash
             command = f"git push origin main{suffix}"
             tool_input = {"command": command, "description": "Push the branch"}
@@ -653,7 +670,7 @@ def turn(message: dict) -> None:
         result("")
         return
     approvals_given = None
-    ask = re.search(r"!ask\s+(bash|web|mcp|folder)\b(?:\s+(\d+))?", prompt)
+    ask = re.search(r"!ask\s+(bash|web|mcp|folder|ps)\b(?:\s+(\d+))?", prompt)
     block = re.search(r"!block\s+(\d+)", prompt)
     if ask or block:
         stagger = re.search(r"!stagger\s+(\d+(?:\.\d+)?)", prompt)

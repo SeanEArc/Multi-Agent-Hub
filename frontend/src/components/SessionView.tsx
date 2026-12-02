@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  ACCESS_LEVELS,
   AGENT_NAMES,
   ApiError,
+  accessName,
   api,
   workdir,
+  type AccessLevel,
   type AgentKind,
   type AgentSession,
   type Effort,
@@ -16,7 +19,7 @@ import { useSessionStream } from "../useSessionStream";
 import { AgentChip, agentClass } from "./AgentBadge";
 import { AttachFilesContext, sendWithFiles } from "../attachments";
 import { Composer } from "./Composer";
-import { AutoHandoffSwitch, FolderLock, ModelPicker } from "./ComposerControls";
+import { AccessPicker, AutoHandoffSwitch, FolderLock, ModelPicker } from "./ComposerControls";
 import { HistoryView } from "./HistoryView";
 import { OutputFiles, OutputsProvider, useOutputList } from "./OutputFiles";
 import { PreviewPane } from "./PreviewPane";
@@ -153,6 +156,20 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
     }
   }
 
+  async function changeAccess(access_level: AccessLevel | null) {
+    setControlError(null);
+    try {
+      await api.updateSession(session.id, { access_level });
+      onChanged();
+    } catch (err) {
+      setControlError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // The level the current agent actually got (the local model always Project); older backends don't send it.
+  const access = session.effective_access_level;
+  const localAgent = session.agent === "ollama";
+
   async function remove() {
     const files = session.chat
       ? "Its chat folder and any files the agent made there are deleted too."
@@ -181,6 +198,14 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
           <div className="session-meta">
             <AgentChip agent={session.agent} />
             <span className="chip">{model}</span>
+            {access && (
+              <span
+                className={`chip access-${access}`}
+                title={`Access: ${ACCESS_LEVELS.find((l) => l.level === access)?.description}${localAgent ? " The local model always works at Project." : ""}`}
+              >
+                {access === "full" ? "⚠" : "🛡"} {accessName(access)}
+              </span>
+            )}
             {worktree && (
               <button
                 className={`chip chip-button${worktree.status === "removed" ? " removed" : ""}`}
@@ -316,6 +341,17 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
                 controls={
                   <>
                     <FolderLock chat={session.chat} path={session.project_path} />
+                    {access && (
+                      <AccessPicker
+                        level={localAgent ? access : (session.access_level ?? null)}
+                        // The default now: Settings' own, else (while the session follows it) the level it got.
+                        defaultLevel={localAgent ? null : (settings?.default_access_level ?? (session.access_level ? null : access))}
+                        disabled={localAgent}
+                        title={localAgent ? "The local model always works at Project: its tools stay in the folder." : undefined}
+                        hint={busy ? "Applies from the agent's next turn; the running turn keeps its level." : "Applies from the agent's next turn."}
+                        onChange={(level) => void changeAccess(level)}
+                      />
+                    )}
                     {settings?.chaining_enabled !== false && settings && (
                       <AutoHandoffSwitch checked={autoHandoff} disabled={savingPolicy} onChange={(on) => void changeAutoHandoff(on)} />
                     )}

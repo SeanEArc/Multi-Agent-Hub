@@ -806,7 +806,8 @@ def test_several_codex_level_changes_between_turns_load_the_thread_by_the_last_o
 
 
 def suggestion_request(suggestions: Any) -> dict:
-    request = {"tool_name": "Bash", "input": {"command": "x"}}
+    # A command the hub builds no rule of its own for (revision 7 PR 2), so only Claude's suggestions count.
+    request = {"tool_name": "Bash", "input": {"command": "python x.py"}}
     if suggestions is not ...:
         request["permission_suggestions"] = suggestions
     return request
@@ -826,7 +827,7 @@ def test_a_mixed_suggestion_list_sends_back_only_rules_and_folders_scoped_to_the
     body = approval_answer(request, "allow_session")
     assert body["updatedPermissions"] == [{**RULE, "destination": "session"}, {**FOLDER, "destination": "session"}]
     assert "setMode" not in str(body) and "bypassPermissions" not in str(body)
-    assert approval_answer(request, "allow") == {"behavior": "allow", "updatedInput": {"command": "x"}}
+    assert approval_answer(request, "allow") == {"behavior": "allow", "updatedInput": {"command": "python x.py"}}
 
 
 @pytest.mark.parametrize("suggestions", [[], ..., None, [{"type": "setMode", "mode": "auto"}],

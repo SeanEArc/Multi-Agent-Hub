@@ -11,9 +11,18 @@ workflow uses that section as the release notes and refuses a tag without one. S
 ## [Unreleased]
 
 ### Added
+- Approval cards in the chat: when an agent asks to do something outside the project, a card shows what it wants,
+  why, and the command or path, with **Allow once**, **Allow for this session** and **Deny**; answered cards fold
+  to one line saying who answered, and Codex's reviewer decisions (Auto) show as a small line. A waiting card
+  marks the session "Needs approval", and when the window isn't focused the app sends a desktop notification and
+  flashes its taskbar button. Claude's simple shell commands can now be allowed for the session too
+  ("Allow `git push *` for this session"), so a commit and push asks once per kind of command.
+- An access level picker under the text box and in a new session (Project, Ask, Auto, Full access, with a one-time
+  warning before Full access), a badge in the session header showing the level the agent runs at, and a
+  **Default access level** in Settings.
 - Access levels for each session (backend; the picker and approval cards come in the UI next): Project (as before),
   Ask (anything outside the project waits for your approval, answered through the API), Auto (Claude's auto mode and
-  Codex's own reviewer decide) and Full access. The default is `HUB_ACCESS_LEVEL` (Project). An approval left
+  Codex's own reviewer decide) and Full access. The default is `HUB_ACCESS_LEVEL`. An approval left
   unanswered for `HUB_APPROVAL_TIMEOUT` seconds (10 minutes) pauses the session until you send a message. The hub
   never changes your Claude or Codex settings files when you allow something for the session.
 - Claude's drawings show in the hub: an SVG file Claude writes (a logo, icon, chart or diagram) is drawn in its
@@ -70,6 +79,9 @@ workflow uses that section as the release notes and refuses a tag without one. S
   shipped package is missing from the notices or has a license the app can't ship.
 
 ### Changed
+- Sessions now default to the **Ask** access level (`HUB_ACCESS_LEVEL`, was Project): in sessions that never set a
+  level, existing ones included, agents ask before anything outside the project instead of being refused. Set a
+  default in Settings or `HUB_ACCESS_LEVEL=project` to keep the old behavior.
 - A turn's tokens now show as new and cached ("320 new · 32.9k cached") instead of one total, for Claude
   and Codex, in the chat and the History view. Cached tokens are the agent's setup and the earlier
   conversation read back from the prompt cache at about a tenth of the price. Hover the count for what each

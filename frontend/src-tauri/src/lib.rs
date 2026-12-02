@@ -349,6 +349,8 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
+        // Revision 7: a desktop notification when an approval card waits while the window isn't focused.
+        .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![hub_connection, backend_status, restart_backend])
         .setup(|app| {
             let backend = Arc::new(Backend {

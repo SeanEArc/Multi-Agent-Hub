@@ -199,6 +199,69 @@ def test_allow_for_the_session_sends_back_only_rules_and_folders(suggestions: li
         assert approval_answer(request, "allow_session")["updatedPermissions"] == sent
 
 
+@pytest.mark.parametrize("tool", ["PowerShell", "Bash"])
+@pytest.mark.parametrize(("command", "rule"), [
+    ("git push origin hub-claude", "git push *"),
+    ("git add a.txt", "git add *"),
+    ("git.exe status", "git.exe status *"),
+    ("Get-ChildItem -Path src", None),  # an option where the subcommand would be: no rule that wide
+    ("whoami", "whoami"),
+    ("  git   commit -m 'fix it'  ", "git commit *"),
+])
+def test_a_simple_shell_command_without_suggestions_offers_its_own_session_rule(tool: str, command: str,
+                                                                               rule: str | None) -> None:
+    """Revision 7 PR 2: Claude suggests no rule for PowerShell (nor sometimes Bash), so the hub builds one like
+    Claude's Bash suggestion: program and subcommand, destination always `session`, named on the card."""
+    request = {"subtype": "can_use_tool", "tool_name": tool, "input": {"command": command}, "tool_use_id": "t1"}
+    [event] = parse({"type": "control_request", "request_id": "r1", "request": request})
+    assert event.data["detail"].get("rule") == rule
+    if rule is None:
+        assert event.data["choices"] == ["allow", "deny"]
+        return
+    assert event.data["choices"] == ["allow", "allow_session", "deny"]
+    assert approval_answer(request, "allow_session")["updatedPermissions"] == [
+        {"type": "addRules", "rules": [{"toolName": tool, "ruleContent": rule}], "behavior": "allow",
+         "destination": "session"}]
+
+
+@pytest.mark.parametrize("tool", ["PowerShell", "Bash"])
+@pytest.mark.parametrize("command", [
+    "git add a.txt; git push", "git status | Out-File x", "git add . && git push", "git add . || exit",
+    "git push &", "git log > out.txt", "git apply < patch", "git commit -m `\"x`\"", "git push $(whoami)",
+    "git log (Remove-Item x)", "git push\nrm -rf x", "git push\r\nx", "ForEach-Object { git push }",
+    "powershell -Command git push", "pwsh -c x", "cmd /c git push", "bash -c x", "sh x", "node x.js",
+    "python x.py", "py -m x", "python3.exe x", "iex x", "Invoke-Expression x", "Start-Process git", "saps git",
+    "Invoke-Command x", "wsl git push", "& git push", ".\\deploy.ps1", "./run.sh", "C:\\tools\\git.exe push",
+    "deploy.ps1", "'git' push", "", "   ", "git -c core.pager=x log", "git --exec-path=x push",
+    # Round 2: a subcommand that runs what follows, package runners, wrappers, and alias or function definitions.
+    "uv run pytest", "go run .", "cargo run", "npm run build", "npm exec x", "npm x x", "npm run-script x",
+    "pnpm dlx x", "pnpm exec x", "yarn dlx x", "poetry run x", "pipx run x", "conda run x", "dotnet run",
+    "deno run x.ts", "npx x", "uvx x", "nohup git push", "nice git push", "time git push", "timeout 5 git push",
+    "wt pwsh", "runas /user:x git", "doas git push", "Start-Job x", "sajb x", "icm x", "git bash x",
+    "Set-Alias git iex", "New-Alias git iex", "sal git iex", "nal git iex", "function git", "filter git",
+    "Set-Item alias:git iex", "New-Item alias:git -Value iex", "ni function:git -Value x",
+])
+def test_no_session_rule_for_compound_commands_scripts_or_programs_that_run_other_code(tool: str, command: str) -> None:
+    """Revision 7 PR 2: the hub's rule is narrow on purpose; anything that could chain or start other code offers
+    allow once and deny only, and allow_session sends nothing to remember."""
+    request = {"subtype": "can_use_tool", "tool_name": tool, "input": {"command": command}, "tool_use_id": "t1"}
+    [event] = parse({"type": "control_request", "request_id": "r1", "request": request})
+    assert event.data["choices"] == ["allow", "deny"] and "rule" not in event.data["detail"]
+    assert approval_answer(request, "allow_session").get("updatedPermissions") in ([], None)
+
+
+@pytest.mark.parametrize("request_extra", [
+    {"tool_name": "Write", "input": {"file_path": "x", "command": "git push"}},  # not a shell tool
+    {"decision_reason_type": "classifier"},  # auto mode's block-limit request: the reviewer judged it dangerous
+    {"permission_suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}]},  # Claude's own
+])
+def test_the_hub_builds_no_rule_beside_claudes_own_or_for_other_tools(request_extra: dict) -> None:
+    request = {"subtype": "can_use_tool", "tool_name": "PowerShell", "input": {"command": "git push origin x"},
+               "tool_use_id": "t1", **request_extra}
+    [event] = parse({"type": "control_request", "request_id": "r1", "request": request})
+    assert event.data["choices"] == ["allow", "deny"]
+
+
 def test_a_card_clips_a_huge_request_but_claude_gets_it_whole() -> None:
     """Revision 7: the card shows a long command clipped; `updatedInput` carries the request's input unchanged."""
     command = "echo " + "x" * 5000

@@ -411,7 +411,7 @@ class SubagentRead(SQLModel):
 # Event types that say what a session is doing. Usage, rate limits and subagent steps don't, and the
 # turn's last message says more than its `completed` event.
 ACTIVITY_TYPES = ("user_message", "message", "tool_use", "question", "error", "handoff", "handoff_offer",
-                  "limit_reached")
+                  "limit_reached", "approval_request")
 
 
 def last_activity(db: Session, session_id: str) -> "SessionEvent | None":
@@ -530,9 +530,9 @@ def latest_summary(db: Session, session_id: str) -> SummaryRead | None:
     return summary_read(db, summary) if summary else None
 
 
-def session_read(db: Session, agent_session: AgentSession) -> SessionRead:
-    from app.config import get_settings  # app.config imports this module
-
+def session_read(db: Session, agent_session: AgentSession, default_level: AccessLevel | None = None) -> SessionRead:
+    """The API's view of a session. `default_level`: the default access level when the caller already has it (the
+    session list loads it once); else it is read here."""
     stints = db.exec(select(Stint).where(Stint.session_id == agent_session.id).order_by(col(Stint.seq))).all()
     current = stints[-1]
     reported = db.exec(
@@ -546,7 +546,7 @@ def session_read(db: Session, agent_session: AgentSession) -> SessionRead:
         model=current.model,
         effort=current.effort,
         effective_access_level=effective_access_level(agent_session.access_level, current.agent,
-                                                      get_settings().access_level),
+                                                      default_level or default_access_level(db)),
         native_session_id=current.native_session_id,
         reported_model=(reported.payload or {}).get("model") if reported else None,
         stints=[StintRead.model_validate(s) for s in stints],
@@ -591,11 +591,20 @@ class HubSettings(SQLModel):
     # The Ollama model a local stint gets when neither the session nor the chain names one. None: the
     # HUB_OLLAMA_MODEL env setting, else the first installed model that supports tools.
     local_model: str | None = None
+    # The access level of a session that doesn't choose one (revision 7 PR 2). None: HUB_ACCESS_LEVEL.
+    default_access_level: AccessLevel | None = None
 
 
 def load_hub_settings(db: Session) -> HubSettings:
     stored = {row.key: row.value for row in db.exec(select(Setting))}
     return HubSettings.model_validate(stored)
+
+
+def default_access_level(db: Session) -> AccessLevel:
+    """The level a session without its own runs at: the Settings default, else HUB_ACCESS_LEVEL."""
+    from app.config import get_settings  # app.config imports this module
+
+    return load_hub_settings(db).default_access_level or get_settings().access_level
 
 
 def stint_model(db: Session, agent: AgentKind, model: str | None) -> str | None:
