@@ -5,6 +5,7 @@ const LABELS: Record<SessionStatus, string> = {
   working: "Working",
   handing_off: "Handing off",
   waiting_for_input: "Needs input",
+  waiting_for_approval: "Needs approval",
   completed: "Completed",
   failed: "Failed",
 };

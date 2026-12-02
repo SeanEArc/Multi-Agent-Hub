@@ -94,7 +94,8 @@
   --status: var(--info);
 }
 
-.status-waiting_for_input {
+.status-waiting_for_input,
+.status-waiting_for_approval {
   --status: var(--warn);
 }
 

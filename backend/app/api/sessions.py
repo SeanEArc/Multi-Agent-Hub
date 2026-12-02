@@ -16,6 +16,7 @@ from app.handoff import git_state
 from app.models import (
     AgentKind,
     AgentSession,
+    ApprovalAnswer,
     EventRead,
     GitSummary,
     HandoffCreate,
@@ -44,6 +45,8 @@ from app.models import (
 )
 from app.orchestrator import (
     AgentUnavailable,
+    ApprovalNotFound,
+    ApprovalNotPending,
     Orchestrator,
     SessionBusy,
     SessionNotFound,
@@ -83,6 +86,7 @@ async def create_session(body: SessionCreate, db: DbSession, request: Request) -
         chat=body.project_path is None,
         chain=[entry.to_json() for entry in body.chain] if body.chain else None,
         limit_policy=body.limit_policy,
+        access_level=body.access_level,
     )
     if agent_session.chat:
         # A folder per chat, kept for its lifetime: the CLIs resume a conversation only from the folder it began in.
@@ -119,11 +123,11 @@ def get_session_by_id(session_id: str, db: DbSession) -> SessionRead:
 
 @router.patch("/{session_id}", response_model=SessionRead)
 def update_session(session_id: str, body: SessionUpdate, db: DbSession, orchestrator: Orch) -> SessionRead:
-    """Change the title, the Auto handoff policy, the chain or the current agent's effort. Only the keys sent
-    change; null means the default.
+    """Change the title, the Auto handoff policy, the chain, the current agent's effort or the access level. Only
+    the keys sent change; null means the default.
 
-    Allowed while a turn runs: the policy and chain are read when a usage limit happens, and the effort applies
-    from the next turn.
+    Allowed while a turn runs: the policy and chain are read when a usage limit happens, and the effort and access
+    level apply from the next turn.
     """
     agent_session = _get_or_404(db, session_id)
     changes = body.model_dump(exclude_unset=True)
@@ -135,6 +139,8 @@ def update_session(session_id: str, body: SessionUpdate, db: DbSession, orchestr
         agent_session.limit_policy = body.limit_policy
     if "chain" in changes:
         agent_session.chain = [entry.to_json() for entry in body.chain] if body.chain else None
+    if "access_level" in changes:
+        agent_session.access_level = body.access_level  # the orchestrator gives it to the agent before each turn
     if "effort" in changes:
         stint = current_stint(db, session_id)
         # The local model has no effort setting, and Codex stops at xhigh.
@@ -260,6 +266,25 @@ async def stop_session(session_id: str, db: DbSession, orchestrator: Orch) -> Se
     agent_session = _get_or_404(db, session_id)
     if not await orchestrator.stop(session_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "No turn is running for this session")
+    db.refresh(agent_session)
+    return session_read(db, agent_session)
+
+
+@router.post("/{session_id}/approvals/{approval_id}", response_model=SessionRead)
+async def answer_approval(session_id: str, approval_id: str, body: ApprovalAnswer, db: DbSession,
+                          orchestrator: Orch) -> SessionRead:
+    """Answer an approval card of the session's running turn: `allow`, `allow_session` (only where the card offers
+    it) or `deny`. 404 for an id this session never had, 409 for one no longer waiting, 400 for a decision the card
+    doesn't offer."""
+    agent_session = _get_or_404(db, session_id)
+    try:
+        await orchestrator.answer_approval(session_id, approval_id, body.decision)
+    except ApprovalNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Approval request not found") from None
+    except ApprovalNotPending as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from None
     db.refresh(agent_session)
     return session_read(db, agent_session)
 

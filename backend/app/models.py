@@ -34,6 +34,8 @@ class SessionStatus(StrEnum):
     WORKING = "working"
     HANDING_OFF = "handing_off"
     WAITING_FOR_INPUT = "waiting_for_input"
+    # A turn is running and waits for the user to answer an approval card (revision 7).
+    WAITING_FOR_APPROVAL = "waiting_for_approval"
     COMPLETED = "completed"
     FAILED = "failed"
 
@@ -51,6 +53,23 @@ class StintReason(StrEnum):
     LIMIT = "limit"  # the previous agent hit its usage limit
     MANUAL = "manual"  # the user handed the session over
     DELEGATION = "delegation"  # phase 7
+
+
+class AccessLevel(StrEnum):
+    """What a session's agents may do without asking (revision 7; docs/architecture/sessions.md)."""
+
+    PROJECT = "project"  # the project folder and outputs; anything else is refused
+    ASK = "ask"  # as Project, and anything else becomes an approval card
+    AUTO = "auto"  # the agent's own reviewer decides (Claude's auto mode, Codex's auto_review)
+    FULL = "full"  # no sandbox and no approvals (the user's own deny rules still apply)
+
+
+def effective_access_level(stored: AccessLevel | None, agent: "AgentKind", default: AccessLevel) -> AccessLevel:
+    """The level `agent` actually runs at: the session's own, or the Settings default; the local model stays at
+    Project (its tools never leave the working folder)."""
+    if agent is AgentKind.OLLAMA:
+        return AccessLevel.PROJECT
+    return stored or default
 
 
 class LimitPolicy(StrEnum):
@@ -118,6 +137,8 @@ class AgentSession(SQLModel, table=True):
     # Handoff order and policy for this session; None means the global default.
     chain: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSON))
     limit_policy: LimitPolicy | None = Field(default=None, sa_column=enum_column(LimitPolicy, nullable=True))
+    # What its agents may do without asking; None means the Settings default (HUB_ACCESS_LEVEL). Kept on handoff.
+    access_level: AccessLevel | None = Field(default=None, sa_column=enum_column(AccessLevel, nullable=True))
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow, sa_column_kwargs={"onupdate": utcnow})
 
@@ -210,6 +231,8 @@ class SessionCreate(SQLModel):
     effort: Effort | None = None
     chain: list[ChainEntry] | None = None
     limit_policy: LimitPolicy | None = None
+    # None: the Settings default (HUB_ACCESS_LEVEL).
+    access_level: AccessLevel | None = None
     # Work in a new git worktree on its own branch. Ignored for folders that aren't in a git repository.
     use_worktree: bool = True
 
@@ -260,6 +283,14 @@ class SessionUpdate(SQLModel):
     chain: list[ChainEntry] | None = None
     # The current agent's reasoning effort, used from its next turn on (None: the CLI's default).
     effort: Effort | None = None
+    # The access level, used from the next turn on (None: the Settings default).
+    access_level: AccessLevel | None = None
+
+
+class ApprovalAnswer(SQLModel):
+    """The user's answer to an approval card (POST /sessions/{id}/approvals/{approval_id})."""
+
+    decision: Literal["allow", "allow_session", "deny"]
 
 
 class StintRead(SQLModel):
@@ -314,6 +345,9 @@ class SessionRead(SQLModel):
     reported_model: str | None
     chain: list[ChainEntry] | None
     limit_policy: LimitPolicy | None
+    # As stored (None: the Settings default), and the level the current agent actually runs at.
+    access_level: AccessLevel | None = None
+    effective_access_level: AccessLevel = AccessLevel.PROJECT
     stints: list[StintRead]
     # The session's worktree (None when it runs in the project folder itself).
     worktree: WorktreeRead | None
@@ -497,6 +531,8 @@ def latest_summary(db: Session, session_id: str) -> SummaryRead | None:
 
 
 def session_read(db: Session, agent_session: AgentSession) -> SessionRead:
+    from app.config import get_settings  # app.config imports this module
+
     stints = db.exec(select(Stint).where(Stint.session_id == agent_session.id).order_by(col(Stint.seq))).all()
     current = stints[-1]
     reported = db.exec(
@@ -509,6 +545,8 @@ def session_read(db: Session, agent_session: AgentSession) -> SessionRead:
         agent=current.agent,
         model=current.model,
         effort=current.effort,
+        effective_access_level=effective_access_level(agent_session.access_level, current.agent,
+                                                      get_settings().access_level),
         native_session_id=current.native_session_id,
         reported_model=(reported.payload or {}).get("model") if reported else None,
         stints=[StintRead.model_validate(s) for s in stints],

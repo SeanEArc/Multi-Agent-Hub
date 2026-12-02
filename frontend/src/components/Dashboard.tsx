@@ -23,7 +23,7 @@ interface Props {
 }
 
 const GROUPS: { title: string; statuses: SessionStatus[] }[] = [
-  { title: "Needs you", statuses: ["waiting_for_input", "failed"] },
+  { title: "Needs you", statuses: ["waiting_for_input", "waiting_for_approval", "failed"] },
   { title: "Working", statuses: ["working", "handing_off"] },
   { title: "Idle", statuses: ["ready", "completed"] },
 ];

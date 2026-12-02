@@ -165,7 +165,7 @@ export function Composer({
       attachRef.current = null;
     };
   }, [attachRef]);
-  const working = status === "working" || status === "handing_off";
+  const working = status === "working" || status === "handing_off" || status === "waiting_for_approval";
   const agentName = AGENT_NAMES[agent] ?? agent;
 
   useEffect(() => {

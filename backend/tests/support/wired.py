@@ -8,19 +8,23 @@ import json
 import os
 import sys
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import httpx2
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.adapters.runner import HostRunner, RunningProcess
 from app.main import create_app
+from app.orchestrator import default_adapter_factory
 
 from support import fake_ollama
+from support.hub import TEST_TOKEN, opened_files
+from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
 from support.attachments import upload
 from support.sessions import wait_until_idle
 
@@ -109,6 +113,8 @@ class WiredHub:
     launches: list[Launch]
     ollama: OllamaServer
     modes: dict[str, str] = field(default_factory=lambda: {"claude": "ok", "codex": "ok"})
+    # A fresh app on the same database, folders and fakes; tests stand in for a hub restart with it.
+    make_app: Callable[[], FastAPI] | None = None
 
     def outputs(self, session_id: str) -> Path:
         return self.attachments / session_id / "outputs"
@@ -197,3 +203,25 @@ def make_chat_with_original(client: TestClient) -> tuple[str, dict, Path]:
     outputs = Path(note["path"]).parent.parent / "outputs"  # <attachments>/<session id>/outputs
     outputs.mkdir(exist_ok=True)
     return session_id, note, outputs
+
+
+def wired_app(engine: Any, base: Path, attachments: Path, ollama_url: str, launches: list[Launch],
+              modes: dict[str, str]) -> FastAPI:
+    """The real app and wiring (`default_adapter_factory`) with only the CLI programs swapped for the fakes, in the
+    mode `modes` names for each agent at launch time. The `wired` fixture (conftest.py) patches the settings first."""
+
+    def factory(*args: Any, **kwargs: Any):
+        adapter = default_adapter_factory(*args, **kwargs)
+        kind = getattr(adapter, "kind", None)
+        name = getattr(kind, "value", "")
+        if name in ("claude", "codex"):
+            adapter.runner = SwapProgramRunner(FAKE_CLAUDE if name == "claude" else FAKE_CODEX, modes[name],
+                                               attachments, launches)
+        return adapter
+
+    return create_app(engine, factory, token=TEST_TOKEN, worktrees_dir=base / "worktrees", chats_dir=base / "chats",
+                      codex_home=base / "codex-home", skills_dir=base / "skills", claude_home=base / "claude-home",
+                      discover_native=False, attachments_dir=attachments, open_file=opened_files.append_call,
+                      ollama_url=ollama_url,
+                      **optional_seams(tools_bin=base / "bin",
+                                       office_command=[sys.executable, str(FAKE_OFFICE), "missing"]))

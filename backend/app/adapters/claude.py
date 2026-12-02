@@ -16,6 +16,15 @@ Behavior verified against Claude Code 2.1.305:
   ends the turn with `result` `error_during_execution`, which the hub shows as a stop.
 - With `--permission-prompts none`, anything that needs approval is denied and
   reported as a `system/permission_denied` event instead of hanging the run.
+- Access levels (revision 7, 2.1.332; `sub-agents/runs/2026-11-30-rev7-access-probe/probe.md` and
+  `2026-12-01-rev7-pr1-approvals/probe.md`): Ask and Auto add `--permission-prompts host --permission-prompt-tool
+  stdio`, so what needs approval arrives as `control_request {subtype: can_use_tool, tool_name, input, description,
+  decision_reason, blocked_path, mcp_server, display_name, permission_suggestions, tool_use_id}` and waits for its
+  `control_response`; several can wait at once (parallel tool calls). `{behavior: allow, updatedInput: <input>}`
+  runs it, plus `updatedPermissions` (the request's suggestions with every destination `session`) for "allow for this
+  session", which Claude remembers without writing any settings file; `{behavior: deny, message}` refuses it. Under
+  `--permission-mode auto` a classifier block is a `system/permission_denied` (`classifier`), and after three blocks in
+  a row Claude asks with an ordinary `can_use_tool` that has no suggestions.
 - Every turn carries a `rate_limit_event` with usage-window status.
 - A command is sent as the prompt (2.1.323): `/compact` emits `system/status` `compacting`, then
   `system/compact_boundary` (`compact_metadata`: `trigger`, `pre_tokens`, `post_tokens`) and an empty result;
@@ -40,14 +49,14 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from app.adapters.base import AgentEvent, EventType
-from app.adapters.claude_process import REQUEST_TIMEOUT, ClaudeProcess, ClaudeProcessError, Line
+from app.adapters.base import AgentEvent, Decision, EventType, approval_request
+from app.adapters.claude_process import REQUEST_TIMEOUT, UNATTENDED, ClaudeProcess, ClaudeProcessError, Line
 from app.adapters.cli import NEEDS_INPUT_MARKER, CliAdapter, closed_cards, split_plan, stopped_event
 from app.adapters.diffs import claude_diffs
 from app.adapters.runner import Runner
 from app.files.attachments import Attachment, claude_blocks, with_files
 from app.files.documents import CLAUDE_RULES
-from app.models import AgentKind
+from app.models import AccessLevel, AgentKind
 from app.skills import claude_capabilities
 
 # Wording of subscription-limit errors is not verified; rate_limit_event "rejected" is the primary signal.
@@ -58,6 +67,14 @@ STOP_GRACE = 3.0  # how long a stop waits for the interrupted turn's result befo
 # Left out of what arrived between turns when it is shown at the next turn's start: what would start or end a turn.
 HELD_LEFT_OUT = {EventType.STARTED, EventType.COMPLETED, EventType.QUESTION, EventType.ERROR,
                  EventType.LIMIT_REACHED}
+# Ask and Auto: what needs approval comes to the hub as a `can_use_tool` request (revision 7).
+HOST_PROMPTS = ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
+DENIED = {"behavior": "deny", "message": "The user denied this"}
+# The suggestions "allow for this session" may send back: rules and folders, never e.g. `setMode` (which would change the
+# session's permission mode).
+SESSION_SUGGESTIONS = {"addRules", "addDirectories"}
+SHELL_TOOLS = {"Bash", "PowerShell"}
+FILE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 # Revision 9: Claude has no image generator but draws with code; the hub draws SVG in the chat and HTML in its preview
 # pane, with scripts, outside resources and links turned off (frontend/src/visuals.ts). Only with an outputs folder.
 DRAWINGS_NOTE = (
@@ -117,6 +134,7 @@ class ClaudeAdapter(CliAdapter):
         self.model = model
         # Reasoning effort for each turn (--effort); None leaves Claude Code's default. Can change between turns.
         self.effort = effort
+        # The permission mode at the Project level (HUB_CLAUDE_PERMISSION_MODE); the other levels set their own.
         self.permission_mode = permission_mode
         # Seconds the session's process may sit idle between turns before it is closed (0 or less: never), and how
         # long after the last turn ended a background task still running may keep it open past that.
@@ -133,6 +151,8 @@ class ClaudeAdapter(CliAdapter):
         self._busy = False  # a turn is running on the session's process
         self._turns = 0  # counts turns, so a stop knows whether the turn it interrupted has ended
         self._idle_task: asyncio.Task[None] | None = None
+        # The running turn's pending `can_use_tool` requests by approval id: (their process, the whole request line).
+        self._approvals: dict[str, tuple[ClaudeProcess, dict[str, Any]]] = {}
 
     @property
     def native_session_id(self) -> str | None:
@@ -153,7 +173,7 @@ class ClaudeAdapter(CliAdapter):
     def run_command(self, command: str) -> AsyncGenerator[AgentEvent]:
         # Before a conversation only (with one, a command is a user line on the session's process, `send_reply`).
         # Not saved, so no empty conversation is left behind; the parser drops the throwaway session id.
-        return self._stream(self._args(["--no-session-persistence"]), user_line(command),
+        return self._stream(self._args(["--no-session-persistence"], AccessLevel.PROJECT), user_line(command),
                             TurnParser(save_session=False))
 
     def summarize(self, prompt: str, instructions: str) -> AsyncGenerator[AgentEvent]:
@@ -201,6 +221,10 @@ class ClaudeAdapter(CliAdapter):
             await asyncio.sleep(0.05)
         if self._busy and self._turns == turn:
             await self._discard(kill=True)
+
+    async def answer_approval(self, approval_id: str, decision: Decision) -> None:
+        process, line = self._approvals.pop(approval_id)
+        await process.respond(line.get("request_id"), approval_answer(line.get("request") or {}, decision))
 
     async def close(self) -> None:
         """End the session's process (session deleted, handed off, idle or the backend stopping)."""
@@ -253,6 +277,7 @@ class ClaudeAdapter(CliAdapter):
                 return None, fresh, held
             if not ended or fresh:
                 try:
+                    process.reading = True  # this turn's requests become cards (`_follow` clears it)
                     await process.send_user(line)
                     self._unsaved = False
                     return process, fresh, held
@@ -281,7 +306,7 @@ class ClaudeAdapter(CliAdapter):
         assert self._session_id is not None
         session = ["--session-id" if new or self._unsaved else "--resume", self._session_id]
         process = ClaudeProcess([*self._command, *self._args(session)], self.cwd, self.runner, self._env(),
-                                self.request_timeout)
+                                self.request_timeout, approvals=self.access_level in (AccessLevel.ASK, AccessLevel.AUTO))
         # Kept before it starts, so a stop can kill a start that hangs.
         self._process, self._launched, self._applied = process, launch, current
         try:
@@ -301,10 +326,10 @@ class ClaudeAdapter(CliAdapter):
         return self.plugin_dirs
 
     def _launch_settings(self) -> tuple[Any, ...]:
-        """What only a new process can change: the permission mode, the appended instructions, hub-doc's allowed
-        tools, the plugin folders and the environment (the outputs folder, hub-doc on PATH)."""
+        """What only a new process can change: the access level's permission flags, the appended instructions, hub-doc's
+        allowed tools, the plugin folders and the environment (the outputs folder, hub-doc on PATH)."""
         toolkit = self.documents is not None and bool(self.documents.toolkit)
-        return (self.permission_mode, self._instructions("Claude"), toolkit, tuple(map(str, self._refresh_plugins())),
+        return (tuple(self._permission_args(self.access_level)), self._instructions("Claude"), toolkit, tuple(map(str, self._refresh_plugins())),
                 tuple(sorted(self._env().items())))
 
     def _settings(self) -> dict[str, Any]:
@@ -345,8 +370,13 @@ class ClaudeAdapter(CliAdapter):
         lines, ended = process.waiting()
         parser, events, open_turn = TurnParser(), [], False
 
-        def take(line: Line) -> None:
+        async def take(line: Line) -> None:
             nonlocal open_turn
+            if isinstance(line, dict) and line.get("type") == "control_request":
+                # Queued just as the last turn ended: no one is there to answer it, and it never becomes a card.
+                with contextlib.suppress(OSError, RuntimeError):
+                    await process.respond(line.get("request_id"), UNATTENDED)
+                return
             if isinstance(line, dict) and line.get("type") == "system" and line.get("subtype") == "init":
                 open_turn = True
             elif isinstance(line, dict) and line.get("type") == "result":
@@ -354,10 +384,10 @@ class ClaudeAdapter(CliAdapter):
             events.extend(e for e in self._take(process, parser, line) if e.type not in HELD_LEFT_OUT)
 
         for line in lines:
-            take(line)
+            await take(line)
         if open_turn and not ended:
             async for line in process.lines():
-                take(line)
+                await take(line)
                 if not open_turn:
                     break
             else:
@@ -370,15 +400,20 @@ class ClaudeAdapter(CliAdapter):
         error result; a process that exits first ends it with an error and is dropped (the next message resumes).
         With `gone`, a process that exits before printing anything only marks it, for the caller to try again."""
         received = False
-        async for line in process.lines():
-            received = True
-            events = self._take(process, parser, line)
-            if parser.finished and self._stopping and parser.failed:
-                events = [e for e in events if e.type is not EventType.ERROR]
-            for event in events:
-                yield event
-            if parser.finished:
-                break
+        try:
+            async for line in process.lines():
+                received = True
+                events = self._take(process, parser, line)
+                if parser.finished and self._stopping and parser.failed:
+                    events = [e for e in events if e.type is not EventType.ERROR]
+                for event in events:
+                    if event.type is EventType.APPROVAL_REQUEST and isinstance(line, dict):
+                        self._approvals[event.data["approval_id"]] = (process, line)
+                    yield event
+                if parser.finished:
+                    break
+        finally:
+            process.reading = False
         if parser.finished and not (self._stopping and parser.failed):
             return
         code, stderr = None, ""
@@ -423,6 +458,9 @@ class ClaudeAdapter(CliAdapter):
 
     def _end(self) -> None:
         self._busy = False
+        self._approvals.clear()
+        if self._process is not None:
+            self._process.reading = False  # also when the turn ended before `_follow` ran
         if self._process is None or self.idle_timeout <= 0:
             return
         try:
@@ -461,16 +499,29 @@ class ClaudeAdapter(CliAdapter):
         base = super()._instructions(author)
         return f"{base}\n\n{DRAWINGS_NOTE}" if self.documents is not None else base
 
-    def _args(self, session_args: list[str]) -> list[str]:
-        """The launch flags of the session's process (or a one-off command's), after the command itself."""
+    def _permission_args(self, level: AccessLevel) -> list[str]:
+        """The permission flags of an access level. Project is the hub's long-standing launch
+        (HUB_CLAUDE_PERMISSION_MODE, no prompts); Full access is `bypassPermissions` (the user's deny rules still
+        apply)."""
+        match level:
+            case AccessLevel.ASK:
+                return ["--permission-mode", "acceptEdits", *HOST_PROMPTS]
+            case AccessLevel.AUTO:
+                return ["--permission-mode", "auto", *HOST_PROMPTS]
+            case AccessLevel.FULL:
+                return ["--permission-mode", "bypassPermissions", "--permission-prompts", "none"]
+        return ["--permission-mode", self.permission_mode, "--permission-prompts", "none"]
+
+    def _args(self, session_args: list[str], level: AccessLevel | None = None) -> list[str]:
+        """The launch flags of the session's process (or a one-off command's, always at Project: no one could answer
+        a request there), after the command itself."""
         args = [
             "-p",
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--verbose",
             *session_args,
-            "--permission-mode", self.permission_mode,
-            "--permission-prompts", "none",
+            *self._permission_args(level or self.access_level),
             "--append-system-prompt", self._instructions("Claude"),
         ]
         if self.documents is not None and self.documents.toolkit:
@@ -513,6 +564,54 @@ def _plugin_state(folders: Sequence[Path]) -> list[tuple[str, int | None]]:
                 changed = None
             state.append((str(entry), changed))
     return state
+
+
+def approval_card(request: dict[str, Any]) -> AgentEvent:
+    """The APPROVAL_REQUEST for a `can_use_tool` request. "Allow for this session" is offered only when Claude suggested
+    rules to remember (the block-limit request has none)."""
+    tool = request.get("tool_name") or ""
+    tool_input = request.get("input") if isinstance(request.get("input"), dict) else {}
+    name = request.get("display_name") or tool
+    detail: dict[str, Any] = {"tool": tool, "input": tool_input}
+    if request.get("blocked_path"):
+        detail["path"] = request["blocked_path"]
+    if isinstance(request.get("mcp_server"), dict) and request["mcp_server"].get("name"):
+        detail["server"] = request["mcp_server"]["name"]
+    if tool.startswith("mcp__"):
+        kind, title = "mcp", f"Use {name}"
+    elif tool == "WebSearch":
+        kind, title = "web", f"Search the web for “{tool_input.get('query') or ''}”"
+    elif tool == "WebFetch":
+        kind, title = "web", f"Fetch {tool_input.get('url') or 'a web page'}"
+    elif tool in SHELL_TOOLS:
+        kind = "folder" if request.get("blocked_path") else "command"
+        title = f"Run `{tool_input.get('command') or ''}`"
+    elif tool in FILE_TOOLS:
+        kind = "file_change"
+        title = f"Change {tool_input.get('file_path') or tool_input.get('notebook_path') or 'a file'}"
+    else:
+        kind, title = "tool", f"Use {name}"
+    reasons = [r for r in (request.get("description"), request.get("decision_reason")) if isinstance(r, str) and r]
+    return approval_request(AgentKind.CLAUDE, kind, title, detail, "\n\n".join(reasons) or None,
+                            bool(session_suggestions(request)))
+
+
+def approval_answer(request: dict[str, Any], decision: Decision) -> dict[str, Any]:
+    """The `control_response` body for a decision. "Allow for this session" sends back Claude's own suggestions with
+    every destination `session`: never a settings file (`localSettings`, `projectSettings`, `userSettings`)."""
+    if decision == "deny":
+        return dict(DENIED)
+    body: dict[str, Any] = {"behavior": "allow", "updatedInput": request.get("input") or {}}
+    if decision == "allow_session":
+        body["updatedPermissions"] = [{**suggestion, "destination": "session"}
+                                      for suggestion in session_suggestions(request)]
+    return body
+
+
+def session_suggestions(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """The request's suggestions "allow for this session" may send back (`SESSION_SUGGESTIONS` types only)."""
+    return [s for s in request.get("permission_suggestions") or []
+            if isinstance(s, dict) and s.get("type") in SESSION_SUGGESTIONS]
 
 
 def user_line(prompt: str, attachments: Sequence[Attachment] = ()) -> bytes:
@@ -599,6 +698,8 @@ class TurnParser:
                         },
                     )
                 ]
+            case "control_request", _ if (raw.get("request") or {}).get("subtype") == "can_use_tool":
+                return [approval_card(raw["request"])]
             case "system", "compact_boundary":
                 return [compacted_notice(raw.get("compact_metadata") or {})]
             case "assistant", _:

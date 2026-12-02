@@ -4,11 +4,15 @@ One orchestrator serves the whole app. A session's work is a sequence of stints,
 agent each; phase 3 runs one turn per session at a time, always on its latest stint.
 When a turn ends in a usage limit, the next agent in the session's chain takes over
 with a brief built by the hub (see app.handoff), or the user is asked first.
+During a turn an agent may ask for approval (revision 7): the orchestrator keeps each pending request in memory, sets
+the session `waiting_for_approval`, passes the user's answer (`answer_approval`) to the adapter, and pauses the
+session when a request waits longer than HUB_APPROVAL_TIMEOUT, the user stops the turn or the backend stops.
 Listeners (the UI's live stream) subscribe per session and receive every saved
 event and status change.
 """
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import time
@@ -23,7 +27,7 @@ from typing import Any
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
 
-from app.adapters.base import AgentAdapter, AgentEvent, EventType
+from app.adapters.base import AgentAdapter, AgentEvent, Decision, EventType
 from app.adapters.claude import ClaudeAdapter, ClaudeCliNotFound
 from app.adapters.codex import CodexAdapter, CodexCliNotFound, find_codex
 from app.adapters.ollama import OllamaAdapter, OllamaUnavailable, list_models_sync, pick_model
@@ -33,6 +37,7 @@ from app.files.documents import DocumentToolkit
 from app.handoff import build_brief, git_state, messages_brief, next_in_chain, recent_images, with_brief
 from app.model_list import is_unavailable_model_error, record_availability, record_check
 from app.models import (
+    AccessLevel,
     AgentKind,
     AgentSession,
     AgentSummary,
@@ -47,6 +52,7 @@ from app.models import (
     agent_effort,
     current_plan,
     current_stint,
+    effective_access_level,
     load_hub_settings,
     session_worktree,
     stint_effort,
@@ -97,6 +103,23 @@ class SessionBusy(RuntimeError):
 
 class AgentUnavailable(RuntimeError):
     pass
+
+
+class ApprovalNotFound(LookupError):
+    """No approval request with this id was ever made in this session."""
+
+
+class ApprovalNotPending(RuntimeError):
+    """The approval request was already answered, timed out, or its turn ended."""
+
+
+@dataclass
+class _Approval:
+    """An approval request waiting for the user's answer."""
+
+    card: dict[str, Any]  # the APPROVAL_REQUEST's data
+    stint: Stint
+    timer: asyncio.Task[None] | None  # pauses the session when the request waits too long
 
 
 def session_workdir(db: Session, agent_session: AgentSession) -> Path:
@@ -214,20 +237,36 @@ class Orchestrator:
         self._summarizing: set[str] = set()
         self._checking: set[AgentKind] = set()
         self._listeners: dict[str, set[asyncio.Queue[StreamMessage]]] = defaultdict(set)
+        # Approval requests of each session's running turn waiting for an answer, by approval id (memory only: a
+        # backend restart treats them as timed out).
+        self._approvals: dict[str, dict[str, _Approval]] = {}
+        # Sessions whose turn is being paused (an approval timed out): the question the turn ends with.
+        self._paused: dict[str, str] = {}
+        # Sessions whose turn the user stopped while an approval waited: it rests at `ready` however it ends.
+        self._stopped: set[str] = set()
 
     def is_running(self, session_id: str) -> bool:
         return session_id in self._tasks or session_id in self._handing_off
 
     def recover_interrupted(self) -> None:
-        """Mark turns that were running when the backend last stopped as failed."""
+        """Mark turns that were running when the backend last stopped as failed; a turn that waited for an approval
+        ends paused instead, its requests timed out."""
         with Session(self._engine) as db:
             stuck = db.exec(
-                select(AgentSession).where(
-                    col(AgentSession.status).in_([SessionStatus.WORKING, SessionStatus.HANDING_OFF])
-                )
+                select(AgentSession).where(col(AgentSession.status).in_(
+                    [SessionStatus.WORKING, SessionStatus.HANDING_OFF, SessionStatus.WAITING_FOR_APPROVAL]))
             ).all()
             stints = {s.id: current_stint(db, s.id) for s in stuck}
+            waiting = {s.id: _unanswered(_events(db, s.id)) for s in stuck
+                       if s.status is SessionStatus.WAITING_FOR_APPROVAL}
         for session_id, stint in stints.items():
+            if waiting.get(session_id):
+                cards = waiting[session_id]
+                for card in cards:
+                    self._resolved(session_id, stint, card["approval_id"], "deny", "timeout")
+                self._save_event(session_id, stint, _pause_question(cards[0]))
+                self._set_status(session_id, SessionStatus.WAITING_FOR_INPUT)
+                continue
             self._save_event(
                 session_id,
                 stint,
@@ -265,7 +304,7 @@ class Orchestrator:
                 )
                 if worktree is not None and hasattr(adapter, "review_base"):
                     adapter.review_base = worktree.base_commit
-                self._equip(session_id, adapter)
+                self._equip(session_id, adapter, _level(agent_session, stint.agent))
         if command is not None and command.action == "notice":
             self._notice(session_id, stint, command.message, "command")
             return
@@ -519,11 +558,90 @@ class Orchestrator:
             raise SummaryFailed("The agent returned an empty summary")
         return text.strip(), usage
 
+    async def answer_approval(self, session_id: str, approval_id: str, decision: Decision) -> None:
+        """Send the user's answer to a pending approval request of the session's running turn. Only this (the user's
+        API call), a timeout or a stop answers one; never anything from an agent's output.
+
+        ApprovalNotFound for an id this session never had, ApprovalNotPending for one no longer waiting, ValueError for
+        a decision the request doesn't offer."""
+        pending = self._approvals.get(session_id, {})
+        approval = pending.get(approval_id)
+        if approval is None:
+            with Session(self._engine) as db:
+                known = any(card.get("approval_id") == approval_id for card in _cards(_events(db, session_id)))
+            raise (ApprovalNotPending("This request is no longer waiting for an answer") if known
+                   else ApprovalNotFound(approval_id))
+        if decision not in approval.card.get("choices", ()):
+            raise ValueError(f"This request can't be answered {decision}")
+        del pending[approval_id]
+        _cancel(approval.timer)
+        try:
+            await self._adapters[session_id].answer_approval(approval_id, decision)
+        except (KeyError, OSError, RuntimeError):
+            self._resolved(session_id, approval.stint, approval_id, "deny", "stop")
+            if not pending and session_id in self._tasks:  # nothing else waits: the turn is just running
+                self._set_status(session_id, SessionStatus.WORKING)
+            raise ApprovalNotPending("The agent is no longer waiting for this answer") from None
+        self._resolved(session_id, approval.stint, approval_id, decision, "user")
+        if not pending and session_id in self._tasks:
+            self._set_status(session_id, SessionStatus.WORKING)
+
+    def _hold(self, session_id: str, stint: Stint, card: dict[str, Any]) -> None:
+        """An approval request arrived: wait for the user's answer, at most HUB_APPROVAL_TIMEOUT (0: forever), each
+        request on its own clock."""
+        timeout = get_settings().approval_timeout
+        approval_id = card["approval_id"]
+        timer = asyncio.create_task(self._expire(session_id, approval_id, timeout)) if timeout > 0 else None
+        self._approvals.setdefault(session_id, {})[approval_id] = _Approval(card, stint, timer)
+        self._set_status(session_id, SessionStatus.WAITING_FOR_APPROVAL)
+
+    async def _expire(self, session_id: str, approval_id: str, timeout: float) -> None:
+        await asyncio.sleep(timeout)
+        await self._pause(session_id, approval_id)
+
+    async def _pause(self, session_id: str, first: str | None = None) -> None:
+        """Pause the turn: deny every pending request (`by: timeout`), interrupt the turn as Stop does, and end it with
+        a question saying what was waiting (`_consume`). Any message continues the session."""
+        pending = self._take_approvals(session_id)
+        if not pending:
+            return
+        card = (pending.get(first) or next(iter(pending.values()))).card
+        # Before the answers: the turn may end as soon as the agent has them.
+        self._paused[session_id] = _pause_question(card).data["text"]
+        await self._deny(session_id, pending, "timeout")
+        adapter = self._adapters.get(session_id)
+        if adapter is not None:
+            await adapter.stop()
+
+    def _take_approvals(self, session_id: str) -> dict[str, _Approval]:
+        """The session's pending requests, no longer pending, their clocks stopped (but not the one running this)."""
+        pending = self._approvals.pop(session_id, {})
+        for approval in pending.values():
+            if approval.timer is not asyncio.current_task():
+                _cancel(approval.timer)
+        return pending
+
+    async def _deny(self, session_id: str, pending: dict[str, _Approval], by: str) -> None:
+        adapter = self._adapters.get(session_id)
+        for approval_id, approval in pending.items():
+            if adapter is not None:
+                with contextlib.suppress(KeyError, OSError, RuntimeError):  # the agent may be gone already
+                    await adapter.answer_approval(approval_id, "deny")
+            self._resolved(session_id, approval.stint, approval_id, "deny", by)
+
+    def _resolved(self, session_id: str, stint: Stint, approval_id: str, decision: str, by: str) -> None:
+        self._save_event(session_id, stint, AgentEvent(EventType.APPROVAL_RESOLVED, {
+            "approval_id": approval_id, "decision": decision, "by": by}))
+
     async def stop(self, session_id: str) -> bool:
-        """Stop the running turn and wait until its final status is saved. False if none was running."""
+        """Stop the running turn and wait until its final status is saved. False if none was running. Pending approval
+        requests are denied first (`by: stop`)."""
         task = self._tasks.get(session_id)
         if task is None:
             return False
+        if pending := self._take_approvals(session_id):
+            self._stopped.add(session_id)
+            await self._deny(session_id, pending, "stop")
         await self._adapters[session_id].stop()
         try:
             await asyncio.wait_for(asyncio.shield(task), STOP_TIMEOUT)
@@ -539,6 +657,8 @@ class Orchestrator:
 
     async def shutdown(self) -> None:
         for session_id in list(self._tasks):
+            # A turn waiting for an approval ends paused, as if the request had timed out (it lives in memory only).
+            await self._pause(session_id)
             await self.stop(session_id)
         for session_id in list(self._adapters):
             await _close(self._adapters.pop(session_id, None))
@@ -582,9 +702,11 @@ class Orchestrator:
             if not self._listeners[session_id]:
                 del self._listeners[session_id]
 
-    def _equip(self, session_id: str, adapter: AgentAdapter) -> None:
-        """Before a turn: make the session's outputs folder (it must exist when the agent starts: Claude adds only
-        folders that exist, Codex's sandbox needs it as a writable root) and give the adapter it and hub-doc."""
+    def _equip(self, session_id: str, adapter: AgentAdapter, level: AccessLevel = AccessLevel.PROJECT) -> None:
+        """Before a turn: give the adapter the session's access level (a change made during a turn applies here, from
+        the next one), make the session's outputs folder (it must exist when the agent starts: Claude adds only folders
+        that exist, Codex's sandbox needs it as a writable root) and give the adapter it and hub-doc."""
+        adapter.access_level = level
         try:
             outputs = self.outputs.folder(session_id, create=True)
         except (OSError, ValueError):
@@ -648,6 +770,8 @@ class Orchestrator:
             generated: dict[tuple[int, str], str] = {}
             async with aclosing(events):
                 async for event in events:
+                    if session_id in self._paused and _ends_turn(event):
+                        continue  # the pause's question ends it instead (below)
                     if event.type is EventType.ERROR and event.data.get("stopped"):
                         status = SessionStatus.READY
                     else:
@@ -677,6 +801,11 @@ class Orchestrator:
                             event.data["output_files"] = changed
                         known = current
                     self._save_event(session_id, stint, event)
+                    if event.type is EventType.APPROVAL_REQUEST:
+                        self._hold(session_id, stint, event.data)
+            if (paused := self._paused.pop(session_id, None)) is not None:
+                self._save_event(session_id, stint, AgentEvent(EventType.QUESTION, {"text": paused, "paused": True}))
+                status = SessionStatus.WAITING_FOR_INPUT
             hand_off = limit_reached and status is SessionStatus.FAILED
         except Exception as exc:
             log.exception("Turn failed for session %s", session_id)
@@ -684,6 +813,15 @@ class Orchestrator:
             status = SessionStatus.FAILED
         finally:
             self._tasks.pop(session_id, None)
+            self._paused.pop(session_id, None)
+            # Requests the agent never got an answer to (its process ended): no longer pending.
+            for approval_id, approval in self._take_approvals(session_id).items():
+                self._resolved(session_id, approval.stint, approval_id, "deny", "stop")
+            if session_id in self._stopped:
+                self._stopped.discard(session_id)
+                # Denying a request can let the agent finish the turn before the stop arrives.
+                if status is not SessionStatus.FAILED:
+                    status = SessionStatus.READY
             # Before the status, so whoever sees the turn end also sees what it taught about the model.
             self._learn_model(stint, status, error)
             if not hand_off:
@@ -918,7 +1056,7 @@ class Orchestrator:
                 first = stint.brief if stint.brief else (note.strip() if note and note.strip() else "Continue.")
                 # With a brief, the images the user showed the previous agent go along again.
                 images = recent_images(events) if stint.brief else []
-                self._equip(session_id, adapter)
+                self._equip(session_id, adapter, _level(agent_session, stint.agent))
                 self._start_turn(session_id, stint, adapter, adapter.start_task(first, attachments=images))
             except Exception as exc:
                 log.exception("Handoff failed for session %s", session_id)
@@ -972,6 +1110,41 @@ async def _close(adapter: AgentAdapter | None) -> None:
         await adapter.close()
     except Exception:
         log.exception("Closing the %s adapter failed", adapter.kind)
+
+
+def _level(agent_session: AgentSession, agent: AgentKind) -> AccessLevel:
+    """The access level `agent` runs at in the session (the Settings default when it has none)."""
+    return effective_access_level(agent_session.access_level, agent, get_settings().access_level)
+
+
+def _cancel(timer: asyncio.Task[None] | None) -> None:
+    if timer is not None and not timer.done():
+        timer.cancel()
+
+
+def _ends_turn(event: AgentEvent) -> bool:
+    """How a turn ends on its own or when stopped (a pause replaces these with its question)."""
+    return event.type in (EventType.COMPLETED, EventType.QUESTION) or (
+        event.type is EventType.ERROR and bool(event.data.get("stopped")))
+
+
+def _pause_question(card: dict[str, Any]) -> AgentEvent:
+    """The question a paused turn ends with: what was waiting, from the first request's card."""
+    agent = str(card.get("agent") or "the agent").title()
+    title = card.get("title") or "do something that needs approval"
+    return AgentEvent(EventType.QUESTION, {
+        "text": f"Paused: {agent} asked to {title[:1].lower()}{title[1:]}. Send a message to continue.",
+        "paused": True})
+
+
+def _cards(events: Sequence[SessionEvent]) -> list[dict[str, Any]]:
+    return [e.payload for e in events if e.type == EventType.APPROVAL_REQUEST]
+
+
+def _unanswered(events: Sequence[SessionEvent]) -> list[dict[str, Any]]:
+    """Approval requests with no APPROVAL_RESOLVED, oldest first."""
+    done = {e.payload.get("approval_id") for e in events if e.type == EventType.APPROVAL_RESOLVED}
+    return [card for card in _cards(events) if card.get("approval_id") not in done]
 
 
 def _events(db: Session, session_id: str) -> list[SessionEvent]:

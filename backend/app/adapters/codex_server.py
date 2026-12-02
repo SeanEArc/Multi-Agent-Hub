@@ -22,7 +22,10 @@ codex-cli 0.164.0:
 
 The hub sends only `ALLOWED_METHODS` (never `account/read`, which returns the account's identity) and answers every
 request Codex sends at once, approving nothing: approvals are declined, anything else refused, and
-`account/chatgptAuthTokens/refresh` always gets an error without the hub touching any login file.
+`account/chatgptAuthTokens/refresh` always gets an error without the hub touching any login file. The one exception
+(revision 7): while `forward_approvals` is on (an Ask or Auto turn), a command, file-change or MCP approval request
+(`APPROVAL_METHODS`) is passed on with the notifications instead, and the adapter answers it with `respond` once the
+user has; `item/permissions/requestApproval` and everything else are still refused at once.
 """
 
 import asyncio
@@ -48,6 +51,10 @@ DECLINES: dict[str, dict[str, Any]] = {
     "execCommandApproval": {"decision": "abort"},
     "mcpServer/elicitation/request": {"action": "decline"},
 }
+# Approvals an Ask or Auto turn shows as cards (the adapter answers them).
+APPROVAL_METHODS = frozenset({
+    "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "mcpServer/elicitation/request",
+})
 REFUSALS = {
     "account/chatgptAuthTokens/refresh": "Multi-Agent Hub never handles login tokens",
     "item/permissions/requestApproval": "Multi-Agent Hub grants no extra permissions",
@@ -72,6 +79,8 @@ class AppServer(StdioProcess):
         self._next_id = 0
         # The latest `tokenUsage` of each thread, from `thread/tokenUsage/updated` as it passes.
         self.token_usage: dict[str, dict[str, Any]] = {}
+        # Set by the adapter during an Ask or Auto turn: approval requests go to the turn instead of being declined.
+        self.forward_approvals = False
 
     async def __aenter__(self) -> "AppServer":
         await self.start()
@@ -135,6 +144,10 @@ class AppServer(StdioProcess):
                 return
             yield message
 
+    async def respond(self, request_id: Any, result: dict[str, Any]) -> None:
+        """Answer a request Codex sent (an approval passed on with the notifications)."""
+        await self._send({"id": request_id, "result": result})
+
     def drain(self) -> None:
         """Drop notifications nobody read (from before the next turn), keeping the end-of-stream mark."""
         ended = False
@@ -144,8 +157,11 @@ class AppServer(StdioProcess):
             self._notifications.put_nowait(None)
 
     async def _answer(self, request: dict[str, Any]) -> None:
-        """Answer a request from Codex at once: approve nothing."""
+        """Answer a request from Codex at once (approve nothing), or pass an approval on to the turn."""
         method = request.get("method")
+        if self.forward_approvals and method in APPROVAL_METHODS:
+            await self._notifications.put(request)
+            return
         if method in DECLINES:
             answer: dict[str, Any] = {"id": request["id"], "result": DECLINES[method]}
         else:

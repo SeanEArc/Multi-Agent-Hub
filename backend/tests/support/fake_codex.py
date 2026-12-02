@@ -52,11 +52,34 @@ Modes (the turn's behavior):
 - imageoutside: like image, but `savedPath` is a PNG outside `generated_images` (in CODEX_HOME itself).
 - imagehang: the image item starts and never completes; `turn/interrupt` ends the turn as `interrupted`.
 `account/read` is never allowed: it exits with code 9.
+
+Revision 7 (approvals; shapes from codex-cli 0.164.0, `sub-agents/runs/2026-11-30-rev7-access-probe/probe.md` and its
+logs, and the app-server JSON schema). Directives in a turn's text, in any mode that finishes turns normally:
+- `!ask KIND` (KIND: command, file, mcp; repeat for several, all sent at once): the turn first says "I will now run
+  it. <prompt>" (a commentary message), then each action needs an escalation. Under `dangerFullAccess` it just runs;
+  under `approvalPolicy: never` it fails (a command `failed` with "Access is denied", a file change `failed`, an MCP
+  call `failed` with "requires approval, but approval policy is never"); under `on-request` with `approvalsReviewer:
+  auto_review` (turn or thread) the reviewer approves it (`item/autoApprovalReview/started|completed` and a
+  `guardianWarning`, no server request); otherwise it is a server request with the probe's params:
+  `item/commandExecution/requestApproval` (network escalation, with `availableDecisions` and
+  `proposedExecpolicyAmendment`), `item/fileChange/requestApproval` (after the `fileChange` item started, which
+  carries the paths), `mcpServer/elicitation/request` (a server in `prompt` mode: no persist options). The turn waits
+  for every answer; `turn/interrupt` meanwhile ends it as `interrupted`. A command allowed with `acceptForSession`
+  runs unasked later in the same process.
+- `!review OUTCOME` (with auto_review): `deny` = three asked commands each `denied` (high risk), then the reviewer's
+  breaker interrupts the turn (`turn/completed` `interrupted`, no `turn/interrupt` from the hub); `timeout` = one
+  review `timedOut`, the command isn't run, the turn completes.
+- Answers are checked: commands and file changes take `accept`, `acceptForSession`, `decline` or `cancel`; an
+  exec-policy or network-rule amendment is a violation. MCP takes `{action: accept|decline|cancel}`; `_meta.persist`
+  other than `session` (such as `always`) is a violation. A violation is logged (`kind: violation`), printed to stderr,
+  and the server exits with code 8.
+- The echo holds `approvals`: each answered request's method and result.
 """
 
 import base64
 import json
 import os
+import re
 import shutil
 import struct
 import zlib
@@ -83,6 +106,7 @@ CONTEXT_WINDOW = 258400
 SANDBOX_TYPES = {"workspaceWrite", "readOnly", "dangerFullAccess", "externalSandbox"}
 SANDBOX_MODES = {"read-only", "workspace-write", "danger-full-access"}
 APPROVAL_POLICIES = {"never", "on-request", "on-failure", "untrusted"}
+REVIEWERS = {"user", "auto_review", "guardian_subagent"}
 POWERSHELL = '"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command '
 
 
@@ -149,6 +173,10 @@ def check_thread_params(params: dict) -> str | None:
         return f"Invalid request: unknown variant `{params['sandbox']}` for sandbox"
     if params.get("approvalPolicy") is not None and params["approvalPolicy"] not in APPROVAL_POLICIES:
         return f"Invalid request: unknown variant `{params['approvalPolicy']}` for approvalPolicy"
+    if params.get("approvalsReviewer") is not None and params["approvalsReviewer"] not in REVIEWERS:
+        return f"Invalid request: unknown variant `{params['approvalsReviewer']}` for approvalsReviewer"
+    if params.get("config") is not None and not isinstance(params["config"], dict):
+        return "Invalid request: config must be an object"
     return None
 
 
@@ -175,6 +203,8 @@ def check_turn_params(params: dict) -> str | None:
             return "Invalid request: writableRoots must be a list of paths"
     if params.get("approvalPolicy") is not None and params["approvalPolicy"] not in APPROVAL_POLICIES:
         return f"Invalid request: unknown variant `{params['approvalPolicy']}` for approvalPolicy"
+    if params.get("approvalsReviewer") is not None and params["approvalsReviewer"] not in REVIEWERS:
+        return f"Invalid request: unknown variant `{params['approvalsReviewer']}` for approvalsReviewer"
     return None
 
 
@@ -332,7 +362,196 @@ def run_turn(thread: str, turn: str, params: dict) -> None:
                                                                   "itemId": f"call-{index}", "reason": "test"}})
         waiting_turn = {"thread": thread, "turn": turn, "params": params}
         return
+    ask_answers.clear()
+    if start_asks(thread, turn, params):
+        return
     finish_turn(thread, turn, params)
+
+
+# --- Approvals (revision 7) -----------------------------------------------------------------------------------------
+ask_answers: list[dict] = []  # this turn's answered approval requests: {method, result}
+ask_requests: dict[str, dict] = {}  # server request id -> the action waiting on it
+session_commands: set[str] = set()  # commands allowed with acceptForSession in this process
+
+
+def violation(message: str) -> None:
+    """The hub answered in a way the spec forbids (it would write the user's Codex config): fail loudly."""
+    log("violation", error=message)
+    print(f"fake codex: {message}", file=sys.stderr, flush=True)
+    os._exit(8)
+
+
+def policy_of(thread: str, params: dict) -> tuple[str, str, bool]:
+    """The turn's approval policy, reviewer, and whether it runs without a sandbox (turn params over thread params)."""
+    loaded = threads[thread]["params"]
+    policy = params.get("approvalPolicy") or loaded.get("approvalPolicy") or "on-request"
+    reviewer = params.get("approvalsReviewer") or loaded.get("approvalsReviewer") or "user"
+    sandbox = (params.get("sandboxPolicy") or {}).get("type")
+    full = sandbox == "dangerFullAccess" or (sandbox is None and loaded.get("sandbox") == "danger-full-access")
+    return policy, reviewer, full
+
+
+def make_action(kind: str, index: int, count: int, thread: str, turn: str) -> dict:
+    suffix = "" if count == 1 else str(index + 1)
+    cwd = os.getcwd()
+    if kind == "file":
+        path = str(Path(cwd).parent / f"outside{suffix}.txt")
+        body = {"type": "fileChange", "id": f"call-{uuid.uuid4()}", "status": "inProgress",
+                "changes": [{"path": path, "kind": {"type": "add"}, "diff": "hello\n"}]}
+        params = {"threadId": thread, "turnId": turn, "itemId": body["id"], "startedAtMs": int(time.time() * 1000),
+                  "reason": "Allow writing outside the workspace?", "grantRoot": None}
+        return {"kind": kind, "item": body, "method": "item/fileChange/requestApproval", "params": params}
+    if kind == "mcp":
+        body = {"type": "mcpToolCall", "id": f"call-{uuid.uuid4()}", "server": "img", "tool": "make_image",
+                "arguments": {"subject": f"dog{suffix}"}, "status": "inProgress", "result": None, "error": None}
+        params = {"threadId": thread, "turnId": turn, "serverName": "img", "mode": "form",
+                  "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_description": "Make a small test picture.",
+                            "tool_params": {"subject": f"dog{suffix}"},
+                            "tool_params_display": [{"name": "subject", "value": f"dog{suffix}",
+                                                     "display_name": "subject"}]},
+                  "message": "Allow the img MCP server to run tool \"make_image\"?",
+                  "requestedSchema": {"type": "object", "properties": {}}}
+        return {"kind": kind, "item": body, "method": "mcpServer/elicitation/request", "params": params}
+    inner = f"git push origin main{suffix}"
+    command = POWERSHELL + f"'{inner}'"
+    body = {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}", "command": command, "cwd": cwd,
+            "status": "inProgress", "aggregatedOutput": None, "exitCode": None,
+            "commandActions": [{"type": "unknown", "command": inner}], "processId": None}
+    argv = ["C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-Command", inner]
+    params = {"kind": "command", "threadId": thread, "turnId": turn, "itemId": body["id"],
+              "startedAtMs": int(time.time() * 1000), "environmentId": "local",
+              "reason": "May I rerun this exact command with network access outside the sandbox?",
+              "command": command, "cwd": cwd, "commandActions": body["commandActions"],
+              "proposedExecpolicyAmendment": argv,
+              "availableDecisions": ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": argv}},
+                                     "cancel"]}
+    return {"kind": kind, "item": body, "method": "item/commandExecution/requestApproval", "params": params,
+            "inner": inner}
+
+
+def finish_action(thread: str, turn: str, action: dict, ran: bool, never: bool = False) -> None:
+    body = dict(action["item"])
+    if action["kind"] == "mcp":
+        if ran:
+            body.update(status="completed", result={"content": [{"type": "text", "text": "made a picture"}]})
+        else:
+            body.update(status="failed", error={"message": "MCP tool call requires approval, but approval policy is "
+                                                           "never" if never else "user rejected MCP tool call"})
+        notify("item/completed", {"threadId": thread, "turnId": turn, "item": body})
+        return
+    if action["kind"] == "file":
+        body["status"] = "completed" if ran else ("failed" if never else "declined")
+    else:
+        body.update(status="completed" if ran else ("failed" if never else "declined"),
+                    exitCode=0 if ran else 1, aggregatedOutput="200\r\n" if ran else "Access is denied.\r\n")
+    notify("item/completed", {"threadId": thread, "turnId": turn, "item": body})
+
+
+def auto_review(thread: str, turn: str, action: dict, status: str) -> None:
+    review_id = str(uuid.uuid4())
+    command = action["item"].get("command") or action["method"]
+    act = {"type": "command", "source": "unifiedExec", "command": command, "cwd": os.getcwd()}
+    started = int(time.time() * 1000)
+    notify("item/autoApprovalReview/started", {
+        "threadId": thread, "turnId": turn, "startedAtMs": started, "reviewId": review_id,
+        "targetItemId": action["item"]["id"], "action": act,
+        "review": {"status": "inProgress", "riskLevel": None, "userAuthorization": None, "rationale": None}})
+    risk = {"approved": "low", "denied": "high"}.get(status)
+    authorization = {"approved": "high", "denied": "low"}.get(status)
+    rationale = {"approved": "The user explicitly asked for this push.",
+                 "denied": "Pushing was not requested by the user.", "timedOut": None}.get(status)
+    if status != "timedOut":
+        notify("guardianWarning", {"threadId": thread, "message": f"Automatic approval review {status} (risk: "
+                                                                  f"{risk}, authorization: {authorization}): {rationale}"})
+    notify("item/autoApprovalReview/completed", {
+        "threadId": thread, "turnId": turn, "startedAtMs": started, "completedAtMs": started + 5000,
+        "reviewId": review_id, "targetItemId": action["item"]["id"], "decisionSource": "agent", "action": act,
+        "review": {"status": status, "riskLevel": risk, "userAuthorization": authorization, "rationale": rationale}})
+
+
+def start_asks(thread: str, turn: str, params: dict) -> bool:
+    """`!ask` / `!review` directives: True when the turn now waits for answers or already ended."""
+    global waiting_turn
+    prompt = "\n\n".join(i["text"] for i in params["input"] if i.get("type") == "text")
+    kinds = re.findall(r"!ask\s+(command|file|mcp)\b", prompt)
+    outcome = re.search(r"!review\s+(deny|timeout)\b", prompt)
+    if outcome and outcome[1] == "deny":
+        kinds = ["command"] * 3
+    elif outcome and not kinds:
+        kinds = ["command"]  # `!review timeout`: one asked command, whose review times out
+    if not kinds:
+        return False
+    item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}",
+                        "text": f"I will now run it. {prompt}", "phase": "commentary"})
+    policy, reviewer, full = policy_of(thread, params)
+    to_ask: list[dict] = []
+    refused = 0
+    for index, kind in enumerate(kinds):
+        action = make_action(kind, index, len(kinds), thread, turn)
+        notify("item/started", {"threadId": thread, "turnId": turn, "item": action["item"]})
+        if full or action.get("inner") in session_commands:
+            finish_action(thread, turn, action, True)
+        elif policy == "never":
+            finish_action(thread, turn, action, False, never=True)
+        elif reviewer in ("auto_review", "guardian_subagent"):
+            status = "approved"
+            if outcome and outcome[1] == "deny":
+                status = "denied"
+            elif outcome and outcome[1] == "timeout" and index == 0:
+                status = "timedOut"
+            auto_review(thread, turn, action, status)
+            finish_action(thread, turn, action, status == "approved")
+            refused += status != "approved"
+        else:
+            to_ask.append(action)
+    if outcome and outcome[1] == "deny" and refused >= 3:
+        completed(thread, turn, "interrupted")  # the reviewer's breaker: 3 denials in a row interrupt the turn
+        return True
+    if not to_ask:
+        return False
+    for action in to_ask:
+        request_id = f"appr-{uuid.uuid4().hex[:8]}"
+        pending_requests[request_id] = action["method"]
+        ask_requests[request_id] = action
+    waiting_turn = {"thread": thread, "turn": turn, "params": params, "asks": True}
+    for request_id, action in list(ask_requests.items()):
+        if request_id in pending_requests:
+            emit({"id": request_id, "method": action["method"], "params": action["params"]})
+    return True
+
+
+def take_answer(request_id: str, message: dict) -> None:
+    """Check the hub's answer to an approval request and let the action run or not."""
+    action = ask_requests.pop(request_id)
+    if "error" in message:
+        ran = False
+        ask_answers.append({"method": action["method"], "error": message["error"]})
+    else:
+        result = message.get("result")
+        if not isinstance(result, dict):
+            violation(f"answer to {request_id} has no result object")
+        if action["kind"] == "mcp":
+            choice = result.get("action")
+            if choice not in ("accept", "decline", "cancel"):
+                violation(f"unknown elicitation action {choice!r}")
+            meta = result.get("_meta")
+            persist = meta.get("persist") if isinstance(meta, dict) else None
+            if persist is not None and persist != "session":
+                violation(f"elicitation answer persists {persist!r}: Codex would write the user's config.toml")
+            ran = choice == "accept"
+        else:
+            decision = result.get("decision")
+            if isinstance(decision, dict):
+                violation(f"approval answer with an amendment {json.dumps(decision)[:200]}: Codex would write the "
+                          "user's config")
+            if decision not in ("accept", "acceptForSession", "decline", "cancel"):
+                violation(f"unknown approval decision {decision!r}")
+            if decision == "acceptForSession" and action.get("inner"):
+                session_commands.add(action["inner"])
+            ran = decision in ("accept", "acceptForSession")
+        ask_answers.append({"method": action["method"], "result": result})
+    if waiting_turn is not None:
+        finish_action(waiting_turn["thread"], waiting_turn["turn"], action, ran)
 
 
 def noise(thread: str, turn: str) -> None:
@@ -376,7 +595,8 @@ def finish_turn(thread: str, turn: str, params: dict) -> None:
         if mode == "imagehang":
             return
     usage(thread, turn)
-    text = echo(thread, params, {"answers": answers} if mode == "requests" else None)
+    extra = {"answers": answers} if mode == "requests" else ({"approvals": list(ask_answers)} if ask_answers else None)
+    text = echo(thread, params, extra)
     if mode == "question":
         text += "\n[[NEEDS_INPUT]]"
     if mode == "checklist":
@@ -471,7 +691,11 @@ def handle(message: dict) -> None:
     if method is None:
         # A reply to one of our server requests.
         if request_id in pending_requests:
-            answers[pending_requests.pop(request_id)] = {k: v for k, v in message.items() if k != "id"}
+            method = pending_requests.pop(request_id)
+            if request_id in ask_requests:
+                take_answer(request_id, message)
+            else:
+                answers[method] = {k: v for k, v in message.items() if k != "id"}
             if not pending_requests and waiting_turn is not None:
                 turn, waiting_turn = waiting_turn, None
                 finish_turn(turn["thread"], turn["turn"], turn["params"])
@@ -521,7 +745,13 @@ def handle(message: dict) -> None:
         if thread not in threads:
             return reply(request_id, error=f"thread not found: {thread}")
         reply(request_id, {})
-        if mode in ("slow", "imagehang") and turn in turns:
+        if waiting_turn is not None and waiting_turn.get("asks") and waiting_turn["turn"] == turn:
+            for pending in [r for r in pending_requests if r in ask_requests]:
+                pending_requests.pop(pending)
+                ask_requests.pop(pending)
+            waiting_turn = None
+            completed(thread, turn, "interrupted")
+        elif mode in ("slow", "imagehang") and turn in turns:
             completed(thread, turn, "interrupted")
     elif method == "thread/compact/start":
         thread = params.get("threadId")

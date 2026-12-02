@@ -39,11 +39,12 @@ from app.orchestrator import default_adapter_factory
 
 from support.claude import LOG_ENV as CLAUDE_LOG_ENV, ClaudeLog
 from support.codex import LOG_ENV, CodexLog, kill as kill_process
+from support.access import claude_card
 from support.hub import TEST_TOKEN, hub_app, make_client, opened_files
 from support.office import running_office
 from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
 from support.sessions import git
-from support.wired import Launch, OllamaServer, SwapProgramRunner, WiredHub, optional_seams
+from support.wired import Launch, OllamaServer, WiredHub, wired_app
 
 
 def _bin_state(folder: Path) -> dict[str, int] | None:
@@ -178,26 +179,16 @@ def wired(engine: Engine, tmp_path_factory: pytest.TempPathFactory, monkeypatch:
     monkeypatch.setattr(settings, "ollama_url", ollama.url)
 
     launches: list[Launch] = []
-    hub: WiredHub
+    modes = {"claude": "ok", "codex": "ok"}
 
-    def factory(*args: Any, **kwargs: Any):
-        adapter = default_adapter_factory(*args, **kwargs)
-        kind = getattr(adapter, "kind", None)
-        name = getattr(kind, "value", "")
-        if name in ("claude", "codex"):
-            adapter.runner = SwapProgramRunner(FAKE_CLAUDE if name == "claude" else FAKE_CODEX, hub.modes[name],
-                                               attachments, launches)
-        return adapter
+    def make_app():
+        """A fresh app on the same database, folders and fakes (a second one stands in for a hub restart)."""
+        return wired_app(engine, base, attachments, ollama.url, launches, modes)
 
-    app = create_app(engine, factory, token=TEST_TOKEN, worktrees_dir=base / "worktrees", chats_dir=base / "chats",
-                     codex_home=base / "codex-home", skills_dir=base / "skills", claude_home=base / "claude-home",
-                     discover_native=False, attachments_dir=attachments, open_file=opened_files.append_call,
-                     ollama_url=ollama.url,
-                     **optional_seams(tools_bin=base / "bin",
-                                      office_command=[sys.executable, str(FAKE_OFFICE), "missing"]))
+    app = make_app()
     try:
         with make_client(app) as client:
-            hub = WiredHub(client, attachments, launches, ollama)
+            hub = WiredHub(client, attachments, launches, ollama, modes, make_app)
             yield hub
     finally:
         ollama.close()
@@ -224,3 +215,9 @@ def claude_log(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.Mon
     yield log
     for pid in [*log.children(), *log.pids()]:
         kill_process(pid)
+
+
+@pytest.fixture
+def waiting(wired: WiredHub, claude_log: ClaudeLog) -> tuple[str, dict]:
+    """Revision 7: a Claude Ask session with one approval card pending (session id, card)."""
+    return claude_card(wired.client)

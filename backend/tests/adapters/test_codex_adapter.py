@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from app.adapters.base import EventType
-from app.adapters.codex import CodexCliNotFound, TurnParser, _diff, find_codex
+from app.adapters.codex import CodexAdapter, CodexCliNotFound, TurnParser, _diff, find_codex
 
 from support.codex import CodexLog, codex_adapter, run_turns, wait_dead, wait_for
 
@@ -82,6 +82,46 @@ def test_a_retried_error_is_one_notice_and_the_turn_goes_on() -> None:
                                                      "codexErrorInfo": "usageLimitExceeded"}}}
     parser, events = parse(retry, retry, retry)  # the real server sends one per attempt
     assert [e.type for e in events] == [EventType.NOTICE] and not parser.finished
+
+
+@pytest.mark.parametrize(("persist", "remembered"), [
+    (None, False),  # a server in `prompt` or `writes` mode (the probe's shape): "for this session" would be once
+    ("session", True),
+    (["session", "always"], True),
+    ("always", False),  # only "always" is offered, and the hub never sends it (it writes the user's config.toml)
+])
+def test_an_mcp_card_offers_allow_for_the_session_only_when_codex_remembers_it(tmp_path: Path, persist: object,
+                                                                               remembered: bool) -> None:
+    """Revision 7: `_meta.persist` says what Codex can remember (`mcp_approval_meta.rs`); allow_session answers with
+    `persist: "session"`, never `always`."""
+    started = {"method": "item/started", "params": {"threadId": THREAD, "turnId": TURN, "item": {
+        "type": "mcpToolCall", "id": "call-1", "server": "img", "tool": "make_image", "arguments": {"subject": "dog"},
+        "status": "inProgress"}}}
+    meta = {"codex_approval_kind": "mcp_tool_call", "tool_params": {"subject": "dog"},
+            **({"persist": persist} if persist is not None else {})}
+    request = {"id": 7, "method": "mcpServer/elicitation/request", "params": {
+        "threadId": THREAD, "turnId": TURN, "serverName": "img", "mode": "form", "_meta": meta,
+        "message": "Allow the img MCP server to run tool \"make_image\"?", "requestedSchema": {}}}
+    _, events = parse(started, request)
+    card = events[-1].data
+    assert (card["kind"], card["title"], card["detail"]["tool"]) == ("mcp", "Use make_image from img", "make_image")
+    assert ("allow_session" in card["choices"]) is remembered
+
+    sent: list[tuple[object, dict]] = []
+
+    class Server:
+        async def respond(self, request_id: object, result: dict) -> None:
+            sent.append((request_id, result))
+
+    adapter = CodexAdapter(tmp_path, command=["codex.exe"])
+    for decision in card["choices"]:
+        adapter._approvals[decision] = (Server(), request)  # as `_follow` registers the card
+        asyncio.run(adapter.answer_approval(decision, decision))
+    answers = {decision: result for decision, (_, result) in zip(card["choices"], sent)}
+    expected = {"allow": {"action": "accept", "content": {}}, "deny": {"action": "decline"},
+                "allow_session": {"action": "accept", "content": {}, "_meta": {"persist": "session"}}}
+    assert answers == {decision: expected[decision] for decision in card["choices"]}
+    assert {request_id for request_id, _ in sent} == {7}
 
 
 def test_other_turns_are_skipped_and_tokens_are_this_turns_own() -> None:

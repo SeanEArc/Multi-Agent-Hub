@@ -24,6 +24,19 @@ Behavior verified against codex-cli 0.164.0 (ChatGPT login, Windows):
   running under the server, so a stop closes the open tool cards itself and kills the server's process tree.
 - With `approvalPolicy: "never"` no approval requests arrive; a blocked action simply fails (a command with exit
   code 1 and "Access denied").
+- Access levels (revision 7, `sub-agents/runs/2026-11-30-rev7-access-probe/probe.md`): Ask sends `approvalPolicy:
+  "on-request"`, so an escalation (network, a write outside the workspace, git's `.git` lock) arrives as
+  `item/commandExecution/requestApproval {reason, command, cwd, availableDecisions, ...}`,
+  `item/fileChange/requestApproval {itemId, reason}` (the paths are on the `fileChange` item) or
+  `mcpServer/elicitation/request {serverName, message, _meta: {codex_approval_kind, tool_params, persist?}}`, and
+  waits for its answer while the turn goes on; an accepted escalation reruns outside the sandbox. `acceptForSession`
+  is remembered by the app server (round 4), although `availableDecisions` lists only `accept`, an exec-policy
+  amendment and `cancel`. An MCP "for this session" is remembered only when the request's `_meta.persist` offers
+  `session` (`mcp_approval_meta.rs`; a server in `prompt` or `writes` mode offers nothing). Auto adds
+  `approvalsReviewer: "auto_review"` (thread and every turn): escalations go to Codex's reviewer, reported as
+  `item/autoApprovalReview/started|completed {review: {status, riskLevel, userAuthorization, rationale}, action}` (plus
+  a duplicate `guardianWarning`), never to the hub; the reviewer interrupts the turn after repeated denials. Auto and
+  Full access set `config: {web_search: "live"}`; Full access is `danger-full-access` with `approvalPolicy: never`.
 - Images (revision 5, probe 2026-11-29): `imageGeneration` starts as `{status: "in_progress", result: ""}` and
   completes as `{status: "completed", revisedPrompt, savedPath, transparentBackground, failure, result}`, where
   `result` is the whole image in base64 (hundreds of KB) and `savedPath` is
@@ -44,7 +57,7 @@ from pathlib import Path
 from typing import Any
 
 from app.adapters import codex_commands
-from app.adapters.base import AgentAdapter, AgentEvent, EventType
+from app.adapters.base import AgentAdapter, AgentEvent, Decision, EventType, approval_request
 from app.adapters.cli import (NEEDS_INPUT_MARKER, PLAN_MARKER, agent_env, agent_instructions, closed_cards,
                               split_plan, stopped_event)
 from app.adapters.codex_server import REQUEST_TIMEOUT, AppServer, AppServerError
@@ -52,7 +65,7 @@ from app.adapters.diffs import file_diff, hunks
 from app.adapters.runner import HostRunner, Runner
 from app.files.attachments import Attachment, with_files
 from app.model_list import default_codex_home
-from app.models import AgentKind
+from app.models import AccessLevel, AgentKind
 
 # The npm package's `codex` launcher is a .cmd / .ps1 / node script; the native binary
 # ships in a per-platform package next to it.
@@ -83,6 +96,14 @@ IDLE_TIMEOUT = 900.0  # HUB_CODEX_IDLE_TIMEOUT
 STOP_GRACE = 3.0  # how long a stop waits for an interrupted turn to end before killing the server
 NO_SKILLS = ("No skills from Multi-Agent Hub are on now: ignore the hub skills listed earlier in this "
              "conversation.")
+# Approvals (revision 7): each request's answer, by method and decision. Never an exec-policy or network-rule
+# amendment, and never an MCP `persist: "always"` (both write the user's Codex config).
+DECISIONS = {"allow": "accept", "allow_session": "acceptForSession", "deny": "decline"}
+MCP_ANSWERS: dict[str, dict[str, Any]] = {
+    "allow": {"action": "accept", "content": {}},
+    "allow_session": {"action": "accept", "content": {}, "_meta": {"persist": "session"}},
+    "deny": {"action": "decline"},
+}
 
 
 class CodexCliNotFound(RuntimeError):
@@ -138,18 +159,22 @@ class CodexAdapter(AgentAdapter):
         self.model = model
         # Reasoning effort for each turn; None leaves Codex's default for the model.
         self.effort = effort
+        # The sandbox at the Project, Ask and Auto levels (HUB_CODEX_SANDBOX); Full access has none.
         self.sandbox = sandbox
         self.idle_timeout = idle_timeout
         self.request_timeout = request_timeout
         self._session_id = native_session_id
         self._server: AppServer | None = None  # the session's app server, while it runs
         self._loaded_on: AppServer | None = None  # the server the session's thread is loaded in
+        self._loaded_search: str | None = None  # the `web_search` it was loaded with (a thread load is the only way)
         self._oneoff: AppServer | None = None  # a summary's short-lived server
         self._skills_sent: str | None = None  # the skills block last sent (None: nothing sent by this adapter)
         self._busy = False  # a turn or command is running
         self._running: tuple[str, str] | None = None  # (thread, turn) of the running turn
         self._stopping = False
         self._idle_task: asyncio.Task[None] | None = None
+        # The running turn's pending approval requests by approval id: (their server, the whole request).
+        self._approvals: dict[str, tuple[AppServer, dict[str, Any]]] = {}
 
     @property
     def native_session_id(self) -> str | None:
@@ -178,6 +203,7 @@ class CodexAdapter(AgentAdapter):
                     return
                 for event in await self._load_thread(server):
                     yield event
+                server.forward_approvals = self.access_level in (AccessLevel.ASK, AccessLevel.AUTO)
                 params, skills = self._turn_params(text, attachments)
                 server.drain()
                 reply = await server.request("turn/start", params)
@@ -225,6 +251,8 @@ class CodexAdapter(AgentAdapter):
         """The turn's events until it ends; an interrupted turn, or a server that exits, ends it here."""
         async for message in server.notifications():
             for event in parser.parse(message):
+                if event.type is EventType.APPROVAL_REQUEST:
+                    self._approvals[event.data["approval_id"]] = (server, message)
                 yield event
             if parser.finished:
                 break
@@ -241,6 +269,8 @@ class CodexAdapter(AgentAdapter):
             yield parser.usage_event()
         if self._stopping:
             yield self._stopped()
+        elif not exited and parser.refused:
+            yield parser.reviewer_pause()  # the reviewer's breaker stopped the turn after repeated denials
         elif not exited:
             yield AgentEvent(EventType.ERROR, {"message": "Codex interrupted the turn"})
         else:
@@ -272,6 +302,12 @@ class CodexAdapter(AgentAdapter):
                 return  # ended (the turn closes the server itself if a command was left running)
         await self._discard()
 
+    async def answer_approval(self, approval_id: str, decision: Decision) -> None:
+        server, request = self._approvals.pop(approval_id)
+        answers = MCP_ANSWERS if request.get("method") == "mcpServer/elicitation/request" else {
+            key: {"decision": value} for key, value in DECISIONS.items()}
+        await server.respond(request.get("id"), answers[decision])
+
     async def close(self) -> None:
         """End the session's app server (session deleted, handed off, idle or the backend stopping)."""
         self._cancel_idle()
@@ -296,6 +332,9 @@ class CodexAdapter(AgentAdapter):
     def _end(self) -> None:
         self._busy = False
         self._running = None
+        self._approvals.clear()
+        if self._server is not None:
+            self._server.forward_approvals = False
         if self._server is None or not self.idle_timeout:
             return
         try:
@@ -315,8 +354,10 @@ class CodexAdapter(AgentAdapter):
             await asyncio.shield(server.close())
 
     async def _open(self) -> AppServer:
-        """The session's app server, started (with the turns' environment) if it isn't running."""
-        if self._server is not None and not self._server.alive:
+        """The session's app server, started (with the turns' environment) if it isn't running. Web search is set only
+        when a thread loads, so a level change that alters it starts a new server, which resumes the thread with it."""
+        if self._server is not None and (not self._server.alive or (
+                self._loaded_on is self._server and self._loaded_search != self._web_search())):
             await self._discard()
         if self._server is None:
             server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout)
@@ -340,19 +381,23 @@ class CodexAdapter(AgentAdapter):
             thread = (reply.get("thread") or {}).get("id")
             if not thread:
                 raise AppServerError("Codex didn't start a thread")
-            self._session_id, self._loaded_on = thread, server
+            self._session_id, self._loaded_on, self._loaded_search = thread, server, self._web_search()
             return [AgentEvent(EventType.STARTED, _without_none({"session_id": thread, "model": reply.get("model")}),
                                raw=reply)]
         if self._loaded_on is server:
             return []
         reply = await server.request("thread/resume", {"threadId": self._session_id, "excludeTurns": True,
                                                        **self._thread_settings()})
-        self._loaded_on = server
+        self._loaded_on, self._loaded_search = server, self._web_search()
         return [AgentEvent(EventType.MODEL, {"model": reply["model"]})] if reply.get("model") else []
 
     def _thread_settings(self, sandbox: str | None = None, instructions: str | None = None) -> dict[str, Any]:
+        """`thread/start` and `thread/resume` params. A one-off thread (a summary or review, with its own `sandbox`)
+        asks nothing; the session's thread gets its access level's (Auto and Full access also search the web live)."""
+        level = AccessLevel.PROJECT if sandbox is not None else self.access_level
         return _without_none({
-            "cwd": str(self.cwd), "model": self.model, "approvalPolicy": "never", "sandbox": sandbox or self.sandbox,
+            "cwd": str(self.cwd), "model": self.model, **_approvals(level), "sandbox": sandbox or self._sandbox_mode(),
+            "config": {"web_search": search} if (search := self._web_search(level)) else None,
             # Fixed for the session (a thread keeps its first ones): HEADLESS_PROMPT, the outputs folder, hub-doc and
             # how generated images reach the user.
             "developerInstructions": instructions or f"{agent_instructions(self.documents, 'Codex')}\n\n{IMAGES_NOTE}",
@@ -371,7 +416,7 @@ class CodexAdapter(AgentAdapter):
         items.append(_text(with_files(text, attachments, attached={a.id for a in images})))
         items += [{"type": "localImage", "path": a.path} for a in images]
         params = _without_none({"threadId": self._session_id, "input": items, "model": self.model,
-                                "effort": self.effort, "approvalPolicy": "never",
+                                "effort": self.effort, **_approvals(self.access_level),
                                 "sandboxPolicy": self._sandbox_policy()})
         return params, skills
 
@@ -379,13 +424,52 @@ class CodexAdapter(AgentAdapter):
         """The thread doesn't keep writable roots, so every turn sends them: the outputs folder is the one extra root,
         never the whole session folder (the sandbox could then clear an original's read-only flag, probe 2026-11-21).
         %TEMP% stays writable, as under `codex exec` before (hub-doc's Office lock folder and many tools need it)."""
-        if self.sandbox == "read-only":
+        sandbox = self._sandbox_mode()
+        if sandbox == "read-only":
             return {"type": "readOnly"}
-        if self.sandbox == "danger-full-access":
+        if sandbox == "danger-full-access":
             return {"type": "dangerFullAccess"}
         roots = [str(self.documents.outputs)] if self.documents is not None else []
         return {"type": "workspaceWrite", "writableRoots": roots, "networkAccess": False,
                 "excludeTmpdirEnvVar": False, "excludeSlashTmp": False}
+
+
+    def _web_search(self, level: AccessLevel | None = None) -> str | None:
+        """Auto and Full access search the web live; the others leave Codex's default (`cached`)."""
+        return "live" if (level or self.access_level) in (AccessLevel.AUTO, AccessLevel.FULL) else None
+
+    def _sandbox_mode(self) -> str:
+        return "danger-full-access" if self.access_level is AccessLevel.FULL else self.sandbox
+
+
+def _approvals(level: AccessLevel) -> dict[str, Any]:
+    """Who approves an escalation at `level`: nobody (Project, Full access), the user (Ask) or Codex's reviewer (Auto)."""
+    if level is AccessLevel.ASK:
+        return {"approvalPolicy": "on-request"}
+    if level is AccessLevel.AUTO:
+        return {"approvalPolicy": "on-request", "approvalsReviewer": "auto_review"}
+    return {"approvalPolicy": "never"}
+
+
+def approval_card(method: str, params: dict[str, Any], item: dict[str, Any] | None) -> AgentEvent:
+    """The APPROVAL_REQUEST for one of Codex's approval requests; `item` is the item it is about, when started."""
+    reason = params.get("reason") or params.get("message")
+    if method == "item/commandExecution/requestApproval":
+        command = _unwrap_shell(params.get("command") or (item or {}).get("command") or "")
+        return approval_request(AgentKind.CODEX, "command", f"Run `{command}`",
+                                {"command": command, "cwd": params.get("cwd")}, reason, True)
+    if method == "item/fileChange/requestApproval":
+        paths = [c.get("path") for c in (item or {}).get("changes") or [] if isinstance(c, dict) and c.get("path")]
+        title = f"Change {', '.join(paths)}" if paths else "Change files"
+        return approval_request(AgentKind.CODEX, "file_change", title,
+                                {"paths": paths, "grant_root": params.get("grantRoot")}, reason, True)
+    meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+    tool = (item or {}).get("tool") or ""
+    persist = meta.get("persist")
+    remembered = persist == "session" or (isinstance(persist, list) and "session" in persist)
+    return approval_request(AgentKind.CODEX, "mcp", f"Use {tool or 'a tool'} from {params.get('serverName')}",
+                            {"server": params.get("serverName"), "tool": tool,
+                             "input": meta.get("tool_params") or (item or {}).get("arguments")}, reason, remembered)
 
 
 def _text(text: str) -> dict[str, Any]:
@@ -454,6 +538,9 @@ class TurnParser:
         self._last_message = ""
         self._last_plan: list[dict[str, str]] | None = None
         self._began = time.monotonic()
+        # Auto: actions Codex's reviewer refused this turn, and whether one of its reviews timed out.
+        self.refused = 0
+        self._review_timed_out = False
 
     @property
     def open_commands(self) -> bool:
@@ -461,6 +548,14 @@ class TurnParser:
 
     def parse(self, message: dict[str, Any]) -> list[AgentEvent]:
         method, params = message.get("method"), message.get("params") or {}
+        if "id" in message:  # an approval request passed on by the server: shown whatever turn it names
+            # The item it is about: by id, or for an MCP elicitation (which names none) the server's latest open call.
+            item = self._open.get(params.get("itemId") or "") or next(
+                (i for i in reversed(self._open.values())
+                 if i.get("type") == "mcpToolCall" and i.get("server") == params.get("serverName")), None)
+            event = approval_card(method or "", params, item)
+            event.raw = message
+            return [event]
         if params.get("threadId") not in (None, self.thread) or params.get("turnId") not in (None, self.turn):
             return []
         events = self._events(method, params)
@@ -499,6 +594,8 @@ class TurnParser:
                 return self._failure(error)
             case "turn/completed":
                 return self._turn_completed(params.get("turn") or {})
+            case "item/autoApprovalReview/completed":
+                return [self._review(params)]
         # turn/started, deltas, thread/started and anything new are not shown in the UI.
         return []
 
@@ -529,6 +626,27 @@ class TurnParser:
                 return [*events, self._tool_result(item)]
         # userMessage (the user's own input echoed back) and reasoning are not shown, like Claude's thinking.
         return []
+
+    def _review(self, params: dict[str, Any]) -> AgentEvent:
+        """Codex's reviewer decided an escalation (Auto): a note, no card. Anything but `approved` is a refusal."""
+        review = params.get("review") or {}
+        action = params.get("action") or {}
+        approved = review.get("status") == "approved"
+        self.refused += not approved
+        self._review_timed_out = self._review_timed_out or review.get("status") == "timedOut"
+        command = action.get("command")
+        return AgentEvent(EventType.APPROVAL_RESOLVED, {
+            "approval_id": params.get("reviewId"), "decision": "allow" if approved else "deny", "by": "reviewer",
+            "status": review.get("status"), "risk": review.get("riskLevel"),
+            "authorization": review.get("userAuthorization"), "rationale": review.get("rationale"),
+            "command": _unwrap_shell(command) if isinstance(command, str) else command})
+
+    def reviewer_pause(self) -> AgentEvent:
+        """How a turn ends when Codex's reviewer stopped it (repeated denials) or a review timed out."""
+        actions = "action" if self.refused == 1 else "actions"
+        return AgentEvent(EventType.QUESTION, {
+            "text": f"Paused: Codex's reviewer refused {self.refused} {actions}. Change the level or send a message "
+                    "to continue.", "paused": True})
 
     def _plan_event(self, items: list[dict[str, str]]) -> list[AgentEvent]:
         """A plan event, from Codex's plan or a message's checklist, only when the plan changed."""
@@ -636,7 +754,9 @@ class TurnParser:
             usage = [self.usage_event()] if self.tokens else []
             return [*self.close_open(), *usage, *self._failure(turn.get("error") or {"message": "The turn failed"})]
         text = split_plan(self._last_message)[0]
-        if text.rstrip().endswith(NEEDS_INPUT_MARKER):
+        if self._review_timed_out:
+            end = self.reviewer_pause()
+        elif text.rstrip().endswith(NEEDS_INPUT_MARKER):
             end = AgentEvent(EventType.QUESTION, {"text": text.replace(NEEDS_INPUT_MARKER, "").rstrip()})
         else:
             end = AgentEvent(EventType.COMPLETED, {"text": text})

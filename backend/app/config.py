@@ -8,7 +8,7 @@ from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.auth import is_loopback
-from app.models import AgentKind
+from app.models import AccessLevel, AgentKind
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 # Per-user app data, outside any repository. The desktop app and `uv run` share it.
@@ -37,13 +37,18 @@ class Settings(BaseSettings):
     # Development only: restart the server when code changes.
     reload: bool = False
     log_level: str = "info"
-    # acceptEdits: file edits run without asking; anything else needing approval is denied.
+    # The access level of a session that doesn't choose one (revision 7): project, ask, auto or full.
+    access_level: AccessLevel = AccessLevel.PROJECT
+    # Seconds an approval card may wait for the user's answer before the session pauses (0: wait forever).
+    approval_timeout: float = 600.0
+    # Claude's permission mode at the Project level (acceptEdits: file edits run without asking; anything else needing
+    # approval is denied). The other levels set their own.
     claude_permission_mode: str = "acceptEdits"
     # Seconds a Claude session's `claude -p` process may sit idle between turns before it is closed (0 or less: never);
     # a background task still running keeps it open up to an hour after the last turn. The next message resumes.
     claude_idle_timeout: float = 900.0
     # workspace-write: Codex may edit the project folder, the session's outputs folder and %TEMP%; read-only or
-    # danger-full-access also work.
+    # danger-full-access also work. Used below the Full access level (which has no sandbox).
     codex_sandbox: str = "workspace-write"
     # Seconds a Codex session's `codex app-server` may sit idle before it is closed; the next message starts a new
     # one and resumes the thread.

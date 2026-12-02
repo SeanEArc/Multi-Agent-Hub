@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.adapters.base import AgentEvent, EventType
-from app.adapters.claude import ClaudeAdapter, TurnParser
+from app.adapters.claude import ClaudeAdapter, TurnParser, approval_answer
 
 from support.claude import FAKE_TURN_COST, ClaudeLog, claude_adapter
 from support.codex import collect_turn, run_turns, wait_dead, wait_for
@@ -164,6 +164,48 @@ def test_other_errors() -> None:
 def test_unparseable_line() -> None:
     (event,) = TurnParser().feed(b"not json\n")
     assert event.type is EventType.ERROR
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "kind", "title"), [
+    ("Write", {"file_path": "C:/elsewhere/a.txt", "content": "x"}, "file_change", "Change C:/elsewhere/a.txt"),
+    ("WebFetch", {"url": "https://example.com"}, "web", "Fetch https://example.com"),
+    ("Task", {"prompt": "go"}, "tool", "Use Task"),
+])
+def test_a_can_use_tool_request_becomes_a_card_of_its_kind(tool: str, tool_input: dict, kind: str, title: str) -> None:
+    """Revision 7: kinds the acceptance tests don't drive (they cover commands, web search and MCP)."""
+    [event] = parse({"type": "control_request", "request_id": "r1", "request": {
+        "subtype": "can_use_tool", "tool_name": tool, "input": tool_input, "tool_use_id": "t1"}})
+    assert event.type is EventType.APPROVAL_REQUEST
+    assert (event.data["kind"], event.data["title"], event.data["choices"]) == (kind, title, ["allow", "deny"])
+
+
+@pytest.mark.parametrize(("suggestions", "sent"), [
+    ([{"type": "setMode", "mode": "bypassPermissions", "destination": "session"},
+      {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "git push *"}], "behavior": "allow",
+       "destination": "localSettings"}],
+     [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "git push *"}], "behavior": "allow",
+       "destination": "session"}]),
+    ([{"type": "setMode", "mode": "acceptEdits", "destination": "session"},
+      {"type": "removeRules", "rules": [{"toolName": "Bash"}], "behavior": "deny", "destination": "session"}], None),
+])
+def test_allow_for_the_session_sends_back_only_rules_and_folders(suggestions: list, sent: list | None) -> None:
+    """Coordinator's decision (rev 7): only `addRules` / `addDirectories` suggestions go back, so an answer can never
+    change the session's permission mode; with none left, "allow for this session" isn't offered."""
+    request = {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "git push"}, "tool_use_id": "t1",
+               "permission_suggestions": suggestions}
+    [event] = parse({"type": "control_request", "request_id": "r1", "request": request})
+    assert ("allow_session" in event.data["choices"]) is (sent is not None)
+    if sent is not None:
+        assert approval_answer(request, "allow_session")["updatedPermissions"] == sent
+
+
+def test_a_card_clips_a_huge_request_but_claude_gets_it_whole() -> None:
+    """Revision 7: the card shows a long command clipped; `updatedInput` carries the request's input unchanged."""
+    command = "echo " + "x" * 5000
+    request = {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": command}, "tool_use_id": "t1"}
+    [event] = parse({"type": "control_request", "request_id": "r1", "request": request})
+    assert len(event.data["detail"]["input"]["command"]) < 2100 and len(event.data["title"]) < 210
+    assert approval_answer(request, "allow") == {"behavior": "allow", "updatedInput": {"command": command}}
 
 
 # --- Process handling (fake CLI) ---------------------------------------------
