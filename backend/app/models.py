@@ -66,7 +66,7 @@ class AccessLevel(StrEnum):
     FULL = "full"  # no sandbox and no approvals (the user's own deny rules still apply)
 
 
-def effective_access_level(stored: AccessLevel | None, agent: "AgentKind", default: AccessLevel) -> AccessLevel:
+def effective_access_level(stored: AccessLevel | None, agent: AgentKind, default: AccessLevel) -> AccessLevel:
     """The level `agent` actually runs at: the session's own, or the Settings default; the local model stays at
     Project (its tools never leave the working folder)."""
     if agent is AgentKind.OLLAMA:
@@ -99,7 +99,7 @@ EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 CODEX_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh")
 
 
-def agent_effort(agent: "AgentKind", effort: str | None) -> str | None:
+def agent_effort(agent: AgentKind, effort: str | None) -> str | None:
     """The effort `agent` can be sent: none for the local model, and Codex's highest (xhigh) for a higher one."""
     if effort is None or agent is AgentKind.OLLAMA:
         return None
@@ -252,7 +252,7 @@ class MessageCreate(SQLModel):
     attachments: list[str] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
-    def _not_empty(self) -> "MessageCreate":
+    def _not_empty(self) -> MessageCreate:
         if not self.text.strip() and not self.attachments:
             raise ValueError("A message needs text or an attached file")
         return self
@@ -350,15 +350,15 @@ class SessionRead(SQLModel):
     # The session's worktree (None when it runs in the project folder itself).
     worktree: WorktreeRead | None
     # The latest thing that happened in the main conversation, for the dashboard.
-    last_event: "EventRead | None" = None
+    last_event: EventRead | None = None
     # Subagents started in the current turn that haven't reported back, while the session is working.
-    running_subagents: list["SubagentRead"] = []
+    running_subagents: list[SubagentRead] = []
     # The current stint's latest plan (None until its agent writes one).
-    plan: list["PlanItemRead"] | None = None
+    plan: list[PlanItemRead] | None = None
     # The user's first message, which says what the session is for (clipped).
     task: str | None = None
     # The latest agent-written summary.
-    summary: "SummaryRead | None" = None
+    summary: SummaryRead | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -403,7 +403,7 @@ class SubagentRead(SQLModel):
     started_at: datetime
     # How many messages and tool calls it has made, and the latest one.
     steps: int
-    last_step: "EventRead | None" = None
+    last_step: EventRead | None = None
 
 
 # Event types that say what a session is doing. Usage, rate limits and subagent steps don't, and the
@@ -421,7 +421,7 @@ ACTIVITY_TYPES = (
 )
 
 
-def last_activity(db: Session, session_id: str) -> "SessionEvent | None":
+def last_activity(db: Session, session_id: str) -> SessionEvent | None:
     """The session's latest activity event outside subagents (searches the last 50 events)."""
     recent = db.exec(
         select(SessionEvent)

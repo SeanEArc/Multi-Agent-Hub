@@ -13,11 +13,10 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, text
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, select
+from support.paths import RELEASE_DB_DIR
 
 from app.db import MIGRATIONS_DIR, alembic_config, init_db, make_engine
 from app.models import AgentSession, load_hub_settings, session_read
-
-from support.paths import RELEASE_DB_DIR
 
 RELEASE_DBS = sorted(RELEASE_DB_DIR.glob("v*.sql"))
 # Tables whose rows are the user's history; none may lose a row in an upgrade.
@@ -139,7 +138,7 @@ def test_no_backup_for_a_new_or_current_database(tmp_path: Path) -> None:
 def test_migrations_never_rebuild_or_drop_history_tables() -> None:
     """A batch rebuild of sessions or stints cascades deletes to child rows (see AGENTS.md)."""
     rebuild = re.compile(r"batch_alter_table\(\s*['\"](sessions|stints)['\"]")
-    drop = re.compile(r"op\.drop_table\(\s*['\"](%s)['\"]" % "|".join(HISTORY_TABLES))
+    drop = re.compile(rf"op\.drop_table\(\s*['\"]({'|'.join(HISTORY_TABLES)})['\"]")
     offenders = []
     for path in sorted((MIGRATIONS_DIR / "versions").glob("*.py")):
         source = path.read_text(encoding="utf-8")

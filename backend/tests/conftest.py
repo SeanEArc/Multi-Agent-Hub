@@ -27,24 +27,21 @@ os.environ["HUB_SKILLS_DIR"] = tempfile.mkdtemp(prefix="hub-test-skills-")
 pytest.register_assert_rewrite("support")
 
 import shutil
-from typing import Any
 
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
+from support.access import claude_card
+from support.claude import LOG_ENV as CLAUDE_LOG_ENV
+from support.claude import ClaudeLog
+from support.codex import LOG_ENV, CodexLog
+from support.codex import kill as kill_process
+from support.hub import hub_app, make_client
+from support.office import running_office
+from support.sessions import git
+from support.wired import Launch, OllamaServer, WiredHub, wired_app
 
 from app.config import get_settings
 from app.db import make_engine
-from app.main import create_app
-from app.orchestrator import default_adapter_factory
-
-from support.claude import LOG_ENV as CLAUDE_LOG_ENV, ClaudeLog
-from support.codex import LOG_ENV, CodexLog, kill as kill_process
-from support.access import claude_card
-from support.hub import TEST_TOKEN, hub_app, make_client, opened_files
-from support.office import running_office
-from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
-from support.sessions import git
-from support.wired import Launch, OllamaServer, WiredHub, wired_app
 
 
 def _bin_state(folder: Path) -> dict[str, int] | None:

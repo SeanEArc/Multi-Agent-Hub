@@ -20,16 +20,15 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-
-from app.adapters.runner import HostRunner, RunningProcess
-from app.main import create_app
-from app.orchestrator import default_adapter_factory
-
 from support.access import answer, new_session, pending, requests, send, status
 from support.hub import TEST_TOKEN, make_client, opened_files, pr2_seams
 from support.mcp import allow
 from support.mcp_samples import png
 from support.paths import SUPPORT
+
+from app.adapters.runner import HostRunner, RunningProcess
+from app.main import create_app
+from app.orchestrator import default_adapter_factory
 
 LIVE = {"claude": os.environ.get("HUB_LIVE_CLAUDE") == "1", "codex": os.environ.get("HUB_LIVE_CODEX") == "1"}
 SERVER = SUPPORT / "mcp_img_server.py"

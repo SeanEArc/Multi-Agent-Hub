@@ -17,15 +17,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
+from support.codex import codex_adapter, run_turns, types
+from support.hub import hub_app
+from support.sessions import create, events_of, wait_until_idle
 
 from app.adapters.base import EventType
 from app.adapters.codex import IMAGES_NOTE, TurnParser
 from app.handoff import recent_images
 from app.models import SessionEvent
-
-from support.codex import codex_adapter, run_turns, types
-from support.hub import hub_app
-from support.sessions import create, events_of, wait_until_idle
 
 
 @pytest.fixture(autouse=True)

@@ -4,6 +4,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
+from support.hub import TEST_TOKEN, make_client
+from support.paths import FAKE_CLAUDE
+from support.sessions import create, wait_until_idle
 
 from app.adapters.base import AgentAdapter
 from app.adapters.claude import ClaudeAdapter
@@ -11,10 +14,6 @@ from app.main import create_app
 from app.model_list import CLAUDE_VERSIONS, is_unavailable_model_error, read_codex_models
 from app.models import AgentKind, AgentSession, Stint
 from app.orchestrator import AgentUnavailable
-
-from support.hub import TEST_TOKEN, make_client
-from support.paths import FAKE_CLAUDE
-from support.sessions import create, wait_until_idle
 
 # Fake Claude modes for the check, by model: refused by the plan, out of usage, or fine.
 CHECK_MODES = {"claude-opus-4-6": "badmodel", "claude-haiku-4-5": "limit"}

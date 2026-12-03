@@ -31,9 +31,11 @@ from app.adapters.base import AgentAdapter, AgentEvent, Decision, EventType
 from app.adapters.claude import ClaudeAdapter, ClaudeCliNotFound
 from app.adapters.codex import CodexAdapter, CodexCliNotFound, find_codex
 from app.adapters.ollama import OllamaAdapter, OllamaUnavailable, list_models_sync, pick_model
-from app.files.attachments import Attachment, AttachmentError, AttachmentStore
+from app.commands import Route, review_prompt, route
 from app.config import get_settings
+from app.files.attachments import Attachment, AttachmentError, AttachmentStore
 from app.files.documents import DocumentToolkit
+from app.files.outputs import OutputFile, OutputsStore, changes
 from app.handoff import build_brief, git_state, messages_brief, next_in_chain, recent_images, with_brief
 from app.model_list import is_unavailable_model_error, record_availability, record_check
 from app.models import (
@@ -43,9 +45,9 @@ from app.models import (
     AgentSession,
     AgentSummary,
     ChainEntry,
-    McpToolList,
     EventRead,
     LimitPolicy,
+    McpToolList,
     SessionEvent,
     SessionStatus,
     Stint,
@@ -53,21 +55,19 @@ from app.models import (
     WorktreeStatus,
     agent_effort,
     allowed_mcp_tools,
-    mcp_list_stamp,
     current_plan,
     current_stint,
-    effective_access_level,
     default_access_level,
+    effective_access_level,
     load_hub_settings,
     load_mcp_tools,
+    mcp_list_stamp,
     save_mcp_tools,
     session_worktree,
     stint_effort,
     stint_model,
     utcnow,
 )
-from app.commands import Route, review_prompt, route
-from app.files.outputs import OutputFile, OutputsStore, changes
 from app.skills import SkillLibrary, cached_codex_names, expand_command, load_capabilities, record_capabilities
 from app.summary import SUMMARY_INSTRUCTIONS, build_summary_prompt, total_tokens
 
@@ -1335,7 +1335,7 @@ def _limited_agents(db: Session, session_id: str) -> set[AgentKind]:
     """
     stints = db.exec(select(Stint).where(Stint.session_id == session_id).order_by(col(Stint.seq).desc())).all()
     limited = {stints[0].agent}
-    for stint, before in zip(stints, stints[1:]):
+    for stint, before in zip(stints, stints[1:], strict=False):
         finished = db.exec(
             select(SessionEvent.id).where(
                 SessionEvent.stint_id == stint.id,

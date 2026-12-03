@@ -213,7 +213,7 @@ state = {
 }
 state["skills"] = plugin_skills(state["plugin_dirs"])
 
-user_lines: "queue.Queue[dict | None]" = queue.Queue()
+user_lines: queue.Queue[dict | None] = queue.Queue()
 interrupted = threading.Event()
 turn_lock = threading.Lock()  # one turn at a time, user or unprompted
 running = threading.Event()  # a turn is running
@@ -741,14 +741,14 @@ def run_approvals(prompt: str, tools: list[dict], stagger: float) -> list[dict] 
                         "input": t["input"],
                         "caller": {"type": "direct"},
                     }
-                    for tool_id, t in zip(ids, tools)
+                    for tool_id, t in zip(ids, tools, strict=False)
                 ]
             },
         }
     )
     mode_now = state["permission_mode"]
     asked: list[tuple[str, dict, str]] = []
-    for tool_id, tool in zip(ids, tools):
+    for tool_id, tool in zip(ids, tools, strict=False):
         if tool.get("blocked") and mode_now == "auto" and (tool["n"] <= 2 or not HOST_PROMPTS):
             reason = "The server-side auto mode classifier judged this action dangerous (it gave no explanation)"
             denied(

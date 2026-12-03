@@ -8,12 +8,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from support.codex import CodexLog, codex_adapter, run_turns, wait_dead, wait_for
 
 from app.adapters.base import EventType
 from app.adapters.codex import CodexAdapter, CodexCliNotFound, TurnParser, _diff, find_codex
-
-from support.codex import CodexLog, codex_adapter, run_turns, wait_dead, wait_for
-
 
 # --- Finding the binary ------------------------------------------------------
 
@@ -174,7 +172,7 @@ def test_an_mcp_card_offers_allow_for_the_session_only_when_codex_remembers_it(
     for decision in card["choices"]:
         adapter._approvals[decision] = (Server(), request)  # as `_follow` registers the card
         asyncio.run(adapter.answer_approval(decision, decision))
-    answers = {decision: result for decision, (_, result) in zip(card["choices"], sent)}
+    answers = {decision: result for decision, (_, result) in zip(card["choices"], sent, strict=False)}
     expected = {
         "allow": {"action": "accept", "content": {}},
         "deny": {"action": "decline"},

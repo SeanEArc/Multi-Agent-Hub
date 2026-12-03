@@ -14,14 +14,6 @@ from typing import Any
 
 import pytest
 from sqlmodel import Session, select
-
-from app.adapters.claude import approval_answer, approval_card
-from app.adapters.codex import TurnParser
-from app.config import get_settings
-from app.db import init_db
-from app.main import create_app
-from app.models import AgentKind, AgentSession, SessionEvent, SessionStatus, Stint, StintReason
-
 from support.access import (
     BUSY,
     answer,
@@ -43,6 +35,13 @@ from support.claude import ClaudeLog, value
 from support.codex import CodexLog, alive, kill, wait_dead
 from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
 from support.wired import WiredHub
+
+from app.adapters.claude import approval_answer, approval_card
+from app.adapters.codex import TurnParser
+from app.config import get_settings
+from app.db import init_db
+from app.main import create_app
+from app.models import AgentKind, AgentSession, SessionEvent, SessionStatus, Stint, StintReason
 
 AGENTS = ("claude", "codex")
 ASK = {"claude": "!ask bash", "codex": "!ask command"}

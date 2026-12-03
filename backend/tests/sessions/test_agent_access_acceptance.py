@@ -19,14 +19,10 @@ Seams the feature must provide (the API names, settings and events are listed on
 
 import json
 import time
-from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import inspect
-
-from app.config import Settings
-
 from support.access import (
     answer,
     events,
@@ -49,6 +45,8 @@ from support.claude import claude_session_argv as claude_argv
 from support.codex import CodexLog, wait_dead
 from support.hub import make_client
 from support.wired import WiredHub, same_path
+
+from app.config import Settings
 
 AGENTS = ("claude", "codex")
 # The directive that makes each fake ask for one command that needs approval.

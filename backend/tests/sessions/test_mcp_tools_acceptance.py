@@ -25,11 +25,6 @@ from typing import Any
 
 import pytest
 from sqlmodel import Session, select
-
-from app.files.documents import CLAUDE_RULES
-from app.models import AgentSession, SessionEvent, Setting, Stint
-from app.orchestrator import AgentUnavailable
-
 from support.access import (
     answer,
     new_session,
@@ -73,6 +68,10 @@ from support.mcp_samples import (
     saved_extensions,
 )
 from support.wired import OutputsApi, WiredHub, allowed_tools, turn_writable_roots
+
+from app.files.documents import CLAUDE_RULES
+from app.models import AgentSession, SessionEvent, Setting, Stint
+from app.orchestrator import AgentUnavailable
 
 AGENTS = ("claude", "codex")
 IMG = [("img", "make_image")]

@@ -58,6 +58,10 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # pytest fixtures are requested by argument name and often unused in the body; fakes match real signatures.
 "tests/**" = ["ARG"]
+# The settings and the assert rewrite must be set up before the app and the helpers are imported.
+"tests/conftest.py" = ["E402"]
+# Slash-command handlers share one signature, (adapter, [server,] rest), for their dispatch table.
+"app/adapters/*_commands.py" = ["ARG001"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

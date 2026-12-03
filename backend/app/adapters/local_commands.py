@@ -53,7 +53,7 @@ CALL_CLIP = 300
 RESULT_CLIP = 600
 
 
-async def run(adapter: "OllamaAdapter", name: str, rest: str) -> AsyncGenerator[AgentEvent]:
+async def run(adapter: OllamaAdapter, name: str, rest: str) -> AsyncGenerator[AgentEvent]:
     """Run `/name rest` for the adapter's conversation and stream its events."""
     if name not in COMMANDS:
         raise ValueError(f"The local model has no /{name} the hub can run")
@@ -65,7 +65,7 @@ async def run(adapter: "OllamaAdapter", name: str, rest: str) -> AsyncGenerator[
 # --- The commands --------------------------------------------------------------------------------
 
 
-async def _compact(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentEvent]:
+async def _compact(adapter: OllamaAdapter, rest: str) -> AsyncGenerator[AgentEvent]:
     from app.adapters.ollama import OllamaError, _Stopped, history_path, load_history, save_history
 
     path = history_path(adapter.history_dir, adapter.native_session_id)
@@ -143,7 +143,7 @@ async def _compact(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentE
     yield AgentEvent(EventType.COMPLETED, {"text": ""})
 
 
-async def _context(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentEvent]:
+async def _context(adapter: OllamaAdapter, rest: str) -> AsyncGenerator[AgentEvent]:
     history = _saved_history(adapter)
     system = {"role": "system", "content": adapter._system_prompt()}
     tools = TOOL_DEFINITIONS if adapter.use_tools else None
@@ -184,7 +184,7 @@ async def _context(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentE
         yield event
 
 
-async def _usage(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentEvent]:
+async def _usage(adapter: OllamaAdapter, rest: str) -> AsyncGenerator[AgentEvent]:
     text = (
         f"## Local model usage\n\nThe local model ({adapter.model}) runs on this PC through Ollama, so it has no "
         "usage limits and costs nothing per message. How fast it answers depends on your hardware."
@@ -199,7 +199,7 @@ _COMMANDS = {"compact": _compact, "context": _context, "usage": _usage}
 # --- Helpers -------------------------------------------------------------------------------------
 
 
-async def _write_summary(adapter: "OllamaAdapter", history: list[dict[str, Any]], rest: str) -> tuple[str, AgentEvent]:
+async def _write_summary(adapter: OllamaAdapter, history: list[dict[str, Any]], rest: str) -> tuple[str, AgentEvent]:
     """The model's summary of `history` and the request's usage. Raises OllamaError or _Stopped."""
     from app.adapters.ollama import _usage
 
@@ -242,14 +242,14 @@ def render(history: list[dict[str, Any]]) -> str:
     return "\n\n".join(parts)
 
 
-def context_tokens(adapter: "OllamaAdapter", history: list[dict[str, Any]]) -> int:
+def context_tokens(adapter: OllamaAdapter, history: list[dict[str, Any]]) -> int:
     """The estimated size of a request with `history`: system prompt, tool definitions and messages."""
     system = estimate_tokens({"role": "system", "content": adapter._system_prompt()})
     tools = estimate_tokens(TOOL_DEFINITIONS) if adapter.use_tools else 0
     return system + tools + sum(estimate_tokens(m) for m in history)
 
 
-def _saved_history(adapter: "OllamaAdapter") -> list[dict[str, Any]]:
+def _saved_history(adapter: OllamaAdapter) -> list[dict[str, Any]]:
     from app.adapters.ollama import history_path, load_history
 
     if adapter.native_session_id is None:

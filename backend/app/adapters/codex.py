@@ -323,7 +323,7 @@ class CodexAdapter(AgentAdapter):
             self._oneoff = None
             await server.close()
 
-    async def _follow(self, server: AppServer, parser: "TurnParser") -> AsyncGenerator[AgentEvent]:
+    async def _follow(self, server: AppServer, parser: TurnParser) -> AsyncGenerator[AgentEvent]:
         """The turn's events until it ends; an interrupted turn, or a server that exits, ends it here."""
         async for message in server.notifications():
             for event in parser.parse(message):

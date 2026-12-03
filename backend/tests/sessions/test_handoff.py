@@ -5,13 +5,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
+from support.codex import FAKE_DEFAULT_MODEL
+from support.sessions import create, event_types, events_of, prompts_sent, wait_until_idle
 
 from app.adapters.base import EventType
 from app.handoff import MAX_BRIEF, GitState, build_brief, git_state, next_in_chain
 from app.models import AgentKind, ChainEntry, SessionEvent, StintReason
-
-from support.codex import FAKE_DEFAULT_MODEL
-from support.sessions import create, event_types, events_of, prompts_sent, wait_until_idle
 
 CODEX_THEN_CLAUDE = [{"agent": "codex"}, {"agent": "claude"}]
 

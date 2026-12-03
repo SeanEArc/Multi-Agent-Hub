@@ -27,16 +27,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
-
-from app.adapters.base import AgentEvent, EventType
-from app.adapters.codex import CodexAdapter
-from app.adapters.codex_server import AppServer
-from app.adapters.runner import HostRunner
-from app.config import get_settings
-from app.files.documents import DocumentAccess
-from app.main import create_app
-from app.models import AgentKind, SessionEvent
-
 from support import attachment_samples as samples
 from support.attachments import stored, upload
 from support.codex import (
@@ -58,6 +48,15 @@ from support.hub import TEST_TOKEN, fake_adapter_factory, fake_mode, make_client
 from support.paths import BACKEND, FAKE_CODEX
 from support.sessions import create, events_of, wait_until_idle
 from support.wired import WiredHub, same_path
+
+from app.adapters.base import AgentEvent, EventType
+from app.adapters.codex import CodexAdapter
+from app.adapters.codex_server import AppServer
+from app.adapters.runner import HostRunner
+from app.config import get_settings
+from app.files.documents import DocumentAccess
+from app.main import create_app
+from app.models import AgentKind, SessionEvent
 
 CODEX_THEN_CLAUDE = [{"agent": "codex"}, {"agent": "claude"}]
 SKILLS_A = "## Skills from Multi-Agent Hub\n\n- greet: Greets the user. SKILL.md: C:/skills/greet/SKILL.md"
@@ -290,7 +289,7 @@ def test_commands_run_on_the_sessions_own_server(codex_log: CodexLog, tmp_path: 
         *[(lambda a, c=c: a.run_command(c)) for c in commands],
         lambda a: a.send_reply("more"),
     )
-    for command, events in zip(commands, turns[1:-1]):
+    for command, events in zip(commands, turns[1:-1], strict=False):
         assert events[-1].type is EventType.COMPLETED, (command, [(e.type, e.data) for e in events])
     assert len(codex_log.pids()) == 1, codex_log.launches()
     assert codex_log.methods().count("thread/start") == 1
@@ -552,7 +551,7 @@ def test_methods_outside_the_allowlist_raise_before_they_are_sent(
 
     async def run() -> None:
         async with AppServer([sys.executable, str(FAKE_CODEX), "ok"], tmp_path, HostRunner()) as server:
-            with pytest.raises(Exception):
+            with pytest.raises(Exception):  # noqa: B017 (the spec names no exception type)
                 await server.request(method, {})
 
     asyncio.run(run())

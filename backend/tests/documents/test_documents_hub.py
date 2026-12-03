@@ -13,8 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.local_tools import LocalTools, ToolError
-from app.files.attachments import AttachmentError, AttachmentStore
 from app.doctool import office, winproc
+from app.files.attachments import AttachmentError, AttachmentStore
 from app.files.documents import CLAUDE_RULES, DocumentAccess, DocumentToolkit, prepare_bin
 from app.files.office import OfficeDetector
 from app.files.outputs import OutputsStore
@@ -60,7 +60,7 @@ def test_claude_pre_approves_hub_doc_only_when_it_is_installed(tmp_path: Path) -
         adapter = ClaudeAdapter(tmp_path, command=["claude.exe"], runner=Recorder())
         adapter.documents = access(tmp_path, toolkit=toolkit)
 
-        async def run() -> None:
+        async def run(adapter=adapter) -> None:
             with pytest.raises(RuntimeError):
                 async for _ in adapter.start_task("hi"):
                     pass

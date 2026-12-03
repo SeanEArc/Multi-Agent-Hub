@@ -488,7 +488,7 @@ class ClaudeAdapter(CliAdapter):
         return events, ended
 
     async def _follow(
-        self, process: ClaudeProcess, parser: "TurnParser", gone: list[bool] | None
+        self, process: ClaudeProcess, parser: TurnParser, gone: list[bool] | None
     ) -> AsyncGenerator[AgentEvent]:
         """The turn's events until its `result`. A stopped turn ends as a stop, also when Claude ends it with an
         error result; a process that exits first ends it with an error and is dropped (the next message resumes).
@@ -528,7 +528,7 @@ class ClaudeAdapter(CliAdapter):
             )
 
     @staticmethod
-    def _take(process: ClaudeProcess, parser: "TurnParser", line: Line) -> list[AgentEvent]:
+    def _take(process: ClaudeProcess, parser: TurnParser, line: Line) -> list[AgentEvent]:
         """A line's events, with a result's cost made the turn's own (`total_cost_usd` counts the whole process)."""
         if isinstance(line, bytes):
             return parser.feed(line)
@@ -789,7 +789,7 @@ def command_rule(command: Any, tool: str) -> str | None:
 
 
 def folder_ok(folder: str, tool: str) -> bool:
-    """Whether a `-C` folder (allow-listed characters already) reaches git as written and is a real repository: an
+    r"""Whether a `-C` folder (allow-listed characters already) reaches git as written and is a real repository: an
     absolute folder on a drive (so never an option, `@x` splatting, `~`, relative or a network share), not ending in `\`
     (it would escape what follows), no `\` outside quotes in Bash (it escapes the next character), holding `.git`."""
     quoted = folder[0] in "\"'"

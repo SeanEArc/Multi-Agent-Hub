@@ -532,7 +532,7 @@ def _remove_tree(path: Path) -> None:
         _remove_link(path)
         return
 
-    def on_error(func: Any, failed: str, exc: BaseException) -> None:
+    def on_error(func: Any, failed: str, _exc: BaseException) -> None:
         # Git marks its object files read-only.
         os.chmod(failed, 0o700)
         func(failed)

@@ -24,7 +24,7 @@ from typing import Any
 
 from app.adapters.cli import HEADLESS_GIT_ENV, plan_items
 from app.adapters.diffs import MAX_FILE_BYTES, file_diff, hunks
-from app.adapters.runner import HostRunner, RunningProcess, Runner
+from app.adapters.runner import HostRunner, Runner, RunningProcess
 
 DEFAULT_COMMAND_TIMEOUT = 300
 # What goes back to the model from one tool call. The context is small, so long output is cut.
@@ -334,7 +334,7 @@ class LocalTools:
             return ToolResult("(the folder is empty)")
         more = len(entries) - LIST_MAX_ENTRIES
         listed = "\n".join(entries[:LIST_MAX_ENTRIES])
-        return ToolResult(listed + (f"\n… and more (list a subfolder to see the rest)" if more > 0 else ""))
+        return ToolResult(listed + ("\n… and more (list a subfolder to see the rest)" if more > 0 else ""))
 
     def _search(self, args: dict[str, Any]) -> ToolResult:
         text = _required(args, "text")

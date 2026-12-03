@@ -18,16 +18,15 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from support import document_samples as samples
+from support.documents import Held, HubDoc, make_session
+from support.office import alive, office_app
+from support.paths import BACKEND, FAKE_OFFICE
 
 from app.doctool import office, office_registry, winproc
 from app.doctool.contract import Failed
 from app.doctool.office import OfficeRun, is_automation
 from app.files.documents import DocumentAccess
-
-from support import document_samples as samples
-from support.documents import Held, HubDoc, make_session
-from support.office import alive, office_app
-from support.paths import BACKEND, FAKE_OFFICE
 
 WINDOWS = os.name == "nt"
 windows_only = pytest.mark.skipif(not WINDOWS, reason="Windows file locks, junctions and processes")
@@ -145,7 +144,7 @@ def intervals(log: Path) -> list[tuple[float, float]]:
     for line in log.read_text().splitlines() if log.exists() else []:
         kind, stamp = line.split()
         (starts if kind == "start" else ends).append(float(stamp))
-    return list(zip(sorted(starts), sorted(ends)))
+    return list(zip(sorted(starts), sorted(ends), strict=False))
 
 
 @windows_only
@@ -158,7 +157,7 @@ def test_many_waiters_take_turns_and_never_overlap(registry: Path, tmp_path: Pat
     assert all(answer["ok"] for answer in answers), answers
     runs = intervals(log)
     assert len(runs) == 6
-    for (_, end), (start, _) in zip(runs, runs[1:]):
+    for (_, end), (start, _) in zip(runs, runs[1:], strict=False):
         assert start >= end, f"two Office runs overlapped: {runs}"
 
 
@@ -179,7 +178,7 @@ def test_waiters_each_keep_their_own_time_limit(registry: Path) -> None:
 
         with ThreadPoolExecutor(5) as pool:
             results = list(pool.map(wait, [0.5, 1, 1, 1.5, 2]))
-        for (took, answer), limit in zip(results, [0.5, 1, 1, 1.5, 2]):
+        for (took, answer), limit in zip(results, [0.5, 1, 1, 1.5, 2], strict=False):
             assert answer["ok"] is False and answer.get("busy") is True, answer
             assert limit - 0.1 <= took < limit + 1.5, (limit, took)
     finally:

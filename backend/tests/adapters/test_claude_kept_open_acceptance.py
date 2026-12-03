@@ -15,18 +15,10 @@ Seams the engineer provides (named only in `support.claude.claude_adapter` and h
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 from sqlalchemy.engine import Engine
-
-from app.adapters.base import AgentEvent, EventType
-from app.adapters.runner import HostRunner, RunningProcess
-from app.config import get_settings
-from app.files.documents import DocumentAccess
-
 from support.claude import (
     FAKE_TURN_COST,
     FAKE_TURN_TOKENS,
@@ -46,6 +38,11 @@ from support.codex import alive, collect_turn, kill, ui_turn_tokens, wait_dead, 
 from support.hub import hub_app
 from support.sessions import create, events_of, wait_until_idle
 from support.wired import WiredHub, same_path
+
+from app.adapters.base import AgentEvent, EventType
+from app.adapters.runner import HostRunner, RunningProcess
+from app.config import get_settings
+from app.files.documents import DocumentAccess
 
 IDLE_SETTING = "claude_idle_timeout"
 UNPROMPTED_TEXT = "The background task"  # what fake Claude's unprompted turn says after a background task
@@ -98,7 +95,7 @@ def test_one_process_takes_every_message_and_starts_with_session_id(claude_log: 
     assert "--resume" not in argv and "--no-session-persistence" not in argv  # saved, so a later process resumes
     assert claude_log.user_texts(pid) == texts
     assert claude_log.kinds(pid)[0] == "initialize"
-    for text, events in zip(texts, turns):
+    for text, events in zip(texts, turns, strict=False):
         assert terminal(events).type is EventType.COMPLETED, [(e.type, e.data) for e in events]
         assert echo(events)["prompt"] == text  # each turn ends at its own result
         [start] = started(events)  # every turn has its own init (Open 3: capabilities recorded per turn)

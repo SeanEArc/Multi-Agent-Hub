@@ -99,12 +99,12 @@ import os
 import re
 import shutil
 import struct
-import zlib
 import subprocess
 import sys
 import time
 import tomllib
 import uuid
+import zlib
 from pathlib import Path
 
 import mcp_samples

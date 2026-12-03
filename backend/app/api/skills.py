@@ -12,11 +12,11 @@ from sqlmodel import Session
 
 from app.adapters.claude import ClaudeCliNotFound, find_claude
 from app.adapters.codex import CodexCliNotFound, find_codex
+from app.commands import menu
 from app.config import get_settings
 from app.db import get_session
 from app.models import AgentKind, AgentSession
 from app.orchestrator import AgentUnavailable, session_workdir
-from app.commands import menu
 from app.skills import (
     SkillError,
     SkillLibrary,

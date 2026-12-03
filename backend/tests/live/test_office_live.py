@@ -21,12 +21,11 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy.engine import Engine
-
-from app.main import create_app
-
 from support import document_samples as samples
 from support.documents import HubDoc, fingerprint, make_session, png_size, same_file
 from support.hub import TEST_TOKEN, fake_adapter_factory, make_client, opened_files
+
+from app.main import create_app
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("HUB_LIVE_OFFICE") != "1", reason="set HUB_LIVE_OFFICE=1 to use real Office"

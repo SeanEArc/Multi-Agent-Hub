@@ -4,7 +4,6 @@ import importlib.util
 import json
 
 import pytest
-
 from support.paths import ROOT
 
 spec = importlib.util.spec_from_file_location("notices", ROOT / "scripts" / "notices.py")
@@ -130,7 +129,7 @@ def test_check_fails_when_an_entry_is_removed(repo, capsys):
     root, _ = repo
     path = root / "THIRD-PARTY-NOTICES.md"
     path.write_text(
-        "\n".join(l for l in path.read_text(encoding="utf-8").splitlines() if not l.startswith("| react |")),
+        "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("| react |")),
         encoding="utf-8",
     )
     assert notices.check() == 1

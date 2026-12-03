@@ -7,11 +7,10 @@ from pathlib import Path
 
 import openpyxl
 import pytest
-
-from app.doctool import xlsx
-
 from support import document_samples as samples
 from support.documents import HubDoc, make_session
+
+from app.doctool import xlsx
 
 
 @pytest.fixture
@@ -129,7 +128,7 @@ def test_check_edit_and_csv_never_take_a_full_snapshot(sales: Path, tmp_path: Pa
     checked = xlsx.Book.open(str(sales)).check()
     assert {(e["cell"], e["error"]) for e in checked["errors"]} == {c[1:] for c in samples.SALES_ERRORS}
     edited = xlsx.Book.open(str(sales)).edit(
-        list(f"{k}={v}" for k, v in samples.SALES_FIXES.items()), str(tmp_path / "fixed.xlsx")
+        [f"{k}={v}" for k, v in samples.SALES_FIXES.items()], str(tmp_path / "fixed.xlsx")
     )
     assert edited["errors"] == []
     assert {c["cell"] for c in edited["changed"]} == {"E3", "F4", "F5", "E7"}

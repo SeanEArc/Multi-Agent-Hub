@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy.engine import Engine
 
 from app.main import create_app
-
 from support.hub import TEST_TOKEN, fake_adapter_factory, opened_files
 
 

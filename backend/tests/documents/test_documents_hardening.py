@@ -24,19 +24,10 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
-
-from app.adapters.claude import ClaudeAdapter
-from app.adapters.codex import CodexAdapter
-from app.adapters.base import EventType
-from app.files.attachments import AttachmentStore, make_read_only
-from app.doctool import cli, winproc
-from app.doctool.contract import STAGING_PREFIX, Failed, Refused
-from app.doctool.outputs import OutputsFolder, Staging
-from app.files.documents import CLAUDE_RULES, DocumentAccess
-
 from support import document_samples as samples
 from support.attachments import upload
-from support.codex import echo as codex_turn_echo, run_turns
+from support.codex import echo as codex_turn_echo
+from support.codex import run_turns
 from support.documents import FILE_SHARE_READ, Held, HubDoc, junction
 from support.hub import opened_files
 from support.office import alive, office_app
@@ -52,12 +43,21 @@ from support.wired import (
     turn_writable_roots,
 )
 
+from app.adapters.base import EventType
+from app.adapters.claude import ClaudeAdapter
+from app.adapters.codex import CodexAdapter
+from app.doctool import cli, winproc
+from app.doctool.contract import STAGING_PREFIX, Failed, Refused
+from app.doctool.outputs import OutputsFolder, Staging
+from app.files.attachments import AttachmentStore, make_read_only
+from app.files.documents import CLAUDE_RULES, DocumentAccess
+
 WINDOWS = os.name == "nt"
 windows_only = pytest.mark.skipif(not WINDOWS, reason="Windows file locks, junctions and processes")
 
 
 def staging_dirs(folder: Path) -> list[Path]:
-    return [p for p in folder.rglob(f"{STAGING_PREFIX}*")] if folder.exists() else []
+    return list(folder.rglob(f"{STAGING_PREFIX}*")) if folder.exists() else []
 
 
 def files_in(folder: Path) -> list[Path]:
@@ -378,7 +378,7 @@ def test_a_path_longer_than_260_characters(hub_doc_exe: str, tmp_path: Path) -> 
             assert Path("\\\\?\\" + reply.data["output"]).is_file()
         else:
             assert reply.code in (1, 2), reply
-            leftover = [name for name in os.listdir(verbatim + "\\outputs")]
+            leftover = list(os.listdir(verbatim + "\\outputs"))
             assert leftover == [], leftover
     finally:
         shutil.rmtree("\\\\?\\" + str(tmp_path / "a-rather-long-folder-name-for-depth"), ignore_errors=True)
@@ -441,7 +441,7 @@ def test_repeated_stuck_checks_leave_no_processes(engine: Engine, tmp_path: Path
             done = threading.Event()
             answers: list[dict] = []
 
-            def ask() -> None:
+            def ask(answers: list[dict] = answers, done: threading.Event = done) -> None:
                 answers.append(client.post("/api/office/check").json())
                 done.set()
 
@@ -602,7 +602,7 @@ def test_codex_commands_get_the_same_environment_as_turns(tmp_path: Path) -> Non
     adapter.documents = DocumentAccess(outputs=outputs, bin_dir=tmp_path / "bin")
 
     async def go() -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(RuntimeError, match="stop here"):
             async for _ in adapter.run_command("/status"):
                 pass
 

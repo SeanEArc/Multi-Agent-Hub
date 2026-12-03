@@ -94,7 +94,7 @@ def fit(messages: list[dict[str, Any]], budget: int) -> Fitted:
     #    first their tool steps, keeping each turn's request and final answer (a short record of what
     #    was done), then whole turns.
     first = users[0] if users else current
-    removable = [i for i in range(first + 1, current)]
+    removable = list(range(first + 1, current))
     turns = list(_turns(removable, users, current))
     dropped: set[int] = set()
 

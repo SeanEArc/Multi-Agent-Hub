@@ -12,17 +12,16 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-
-from app.files.attachments import AttachmentStore
-from app.doctool import cli
-from app.doctool.contract import READ_ROOTS_ENV, Refused, read_roots
-from app.doctool.paths import within
-from app.files.documents import DocumentAccess
-from app.files.outputs import OutputsStore
-
 from support import document_samples as samples
 from support.documents import HubDoc, junction, make_session
 from support.sessions import create, wait_until_idle
+
+from app.doctool import cli
+from app.doctool.contract import READ_ROOTS_ENV, Refused, read_roots
+from app.doctool.paths import within
+from app.files.attachments import AttachmentStore
+from app.files.documents import DocumentAccess
+from app.files.outputs import OutputsStore
 
 WINDOWS = os.name == "nt"
 windows_only = pytest.mark.skipif(not WINDOWS, reason="Windows file locks, junctions and processes")

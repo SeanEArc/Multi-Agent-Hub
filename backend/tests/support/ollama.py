@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from app.adapters.ollama import OllamaAdapter, history_path
-
 from support.fake_ollama import MODEL, FakeOllama
 
 

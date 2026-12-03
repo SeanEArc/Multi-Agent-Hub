@@ -20,9 +20,9 @@ from typing import Any, NoReturn
 
 from app.doctool.contract import (
     CHILD_FLAG,
-    OUTPUTS_ENV,
     FAILED,
     OK,
+    OUTPUTS_ENV,
     WORK_TIMEOUT,
     Failed,
     HubDocError,
@@ -76,7 +76,7 @@ class Command:
         return asdict(self)
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "Command":
+    def from_json(cls, data: dict[str, Any]) -> Command:
         return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
 
 

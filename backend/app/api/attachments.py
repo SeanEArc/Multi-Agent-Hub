@@ -16,9 +16,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from app.db import get_session
 from app.files.attachments import Attachment, AttachmentError, AttachmentStore, openable, safe_name
 from app.files.outputs import save_copy
-from app.db import get_session
 from app.models import AgentSession
 from app.orchestrator import AgentUnavailable, session_workdir
 

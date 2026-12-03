@@ -120,7 +120,7 @@ class AgentAdapter(ABC):
         `timeout` seconds."""
         raise NotImplementedError(f"The {self.kind} agent has no MCP servers")
 
-    async def answer_approval(self, approval_id: str, decision: Decision) -> None:
+    async def answer_approval(self, approval_id: str, decision: Decision) -> None:  # noqa: ARG002 (the interface)
         """Send the user's answer to a pending APPROVAL_REQUEST of the running turn, in the agent's own form; the turn's
         events keep streaming meanwhile. Only the orchestrator calls it, for the user's API call, a timeout or a stop
         (never for anything parsed from the agent's output). KeyError if the request isn't pending."""
@@ -130,7 +130,7 @@ class AgentAdapter(ABC):
     async def stop(self) -> None:
         """Stop the running turn, including any child processes."""
 
-    async def close(self) -> None:
+    async def close(self) -> None:  # noqa: B027 (optional hook: most adapters keep nothing)
         """Release what the adapter keeps between turns (Codex's app server). The orchestrator calls it when the
         session is deleted or hands off to another agent, and when the backend stops."""
 

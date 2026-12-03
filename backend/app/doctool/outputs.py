@@ -48,7 +48,7 @@ class OutputsFolder:
         self.raw = raw
 
     @classmethod
-    def from_env(cls) -> "OutputsFolder":
+    def from_env(cls) -> OutputsFolder:
         return cls(os.environ.get(OUTPUTS_ENV))
 
     def require(self) -> Path:

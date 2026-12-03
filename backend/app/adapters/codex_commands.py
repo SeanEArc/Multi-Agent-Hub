@@ -29,7 +29,7 @@ REVIEW_PROMPT = (
 WINDOW_LABELS = {300: "5-hour window", 10080: "Weekly window"}
 
 
-async def run(adapter: "CodexAdapter", name: str, rest: str) -> AsyncGenerator[AgentEvent]:
+async def run(adapter: CodexAdapter, name: str, rest: str) -> AsyncGenerator[AgentEvent]:
     """Run `/name rest` for the adapter's session and stream its events."""
     if name not in COMMANDS:
         raise ValueError(f"Codex has no /{name} the hub can run")
@@ -57,7 +57,7 @@ async def run(adapter: "CodexAdapter", name: str, rest: str) -> AsyncGenerator[A
 # --- The commands --------------------------------------------------------------------------------
 
 
-async def _compact(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
+async def _compact(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     thread = _thread(adapter)
     await adapter._load_thread(server)
     before = await _token_usage(server, thread)
@@ -78,12 +78,12 @@ async def _compact(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asy
     yield AgentEvent(EventType.COMPLETED, {"text": ""})
 
 
-async def _context(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
+async def _context(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     for event in _report(await _context_line(adapter, server)):
         yield event
 
 
-async def _usage(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
+async def _usage(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     from app.adapters.codex import rate_limit_event
 
     snapshot = (await server.request("account/rateLimits/read")).get("rateLimits") or {}
@@ -92,7 +92,7 @@ async def _usage(adapter: "CodexAdapter", server: AppServer, rest: str) -> Async
         yield event
 
 
-async def _status(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
+async def _status(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     lines = [
         "## Codex status\n",
         f"- **Model:** {adapter.model or 'Codex default'}",
@@ -112,7 +112,7 @@ async def _status(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asyn
         yield event
 
 
-async def _mcp(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
+async def _mcp(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     reply = await server.request("mcpServerStatus/list", {"detail": "toolsAndAuthOnly"})
     servers = reply.get("data") or []
     if not servers:
@@ -128,7 +128,7 @@ async def _mcp(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGe
         yield event
 
 
-async def _review(adapter: "CodexAdapter", server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
+async def _review(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
     thread = adapter.native_session_id
     if thread:
         await adapter._load_thread(server)
@@ -168,7 +168,7 @@ AUTH_NAMES = {"unsupported": "not needed", "notLoggedIn": "not signed in", "bear
 # --- Helpers -------------------------------------------------------------------------------------
 
 
-def _thread(adapter: "CodexAdapter") -> str:
+def _thread(adapter: CodexAdapter) -> str:
     if not adapter.native_session_id:
         raise AppServerError("Codex hasn't started a conversation in this chat yet")
     return adapter.native_session_id
@@ -197,7 +197,7 @@ async def _token_usage(server: AppServer, thread: str) -> dict[str, Any] | None:
     return None
 
 
-async def _context_line(adapter: "CodexAdapter", server: AppServer) -> str:
+async def _context_line(adapter: CodexAdapter, server: AppServer) -> str:
     if not adapter.native_session_id:
         return "**Context:** Codex hasn't started a conversation in this chat yet."
     thread = adapter.native_session_id
@@ -214,7 +214,7 @@ async def _context_line(adapter: "CodexAdapter", server: AppServer) -> str:
     return f"**Context:** {_tokens(used)} tokens used"
 
 
-async def _wait_for_turn(adapter: "CodexAdapter", server: AppServer, thread: str) -> AgentEvent | None:
+async def _wait_for_turn(adapter: CodexAdapter, server: AppServer, thread: str) -> AgentEvent | None:
     """Wait for the thread's running turn to end; an `ERROR`/`LIMIT_REACHED` event if it failed, else None."""
     from app.adapters.codex import limit_reached, turn_failure
 
@@ -241,7 +241,7 @@ async def _wait_for_turn(adapter: "CodexAdapter", server: AppServer, thread: str
 
 
 async def _review_events(
-    adapter: "CodexAdapter", server: AppServer, thread: str, turn_id: str | None
+    adapter: CodexAdapter, server: AppServer, thread: str, turn_id: str | None
 ) -> AsyncGenerator[AgentEvent]:
     """The review turn's command rows and findings, in the shapes turns use."""
     from app.adapters.codex import _unwrap_shell, limit_reached, turn_failure

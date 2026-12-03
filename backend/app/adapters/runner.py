@@ -46,7 +46,7 @@ class RunningProcess(ABC):
         """stderr as it arrives, for a long-lived process whose stderr must not pile up in memory."""
         yield await self.read_stderr()
 
-    def contain(self) -> None:
+    def contain(self) -> None:  # noqa: B027 (optional hook: only long-lived processes need it)
         """Tie the process's whole tree to it: everything it starts is killed with it, even after it has exited on its
         own or the hub itself dies (a long-lived server whose commands could otherwise be orphaned)."""
 

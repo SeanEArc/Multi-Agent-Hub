@@ -11,7 +11,6 @@ from typing import Any
 
 from app.adapters.base import AgentEvent, EventType
 from app.adapters.claude import ClaudeAdapter
-
 from support.codex import wait_for
 from support.paths import FAKE_CLAUDE
 from support.sessions import wait_until_idle
@@ -142,7 +141,7 @@ def run(coro: Any, timeout: float = 90) -> Any:
     return asyncio.run(asyncio.wait_for(coro, timeout))
 
 
-def background(events: AsyncIterator[AgentEvent]) -> tuple["asyncio.Task[None]", list[AgentEvent]]:
+def background(events: AsyncIterator[AgentEvent]) -> tuple[asyncio.Task[None], list[AgentEvent]]:
     """Run a turn in the background, collecting its events as they come."""
     into: list[AgentEvent] = []
 

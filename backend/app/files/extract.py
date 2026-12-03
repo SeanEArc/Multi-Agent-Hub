@@ -42,7 +42,7 @@ MAX_TEXT_CHARS = 2_000_000
 ACTIVE_PROCESSES = 2
 CONCURRENT = 2
 # One semaphore per event loop (a semaphore can't be shared between loops; tests run several).
-_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+_slots: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()
 
 
 def _gate() -> asyncio.Semaphore:

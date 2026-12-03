@@ -16,10 +16,8 @@ from app.adapters.ollama import OllamaAdapter
 from app.main import create_app
 from app.models import AgentKind, AgentSession, Stint
 from app.orchestrator import AdapterFactory, AgentUnavailable
-
 from support import fake_ollama
 from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
-
 
 TEST_TOKEN = "test-token"
 

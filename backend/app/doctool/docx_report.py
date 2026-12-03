@@ -209,7 +209,9 @@ def _paragraph(paragraph, element, block: dict[str, Any] | None, defaults: dict[
         own = getter(fmt)
         if own is not None:
             direct.append(key)
-        values[key] = _pt(own if own is not None else _from_styles(style, lambda s: getter(s.paragraph_format)))
+        values[key] = _pt(
+            own if own is not None else _from_styles(style, lambda s, getter=getter: getter(s.paragraph_format))
+        )
     own_alignment = fmt.alignment
     if own_alignment is not None:
         direct.append("alignment")

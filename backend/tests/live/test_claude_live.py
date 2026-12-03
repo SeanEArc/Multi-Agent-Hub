@@ -8,11 +8,10 @@ import os
 from pathlib import Path
 
 import pytest
+from support.codex import run_turns
 
 from app.adapters.base import EventType
 from app.adapters.claude import ClaudeAdapter
-
-from support.codex import run_turns
 
 pytestmark = pytest.mark.skipif(os.environ.get("HUB_LIVE_CLAUDE") != "1", reason="set HUB_LIVE_CLAUDE=1")
 
@@ -84,6 +83,7 @@ def test_attachments_as_content_blocks_on_new_and_resumed_turns(tmp_path: Path) 
     """Revision 4 attachments: images and PDFs go as stream-json content blocks, also on a resumed turn, and
     --add-dir gives Claude the attachments folder without moving its working folder."""
     from support import attachment_samples as samples
+
     from app.files.attachments import AttachmentStore
 
     store = AttachmentStore(tmp_path / "attachments")

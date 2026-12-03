@@ -21,11 +21,10 @@ from fastapi.testclient import TestClient
 from app.adapters.runner import HostRunner, RunningProcess
 from app.main import create_app
 from app.orchestrator import default_adapter_factory
-
 from support import fake_ollama
+from support.attachments import upload
 from support.hub import TEST_TOKEN, opened_files
 from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
-from support.attachments import upload
 from support.sessions import wait_until_idle
 
 

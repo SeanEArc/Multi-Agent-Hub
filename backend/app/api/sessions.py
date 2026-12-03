@@ -10,8 +10,8 @@ from fastapi.responses import StreamingResponse
 from sqlmodel import Session, col, select
 
 from app.adapters.ollama import delete_history
-from app.files.attachments import AttachmentError
 from app.db import get_session
+from app.files.attachments import AttachmentError
 from app.handoff import git_state
 from app.models import (
     AgentKind,

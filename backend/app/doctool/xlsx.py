@@ -119,7 +119,7 @@ class Book:
         self.truncated = False  # FILLED_LIMIT was reached: lists may be incomplete
 
     @classmethod
-    def open(cls, path: str) -> "Book":
+    def open(cls, path: str) -> Book:
         import betteroffice_xlsx as bx
 
         warnings: list[str] = []
@@ -313,7 +313,7 @@ class Book:
                     before[(name, address)] = (value, f"={formula}" if formula else None)
         for index, address, _value in targets:
             before.setdefault((names[index], address), self._cell(index, address))
-        for item, (index, address, value) in zip(sets, targets):
+        for item, (index, address, value) in zip(sets, targets, strict=False):
             try:
                 self.wb.set(index, address, value)
             except Exception as exc:
@@ -370,7 +370,7 @@ class Book:
                 # rows in between are written; blank rows after the last filled one are not.
                 current, cols = None, {}
 
-                def flush(row: int, cols: dict[int, str]) -> None:
+                def flush(_row: int, cols: dict[int, str]) -> None:
                     end = width if pad else (max(cols) - first_col + 1 if cols else 0)
                     writer.writerow([cols.get(first_col + i, "") for i in range(end)])
 

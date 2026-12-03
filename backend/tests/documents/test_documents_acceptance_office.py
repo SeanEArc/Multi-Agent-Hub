@@ -16,7 +16,6 @@ Seams assumed (one place each, see the report):
   `POST /api/office/check` runs the check now and answers with the same shape once it has finished.
 """
 
-import json
 import subprocess
 import sys
 import time
@@ -25,7 +24,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
-
 from support.hub import make_client
 from support.office import alive, office_app
 from support.paths import FAKE_OFFICE

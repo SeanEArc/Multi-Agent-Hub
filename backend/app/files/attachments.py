@@ -206,7 +206,7 @@ class Attachment:
         return asdict(self)
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "Attachment":
+    def from_json(cls, data: dict[str, Any]) -> Attachment:
         fields = cls.__dataclass_fields__
         return cls(**{k: v for k, v in data.items() if k in fields})
 

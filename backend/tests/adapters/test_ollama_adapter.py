@@ -6,6 +6,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
+from support.fake_ollama import MODEL, TAGS, FakeOllama
+from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
+from support.ollama import adapter, saved_messages
+from support.sessions import create, event_types, wait_until_idle
 
 from app.adapters.base import AgentEvent, EventType
 from app.adapters.ollama import (
@@ -16,11 +20,6 @@ from app.adapters.ollama import (
     pick_model,
 )
 from app.main import create_app
-
-from support.fake_ollama import FakeOllama, MODEL, TAGS
-from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
-from support.ollama import adapter, saved_messages
-from support.sessions import create, event_types, wait_until_idle
 
 
 def collect(events: AsyncIterator[AgentEvent]) -> list[AgentEvent]:

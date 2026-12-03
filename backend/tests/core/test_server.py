@@ -3,10 +3,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from support.paths import BACKEND
 
 from app.server import AlreadyRunning, acquire_lock
-
-from support.paths import BACKEND
 
 
 def test_lock_blocks_a_second_holder(tmp_path: Path) -> None:

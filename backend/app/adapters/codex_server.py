@@ -108,7 +108,7 @@ class AppServer(StdioProcess):
         # The end of stderr when the server exited before answering `initialize` (a config it refused to load).
         self.startup_error = ""
 
-    async def __aenter__(self) -> "AppServer":
+    async def __aenter__(self) -> AppServer:
         await self.start()
         return self
 

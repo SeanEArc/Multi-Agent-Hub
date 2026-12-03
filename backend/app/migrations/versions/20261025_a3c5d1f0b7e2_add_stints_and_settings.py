@@ -18,7 +18,6 @@ import sqlalchemy as sa
 import sqlmodel
 from alembic import op
 
-
 revision: str = "a3c5d1f0b7e2"
 down_revision: str | None = "eb23da6d5410"
 branch_labels: str | Sequence[str] | None = None

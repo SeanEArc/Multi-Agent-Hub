@@ -16,7 +16,7 @@ from typing import Any
 from docx.oxml.ns import qn
 
 from app.doctool.contract import Failed, Refused
-from app.doctool.wordxml import body_paragraphs, blockers, paragraph_text
+from app.doctool.wordxml import blockers, body_paragraphs, paragraph_text
 
 # Run children the replace may rewrite; anything else in a matched run (a drawing, a footnote reference, a symbol)
 # would be lost by setting its text.
@@ -107,7 +107,9 @@ def _replace_in_runs(paragraph, old: str, new: str, index: int) -> int:
 
 def _run_at(starts: list[int], texts: list[str], offset: int) -> int:
     """The run holding the character at `offset` of the joined text."""
-    return next(i for i, (start, value) in enumerate(zip(starts, texts)) if start <= offset < start + len(value))
+    return next(
+        i for i, (start, value) in enumerate(zip(starts, texts, strict=False)) if start <= offset < start + len(value)
+    )
 
 
 def diff(original: str, edited: str) -> dict[str, Any]:

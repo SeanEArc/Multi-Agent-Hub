@@ -14,7 +14,6 @@ from typing import Any
 
 from app.adapters.base import AgentEvent
 from app.adapters.codex import CodexAdapter
-
 from support.paths import FAKE_CODEX
 
 LOG_ENV = "FAKE_CODEX_LOG"

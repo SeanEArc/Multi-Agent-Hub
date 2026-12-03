@@ -7,19 +7,18 @@ import uuid
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-
-from app.adapters.base import EventType
-from app.adapters.claude import ClaudeAdapter
-
 from support import attachment_samples as samples
 from support.attachments import collect, echoed, last_echo, stored, upload
+from support.codex import run_turns
 from support.fake_ollama import FakeOllama
 from support.hub import opened_files
-from support.ollama import adapter as ollama_adapter, saved_messages
-from support.codex import run_turns
+from support.ollama import adapter as ollama_adapter
+from support.ollama import saved_messages
 from support.paths import FAKE_CLAUDE
 from support.sessions import create, wait_until_idle
 
+from app.adapters.base import EventType
+from app.adapters.claude import ClaudeAdapter
 
 # --- Claude: content blocks over stream-json, --add-dir ------------------------------------------------
 
@@ -238,9 +237,10 @@ def test_old_unsent_uploads_are_swept_at_startup(engine, tmp_path: Path) -> None
     import os
     import time
 
+    from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
+
     from app.files.attachments import META_FILE, AttachmentStore
     from app.main import create_app
-    from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
 
     store = AttachmentStore(tmp_path / "attachments")
     folder = store.session_dir(str(uuid.uuid4())) / "0123456789ab"
@@ -264,9 +264,10 @@ def test_old_unsent_uploads_are_swept_at_startup(engine, tmp_path: Path) -> None
 
 
 def test_a_failing_cleanup_never_stops_startup(engine, tmp_path: Path, monkeypatch) -> None:
+    from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
+
     from app.files.attachments import AttachmentStore
     from app.main import create_app
-    from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
 
     def broken(self, *args, **kwargs):
         raise PermissionError(13, "Access is denied")

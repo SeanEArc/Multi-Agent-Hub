@@ -16,7 +16,6 @@ import pytest
 
 from app.files.attachments import make_read_only, mark_from_elsewhere
 
-
 TIMEOUT = 180
 
 
@@ -180,7 +179,7 @@ class Held:
         self.handle = kernel32.CreateFileW(str(path), GENERIC_READ, share, None, OPEN_EXISTING, 0, None)
         assert self.handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
 
-    def __enter__(self) -> "Held":
+    def __enter__(self) -> Held:
         return self
 
     def __exit__(self, *exc: object) -> None:
