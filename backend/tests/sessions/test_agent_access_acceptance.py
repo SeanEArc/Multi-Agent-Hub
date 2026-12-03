@@ -129,12 +129,15 @@ def test_the_level_is_the_sessions_then_the_settings_default_then_hub_access_lev
     applies from the next turn."""
     set_setting(monkeypatch, "access_level", "auto")
     unset, own = new_session(wired.client, "claude"), new_session(wired.client, "claude", "project")
+    assert wired.client.get("/api/settings").json()["resolved_access_level"] == "auto"  # Round 4: read-only, for the UI
     put_default_level(wired.client, "full")
+    assert wired.client.get("/api/settings").json()["resolved_access_level"] == "full"
     assert [wired.client.get(f"/api/sessions/{i}").json()["effective_access_level"] for i in (unset, own)] == [
         "full", "project"]
     assert send_and_rest(wired.client, unset, "one")["status"] == "completed"
     assert value(claude_argv(claude_log), "--permission-mode") == "bypassPermissions"
-    put_default_level(wired.client, None)
+    put_default_level(wired.client, None)  # the PUT body carries `resolved_access_level: full` back; it is ignored
+    assert wired.client.get("/api/settings").json()["resolved_access_level"] == "auto"
     assert wired.client.get(f"/api/sessions/{unset}").json()["effective_access_level"] == "auto"
     assert send_and_rest(wired.client, unset, "two")["status"] == "completed"
     assert value(claude_argv(claude_log), "--permission-mode") == "auto"
@@ -374,41 +377,54 @@ def test_claude_allow_for_the_session_never_writes_a_settings_file(wired: WiredH
     no_violations(claude_log)
 
 
-@pytest.mark.parametrize("rule", [{"toolName": "PowerShell"}, {"toolName": "PowerShell", "ruleContent": "*"},
-                                  {"toolName": "PowerShell", "ruleContent": "git *"}])
+@pytest.mark.parametrize(("kind", "rule"), [
+    ("ps", {"toolName": "PowerShell"}), ("ps", {"toolName": "PowerShell", "ruleContent": "*"}),
+    ("ps", {"toolName": "PowerShell", "ruleContent": "git *"}), ("ps", {"toolName": "Bash", "ruleContent": "git add *"}),
+    ("ps", {"toolName": "PowerShell", "ruleContent": "git add *"}),  # Round 5: the plain form, never the hub's
+    # Round 4: a hub that copied a folder with `*` into its rule (a wildcard to Claude) fails too.
+    ("psstar", {"toolName": "PowerShell", "ruleContent": 'git -C "C:/x*" add *'}),
+])
 def test_the_fake_refuses_anything_but_the_hubs_narrow_rule(wired: WiredHub, claude_log: ClaudeLog,
-                                                            monkeypatch: pytest.MonkeyPatch, rule: dict) -> None:
-    """Round 2: for a request with no suggestions the fake accepts only `<program> <subcommand> *`, so a hub that
+                                                            monkeypatch: pytest.MonkeyPatch, kind: str,
+                                                            rule: dict) -> None:
+    """Round 2: for a request with no suggestions the fake accepts only the hub's `git <subcommand> *`, so a hub that
     remembered the whole tool (or a wider rule) fails the tests."""
     import app.adapters.claude as claude
 
     monkeypatch.setattr(claude, "session_suggestions", lambda request: [
         {"type": "addRules", "rules": [rule], "behavior": "allow", "destination": "session"}])
     session_id = new_session(wired.client, "claude", "ask")
-    send(wired.client, session_id, "!ask ps")
+    send(wired.client, session_id, f"!ask {kind}")
     [card] = wait_cards(wired.client, session_id)
     assert answer(wired.client, session_id, card["approval_id"], "allow_session").status_code == 200
     wait_rest(wired.client, session_id)
     assert any("no permission_suggestions" in v for v in claude_log.violations()), claude_log.violations()
 
 
-@pytest.mark.parametrize("kind", ["bash", "ps"])
-def test_claude_remembers_allow_for_the_session(wired: WiredHub, claude_log: ClaudeLog, kind: str) -> None:
-    """Spec (step 0): allow_session is remembered by Claude, so the same request in the next turn asks nothing.
-    PR 2: a PowerShell request carries no suggestions, so the hub sends its own rule (`git push *`, destination
-    `session`), named on the card."""
+@pytest.mark.parametrize(("kind", "tool", "rule"), [
+    ("bash", "Bash", "git push *"),  # Claude's own wildcard suggestion, sent unchanged
+    ("ps", "PowerShell", 'git -C "{repo}" add *'),  # no suggestion: the hub's rule
+    ("gitc", "Bash", 'git -C "{repo}" add *'),  # only the exact command suggested: the hub's rule instead
+])
+def test_claude_remembers_allow_for_the_session(wired: WiredHub, claude_log: ClaudeLog, kind: str, tool: str,
+                                                rule: str) -> None:
+    """Spec (step 0): allow_session is remembered by Claude, so the same kind of request in the next turn asks nothing.
+    PR 2: a PowerShell request carries no suggestions, and Claude suggests only the exact command for `git -C <repo>
+    add <file>` (which never matches the next file), so the hub sends its own rule (destination `session`), named on
+    the card."""
     session_id = new_session(wired.client, "claude", "ask")
     send(wired.client, session_id, f"!ask {kind}")
     [card] = wait_cards(wired.client, session_id)
-    assert card["detail"]["rule"] == "git push *" and "allow_session" in card["choices"]
+    command = claude_log.can_use_tool()[-1]["request"]["input"]["command"]
+    rule = rule.format(repo=command.split('"')[1] if kind != "bash" else "")
+    assert card["detail"]["rule"] == rule and "allow_session" in card["choices"]
     answer(wired.client, session_id, card["approval_id"], "allow_session")
     assert wait_rest(wired.client, session_id)["status"] == "completed"
     assert send_and_rest(wired.client, session_id, f"again !ask {kind}")["status"] == "completed"
     assert len(requests(wired.client, session_id)) == 1 and len(claude_log.can_use_tool()) == 1
     [sent] = claude_log.answers()
     assert sent["response"]["response"]["updatedPermissions"] == [{"type": "addRules", "rules": [
-        {"toolName": "PowerShell" if kind == "ps" else "Bash", "ruleContent": "git push *"}], "behavior": "allow",
-        "destination": "session"}]
+        {"toolName": tool, "ruleContent": rule}], "behavior": "allow", "destination": "session"}]
     no_violations(claude_log)
 
 

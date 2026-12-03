@@ -344,8 +344,10 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
                     {access && (
                       <AccessPicker
                         level={localAgent ? access : (session.access_level ?? null)}
-                        // The default now: Settings' own, else (while the session follows it) the level it got.
-                        defaultLevel={localAgent ? null : (settings?.default_access_level ?? (session.access_level ? null : access))}
+                        // The default now (from Settings; older backends: while the session follows it, the level it got).
+                        defaultLevel={
+                          localAgent ? null : (settings?.resolved_access_level ?? (session.access_level ? null : access))
+                        }
                         disabled={localAgent}
                         title={localAgent ? "The local model always works at Project: its tools stay in the folder." : undefined}
                         hint={busy ? "Applies from the agent's next turn; the running turn keeps its level." : "Applies from the agent's next turn."}

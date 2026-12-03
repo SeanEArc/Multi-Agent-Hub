@@ -204,7 +204,7 @@ export function NewChatView({ settings, recentProjects, onCreated }: Props) {
                   <FolderButton path={projectPath} open={browsing} onToggle={() => setBrowsing(!browsing)} worktree={worktree} />
                   <AccessPicker
                     level={agent === "ollama" ? "project" : access}
-                    defaultLevel={agent === "ollama" ? null : (settings?.default_access_level ?? null)}
+                    defaultLevel={agent === "ollama" ? null : (settings?.resolved_access_level ?? settings?.default_access_level ?? null)}
                     disabled={agent === "ollama"}
                     title={agent === "ollama" ? "The local model always works at Project: its tools stay in the folder." : undefined}
                     hint="You can change it later under the text box."

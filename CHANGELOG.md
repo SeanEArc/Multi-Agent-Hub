@@ -15,8 +15,10 @@ workflow uses that section as the release notes and refuses a tag without one. S
   why, and the command or path, with **Allow once**, **Allow for this session** and **Deny**; answered cards fold
   to one line saying who answered, and Codex's reviewer decisions (Auto) show as a small line. A waiting card
   marks the session "Needs approval", and when the window isn't focused the app sends a desktop notification and
-  flashes its taskbar button. Claude's simple shell commands can now be allowed for the session too
-  ("Allow `git push *` for this session"), so a commit and push asks once per kind of command.
+  flashes its taskbar button. Claude's local git commands (add, commit, status, restore, switch, branch, mv,
+  rm, run as `git -C <repository folder>`) can now be allowed for the session ("Allow `git -C … add *` for
+  this session"), so staging and committing ask once per kind of command; push, fetch and other commands still
+  ask each time.
 - An access level picker under the text box and in a new session (Project, Ask, Auto, Full access, with a one-time
   warning before Full access), a badge in the session header showing the level the agent runs at, and a
   **Default access level** in Settings.

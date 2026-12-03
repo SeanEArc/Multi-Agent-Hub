@@ -269,6 +269,8 @@ export interface HubSettings {
   default_effort?: Effort;
   // The access level of sessions that don't pick one; null: HUB_ACCESS_LEVEL (Ask unless changed).
   default_access_level?: AccessLevel | null;
+  // Read-only: what a session without its own level gets now (the default above, else HUB_ACCESS_LEVEL).
+  resolved_access_level?: AccessLevel;
 }
 
 /** Fields of a session that can change after it is created; null means the Settings default. */

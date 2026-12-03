@@ -595,6 +595,14 @@ class HubSettings(SQLModel):
     default_access_level: AccessLevel | None = None
 
 
+class HubSettingsRead(HubSettings):
+    """`GET`/`PUT /settings`: the settings plus, read-only, the access level a session without its own gets now
+    (`default_access_level`, else HUB_ACCESS_LEVEL, which the UI can't see otherwise). A PUT body may carry it back; it
+    is ignored, like any unknown key."""
+
+    resolved_access_level: AccessLevel
+
+
 def load_hub_settings(db: Session) -> HubSettings:
     stored = {row.key: row.value for row in db.exec(select(Setting))}
     return HubSettings.model_validate(stored)
