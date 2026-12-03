@@ -55,6 +55,10 @@ ignore = [
     "B008",  # FastAPI's Depends() and Query() in argument defaults are the framework's pattern
 ]
 
+[tool.ruff.lint.isort]
+combine-as-imports = true
+known-first-party = ["app", "support"]  # support: the tests' shared helpers (tests/support)
+
 [tool.ruff.lint.per-file-ignores]
 # pytest fixtures are requested by argument name and often unused in the body; fakes match real signatures.
 "tests/**" = ["ARG"]

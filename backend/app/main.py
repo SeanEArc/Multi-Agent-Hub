@@ -12,27 +12,17 @@ from sqlmodel import Session, select
 
 from app.api import (
     attachments as attachment_routes,
-)
-from app.api import (
     folders,
     health,
     links,
     local,
     models,
-    sessions,
-    usage,
-)
-from app.api import (
     office as office_routes,
-)
-from app.api import (
     outputs as output_routes,
-)
-from app.api import (
+    sessions,
     settings as hub_settings,
-)
-from app.api import (
     skills as skill_routes,
+    usage,
 )
 from app.api.attachments import FileOpener, default_open_file
 from app.auth import HostOriginMiddleware, load_or_create_token, require_caller

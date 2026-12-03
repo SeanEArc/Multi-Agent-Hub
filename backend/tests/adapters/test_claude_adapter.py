@@ -5,13 +5,13 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+
+from app.adapters.base import AgentEvent, EventType
+from app.adapters.claude import ClaudeAdapter, TurnParser, approval_answer
 from support.claude import FAKE_TURN_COST, ClaudeLog, claude_adapter
 from support.codex import collect_turn, run_turns, wait_dead, wait_for
 from support.paths import FAKE_CLAUDE
 from support.sessions import git
-
-from app.adapters.base import AgentEvent, EventType
-from app.adapters.claude import ClaudeAdapter, TurnParser, approval_answer
 
 
 def collect(events: AsyncIterator[AgentEvent]) -> list[AgentEvent]:

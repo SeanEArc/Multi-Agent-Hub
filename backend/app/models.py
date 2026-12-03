@@ -7,8 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import ConfigDict, field_validator, model_validator
-from sqlalchemy import Enum as SAEnum
-from sqlalchemy import UniqueConstraint, false, func
+from sqlalchemy import Enum as SAEnum, UniqueConstraint, false, func
 from sqlmodel import JSON, Column, Field, Session, SQLModel, col, select
 
 

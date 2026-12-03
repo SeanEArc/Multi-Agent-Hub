@@ -2,13 +2,13 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from support.codex import FAKE_TURN_TOKENS
-from support.sessions import create, wait_until_idle
 
 from app.adapters.base import EventType
 from app.handoff import GitState
 from app.models import AgentKind, PlanItemRead, SessionEvent, Stint, StintReason, summary_headline
 from app.summary import build_summary_prompt, total_tokens
+from support.codex import FAKE_TURN_TOKENS
+from support.sessions import create, wait_until_idle
 
 
 def test_current_agent_writes_summary_outside_the_session(client: TestClient, tmp_path: Path) -> None:

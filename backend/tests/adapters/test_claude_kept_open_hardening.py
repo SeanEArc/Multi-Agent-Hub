@@ -13,6 +13,12 @@ from typing import Any
 
 import pytest
 from sqlalchemy.engine import Engine
+
+from app.adapters import claude as claude_module
+from app.adapters.base import AgentEvent, EventType
+from app.adapters.claude import ClaudeAdapter
+from app.adapters.claude_process import ClaudeProcess, ClaudeProcessError
+from app.adapters.runner import HostRunner, RunningProcess
 from support.claude import (
     FAKE_TURN_COST,
     ClaudeLog,
@@ -31,12 +37,6 @@ from support.codex import alive, collect_turn, kill, wait_dead, wait_for
 from support.hub import hub_app
 from support.paths import FAKE_CLAUDE
 from support.sessions import create, wait_until_idle
-
-from app.adapters import claude as claude_module
-from app.adapters.base import AgentEvent, EventType
-from app.adapters.claude import ClaudeAdapter
-from app.adapters.claude_process import ClaudeProcess, ClaudeProcessError
-from app.adapters.runner import HostRunner, RunningProcess
 
 LAUNCH_FLAGS = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 

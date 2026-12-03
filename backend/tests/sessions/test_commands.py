@@ -7,9 +7,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from support.codex import run_turns
-from support.paths import FAKE_CODEX
-from support.sessions import create, events_of, git, prompts_sent, wait_until_idle
 
 from app.adapters.base import EventType
 from app.adapters.claude import TurnParser
@@ -18,6 +15,9 @@ from app.adapters.codex_server import AppServer
 from app.adapters.runner import HostRunner
 from app.commands import route
 from app.models import AgentKind
+from support.codex import run_turns
+from support.paths import FAKE_CODEX
+from support.sessions import create, events_of, git, prompts_sent, wait_until_idle
 
 CAPABILITIES = {
     "skills": ["fake-skill"],
@@ -327,9 +327,8 @@ def test_local_compact_replaces_the_saved_conversation(client: TestClient, tmp_p
 
 
 def test_local_compact_falls_back_to_the_hubs_brief(tmp_path: Path) -> None:
-    from support import fake_ollama
-
     from app.adapters.ollama import OllamaAdapter, save_history
+    from support import fake_ollama
 
     conversation = "6f1c1d1e-0000-4000-8000-000000000001"
     history = tmp_path / "history"

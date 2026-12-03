@@ -3,9 +3,9 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from support.sessions import create, event_types, git, wait_until_idle
 
 from app.handoff import git_state
+from support.sessions import create, event_types, git, wait_until_idle
 
 
 def worktree_of(client: TestClient, session_id: str) -> dict | None:

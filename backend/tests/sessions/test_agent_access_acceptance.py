@@ -23,6 +23,8 @@ from typing import Any
 
 import pytest
 from sqlalchemy import inspect
+
+from app.config import Settings
 from support.access import (
     answer,
     events,
@@ -40,13 +42,10 @@ from support.access import (
     wait_cards,
     wait_rest,
 )
-from support.claude import ClaudeLog, value
-from support.claude import claude_session_argv as claude_argv
+from support.claude import ClaudeLog, claude_session_argv as claude_argv, value
 from support.codex import CodexLog, wait_dead
 from support.hub import make_client
 from support.wired import WiredHub, same_path
-
-from app.config import Settings
 
 AGENTS = ("claude", "codex")
 # The directive that makes each fake ask for one command that needs approval.

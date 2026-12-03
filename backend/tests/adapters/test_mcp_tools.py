@@ -12,16 +12,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from sqlmodel import Session
-from support.access import new_session, send, send_and_rest, set_setting, wait_rest
-from support.codex import CodexLog, wait_dead
-from support.mcp import allow, allowed, mcp_overrides, put_allowed, refresh
-from support.mcp_samples import png
-from support.wired import WiredHub
 
 from app.files import mcp_images
 from app.files.mcp_images import BASE64_CAP, IMAGE_CAP, image_blocks, keep_images, replace_images
 from app.mcp_tools import claude_init_list, claude_rules, codex_overrides
 from app.models import McpAllowList, Setting
+from support.access import new_session, send, send_and_rest, set_setting, wait_rest
+from support.codex import CodexLog, wait_dead
+from support.mcp import allow, allowed, mcp_overrides, put_allowed, refresh
+from support.mcp_samples import png
+from support.wired import WiredHub
 
 IMG = [("img", "make_image")]
 
@@ -450,10 +450,9 @@ def test_a_refused_allow_list_is_tried_again_after_a_refresh_stores_a_new_list(
 def test_an_oserror_starting_codex_with_overrides_falls_back_without_them(tmp_path: Path) -> None:
     """Finding 2: a launch that fails with OSError (such as a command line too long) is tried once without the allow
     list, with the note; the turn completes."""
-    from support.codex import codex_adapter, run_turns
-
     from app.adapters.base import EventType
     from app.adapters.runner import HostRunner
+    from support.codex import codex_adapter, run_turns
 
     class LongLineRunner(HostRunner):
         async def start(self, command, cwd, env):
@@ -543,10 +542,9 @@ def test_a_failed_start_reads_the_servers_stderr_even_if_the_write_failed_first(
     import asyncio
     import sys
 
-    from support.paths import FAKE_CODEX
-
     from app.adapters.codex_server import AppServer, AppServerError
     from app.adapters.runner import HostRunner
+    from support.paths import FAKE_CODEX
 
     monkeypatch.setenv("FAKE_CODEX_STARTUP_FAIL", "Error: invalid transport\nin `mcp_servers.img`")
     server = AppServer([sys.executable, str(FAKE_CODEX), "ok"], tmp_path, HostRunner())

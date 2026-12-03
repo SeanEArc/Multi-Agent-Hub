@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from support.sessions import create, wait_until_idle
 
 from app.model_list import read_codex_efforts
+from support.sessions import create, wait_until_idle
 
 
 def last_echo(client: TestClient, session_id: str) -> dict:

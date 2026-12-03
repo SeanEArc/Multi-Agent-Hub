@@ -7,10 +7,10 @@ from pathlib import Path
 
 import openpyxl
 import pytest
-from support import document_samples as samples
-from support.documents import HubDoc, make_session
 
 from app.doctool import xlsx
+from support import document_samples as samples
+from support.documents import HubDoc, make_session
 
 
 @pytest.fixture

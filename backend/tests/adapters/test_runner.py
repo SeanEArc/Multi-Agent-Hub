@@ -3,13 +3,12 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from support.paths import FAKE_CLAUDE, FAKE_CODEX
-
 from app.adapters.base import EventType
 from app.adapters.claude import ClaudeAdapter
 from app.adapters.cli import HEADLESS_GIT_ENV
 from app.adapters.codex import CodexAdapter
 from app.adapters.runner import HostRunner, RunningProcess
+from support.paths import FAKE_CLAUDE, FAKE_CODEX
 
 
 class RecordingRunner(HostRunner):

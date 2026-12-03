@@ -27,27 +27,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
-from support import attachment_samples as samples
-from support.attachments import stored, upload
-from support.codex import (
-    ALLOWED_METHODS,
-    FAKE_DEFAULT_MODEL,
-    FAKE_REROUTED_MODEL,
-    FAKE_TURN_TOKENS,
-    CodexLog,
-    alive,
-    collect_turn,
-    echo,
-    run_turns,
-    types,
-    ui_turn_tokens,
-    wait_dead,
-)
-from support.codex import codex_adapter as codex  # a CodexAdapter on fake Codex in `mode`
-from support.hub import TEST_TOKEN, fake_adapter_factory, fake_mode, make_client, opened_files, pr2_seams
-from support.paths import BACKEND, FAKE_CODEX
-from support.sessions import create, events_of, wait_until_idle
-from support.wired import WiredHub, same_path
 
 from app.adapters.base import AgentEvent, EventType
 from app.adapters.codex import CodexAdapter
@@ -57,6 +36,27 @@ from app.config import get_settings
 from app.files.documents import DocumentAccess
 from app.main import create_app
 from app.models import AgentKind, SessionEvent
+from support import attachment_samples as samples
+from support.attachments import stored, upload
+from support.codex import (
+    ALLOWED_METHODS,
+    FAKE_DEFAULT_MODEL,
+    FAKE_REROUTED_MODEL,
+    FAKE_TURN_TOKENS,
+    CodexLog,
+    alive,
+    codex_adapter as codex,  # a CodexAdapter on fake Codex in `mode`
+    collect_turn,
+    echo,
+    run_turns,
+    types,
+    ui_turn_tokens,
+    wait_dead,
+)
+from support.hub import TEST_TOKEN, fake_adapter_factory, fake_mode, make_client, opened_files, pr2_seams
+from support.paths import BACKEND, FAKE_CODEX
+from support.sessions import create, events_of, wait_until_idle
+from support.wired import WiredHub, same_path
 
 CODEX_THEN_CLAUDE = [{"agent": "codex"}, {"agent": "claude"}]
 SKILLS_A = "## Skills from Multi-Agent Hub\n\n- greet: Greets the user. SKILL.md: C:/skills/greet/SKILL.md"

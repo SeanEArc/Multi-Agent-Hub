@@ -4,6 +4,7 @@ import importlib.util
 import json
 
 import pytest
+
 from support.paths import ROOT
 
 spec = importlib.util.spec_from_file_location("notices", ROOT / "scripts" / "notices.py")

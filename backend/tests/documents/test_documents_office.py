@@ -18,15 +18,15 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from support import document_samples as samples
-from support.documents import Held, HubDoc, make_session
-from support.office import alive, office_app
-from support.paths import BACKEND, FAKE_OFFICE
 
 from app.doctool import office, office_registry, winproc
 from app.doctool.contract import Failed
 from app.doctool.office import OfficeRun, is_automation
 from app.files.documents import DocumentAccess
+from support import document_samples as samples
+from support.documents import Held, HubDoc, make_session
+from support.office import alive, office_app
+from support.paths import BACKEND, FAKE_OFFICE
 
 WINDOWS = os.name == "nt"
 windows_only = pytest.mark.skipif(not WINDOWS, reason="Windows file locks, junctions and processes")

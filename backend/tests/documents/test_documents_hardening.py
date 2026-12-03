@@ -24,10 +24,18 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
+
+from app.adapters.base import EventType
+from app.adapters.claude import ClaudeAdapter
+from app.adapters.codex import CodexAdapter
+from app.doctool import cli, winproc
+from app.doctool.contract import STAGING_PREFIX, Failed, Refused
+from app.doctool.outputs import OutputsFolder, Staging
+from app.files.attachments import AttachmentStore, make_read_only
+from app.files.documents import CLAUDE_RULES, DocumentAccess
 from support import document_samples as samples
 from support.attachments import upload
-from support.codex import echo as codex_turn_echo
-from support.codex import run_turns
+from support.codex import echo as codex_turn_echo, run_turns
 from support.documents import FILE_SHARE_READ, Held, HubDoc, junction
 from support.hub import opened_files
 from support.office import alive, office_app
@@ -42,15 +50,6 @@ from support.wired import (
     same_path,
     turn_writable_roots,
 )
-
-from app.adapters.base import EventType
-from app.adapters.claude import ClaudeAdapter
-from app.adapters.codex import CodexAdapter
-from app.doctool import cli, winproc
-from app.doctool.contract import STAGING_PREFIX, Failed, Refused
-from app.doctool.outputs import OutputsFolder, Staging
-from app.files.attachments import AttachmentStore, make_read_only
-from app.files.documents import CLAUDE_RULES, DocumentAccess
 
 WINDOWS = os.name == "nt"
 windows_only = pytest.mark.skipif(not WINDOWS, reason="Windows file locks, junctions and processes")

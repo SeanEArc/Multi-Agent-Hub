@@ -24,8 +24,10 @@ import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from support import attachment_samples, fake_ollama
-from support import document_samples as samples
+
+from app.files.attachments import make_read_only, mark_from_elsewhere
+from app.files.extract import make_text_copy
+from support import attachment_samples, document_samples as samples, fake_ollama
 from support.attachments import upload
 from support.hub import opened_files
 from support.wired import (
@@ -38,9 +40,6 @@ from support.wired import (
     same_path,
     turn_writable_roots,
 )
-
-from app.files.attachments import make_read_only, mark_from_elsewhere
-from app.files.extract import make_text_copy
 
 CLAUDE_RULES = {"Bash(hub-doc *)", "PowerShell(hub-doc *)"}
 

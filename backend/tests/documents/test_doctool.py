@@ -10,8 +10,6 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from support import document_samples as samples
-from support.documents import HubDoc, make_session, png_size
 
 from app.doctool import cli, contract
 from app.doctool.contract import Failed, Refused
@@ -20,6 +18,8 @@ from app.doctool.docx_report import report
 from app.doctool.outputs import OutputsFolder, Staging
 from app.doctool.xlsx import parse_range
 from app.files.attachments import make_read_only
+from support import document_samples as samples
+from support.documents import HubDoc, make_session, png_size
 
 
 @pytest.fixture

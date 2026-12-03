@@ -6,8 +6,6 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from support.paths import FAKE_CLAUDE, FAKE_CODEX
-from support.sessions import create, events_of, prompts_sent, wait_until_idle
 
 from app.adapters.claude import ClaudeAdapter
 from app.adapters.codex import CodexAdapter
@@ -15,6 +13,8 @@ from app.adapters.local_tools import LocalTools, ToolError
 from app.commands import menu
 from app.models import AgentKind
 from app.skills import SkillError, SkillLibrary, expand_command, read_skill
+from support.paths import FAKE_CLAUDE, FAKE_CODEX
+from support.sessions import create, events_of, prompts_sent, wait_until_idle
 
 ALL_ON = {"claude": True, "codex": True, "ollama": True}
 

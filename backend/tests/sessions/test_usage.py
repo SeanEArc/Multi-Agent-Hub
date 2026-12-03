@@ -3,9 +3,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
-from support.sessions import create
 
 from app.models import AgentKind, SessionEvent
+from support.sessions import create
 
 
 def add_event(engine: Engine, session_id: str, agent: AgentKind, type: str, payload: dict) -> None:

@@ -6,11 +6,11 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
-from support.hub import TEST_TOKEN, make_client, pr2_seams
 
 from app.adapters.base import AgentAdapter, AgentEvent, EventType
 from app.main import create_app
 from app.models import AgentKind, AgentSession, Stint
+from support.hub import TEST_TOKEN, make_client, pr2_seams
 
 
 class Writer(AgentAdapter):

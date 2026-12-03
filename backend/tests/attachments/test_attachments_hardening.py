@@ -21,22 +21,11 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from support import attachment_samples as samples
-from support.attachments import collect, last_echo, stored, upload
-from support.codex import echo as codex_turn_echo
-from support.codex import run_turns
-from support.fake_ollama import FakeOllama
-from support.hub import BASE_URL, opened_files
-from support.ollama import adapter as ollama_adapter
-from support.ollama import saved_messages
-from support.paths import BACKEND, FAKE_CODEX, ROOT
-from support.sessions import create, wait_until_idle
 
 from app.adapters.base import EventType
 from app.adapters.claude import user_line
 from app.adapters.codex import CodexAdapter
-from app.files import attachments as attachments_module
-from app.files import extract, extract_worker
+from app.files import attachments as attachments_module, extract, extract_worker
 from app.files.attachments import (
     IMAGE_SENT_BYTES,
     MB,
@@ -50,6 +39,14 @@ from app.files.attachments import (
     with_files,
 )
 from app.files.extract import make_text_copy
+from support import attachment_samples as samples
+from support.attachments import collect, last_echo, stored, upload
+from support.codex import echo as codex_turn_echo, run_turns
+from support.fake_ollama import FakeOllama
+from support.hub import BASE_URL, opened_files
+from support.ollama import adapter as ollama_adapter, saved_messages
+from support.paths import BACKEND, FAKE_CODEX, ROOT
+from support.sessions import create, wait_until_idle
 
 
 def delete_stored(path: Path) -> None:
@@ -550,10 +547,9 @@ def test_claude_line_keeps_a_command_first_and_is_one_line(tmp_path: Path) -> No
 
 
 def test_claude_add_dir_once_the_session_has_files(client: TestClient, tmp_path: Path) -> None:
+    from app.adapters.claude import ClaudeAdapter
     from support.attachments import echoed
     from support.paths import FAKE_CLAUDE
-
-    from app.adapters.claude import ClaudeAdapter
 
     files = tmp_path / "attachments" / SESSION
     claude = ClaudeAdapter(tmp_path, command=[sys.executable, str(FAKE_CLAUDE), "ok"], add_dirs=[files])
@@ -1295,9 +1291,8 @@ def test_sweep_leaves_an_upload_in_progress_alone(tmp_path: Path) -> None:
 
 
 def test_sweep_at_startup_never_stops_the_app(engine, tmp_path: Path) -> None:
-    from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
-
     from app.main import create_app
+    from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
 
     store = AttachmentStore(tmp_path / "attachments")
     attachment = save(store, "odd.txt", b"x")

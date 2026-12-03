@@ -12,10 +12,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from support.codex import run_turns
 
 from app.adapters.base import EventType
 from app.adapters.codex import CodexAdapter
+from support.codex import run_turns
 
 pytestmark = pytest.mark.skipif(os.environ.get("HUB_LIVE_CODEX") != "1", reason="set HUB_LIVE_CODEX=1")
 

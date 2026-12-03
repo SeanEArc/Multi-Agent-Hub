@@ -10,8 +10,6 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
-from support import attachment_samples as samples
-from support.paths import BACKEND
 
 from app.adapters.base import EventType
 from app.files import attachments as attachments_module
@@ -31,6 +29,8 @@ from app.files.attachments import (
 from app.files.extract import make_text_copy, text_copy_path
 from app.handoff import build_brief, messages_brief, recent_images, session_attachments
 from app.models import AgentKind, SessionEvent, StintReason
+from support import attachment_samples as samples
+from support.paths import BACKEND
 
 SESSION = str(uuid.uuid4())
 

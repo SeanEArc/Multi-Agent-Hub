@@ -19,6 +19,11 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy.engine import Engine
+
+from app.adapters.base import AgentEvent, EventType
+from app.adapters.runner import HostRunner, RunningProcess
+from app.config import get_settings
+from app.files.documents import DocumentAccess
 from support.claude import (
     FAKE_TURN_COST,
     FAKE_TURN_TOKENS,
@@ -38,11 +43,6 @@ from support.codex import alive, collect_turn, kill, ui_turn_tokens, wait_dead, 
 from support.hub import hub_app
 from support.sessions import create, events_of, wait_until_idle
 from support.wired import WiredHub, same_path
-
-from app.adapters.base import AgentEvent, EventType
-from app.adapters.runner import HostRunner, RunningProcess
-from app.config import get_settings
-from app.files.documents import DocumentAccess
 
 IDLE_SETTING = "claude_idle_timeout"
 UNPROMPTED_TEXT = "The background task"  # what fake Claude's unprompted turn says after a background task

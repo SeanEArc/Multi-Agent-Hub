@@ -8,10 +8,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from support.codex import CodexLog, codex_adapter, run_turns, wait_dead, wait_for
 
 from app.adapters.base import EventType
 from app.adapters.codex import CodexAdapter, CodexCliNotFound, TurnParser, _diff, find_codex
+from support.codex import CodexLog, codex_adapter, run_turns, wait_dead, wait_for
 
 # --- Finding the binary ------------------------------------------------------
 
