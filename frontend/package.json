@@ -19,6 +19,7 @@
     "@betteroffice/xlsx": "0.5.1",
     "@betteroffice/xlsx-react": "0.5.1",
     "@tauri-apps/api": "^2.12.5",
+    "@tauri-apps/plugin-notification": "^2.8.1",
     "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

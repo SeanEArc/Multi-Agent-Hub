@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { messageAttachments } from "../attachments";
 import { AgentName, agentClass } from "./AgentBadge";
+import { ApprovalCard, ReviewerLine, inlineCode } from "./ApprovalCard";
 import { MessageAttachments } from "./Attachments";
 import { ChatOutputs, useOutputs } from "./OutputFiles";
 import { DiffStat, DiffView, startsOpen } from "./DiffView";
@@ -54,6 +55,14 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
   const { results, denied } = outcomes;
   const steps = stepsByParent(events);
   const running = status === "working";
+  // Approval cards are matched with their answers by id; a card after the last turn end may still be waiting.
+  const resolutions = new Map<string, Record<string, any>>();
+  let lastTurnEnd = -1;
+  events.forEach((event, index) => {
+    if (event.type === "approval_resolved" && event.payload.by !== "reviewer") resolutions.set(event.payload.approval_id, event.payload);
+    if (TURN_ENDS.includes(event.type)) lastTurnEnd = index;
+  });
+  const turnOpen = status === "waiting_for_approval" || status === "working";
 
   // Each turn's plan is shown once, as it stood when the turn ended; the running turn's is in the progress panel.
   const finalPlans = new Set<number>();
@@ -151,13 +160,32 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
             )}
           </ToolRow>
         );
+      case "approval_request":
+        return (
+          <ApprovalCard
+            key={event.id}
+            sessionId={sessionId}
+            request={event}
+            resolution={resolutions.get(p.approval_id)}
+            live={turnOpen && index > lastTurnEnd}
+          />
+        );
+      case "approval_resolved":
+        // The user's answers, timeouts and stops show on their card; Codex's reviewer decides with no card.
+        return p.by === "reviewer" ? <ReviewerLine key={event.id} event={event} /> : null;
       case "usage":
         lastUsage = event;
         lastTokens = tokens.get(event.id) ?? NO_TOKENS;
         return null;
       case "question":
         return (
-          <TurnEnd key={event.id} outcome="question" label="Waiting for your answer" files={files}>
+          // A turn paused on an approval (it timed out, the backend stopped, or Codex's reviewer refused) says so.
+          <TurnEnd
+            key={event.id}
+            outcome={p.paused ? "paused" : "question"}
+            label={p.paused ? inlineCode(p.text || "Paused. Send a message to continue.") : "Waiting for your answer"}
+            files={files}
+          >
             <UsageSummary usage={lastUsage} tokens={lastTokens} />
           </TurnEnd>
         );
@@ -634,11 +662,11 @@ function OutputPreview({ output, failed }: { output: string; failed: boolean }) 
   );
 }
 
-type TurnOutcome = "done" | "question" | "stopped";
-const TURN_END_MARKS: Record<TurnOutcome, string> = { done: "✓", question: "?", stopped: "■" };
+type TurnOutcome = "done" | "question" | "paused" | "stopped";
+const TURN_END_MARKS: Record<TurnOutcome, string> = { done: "✓", question: "?", paused: "‖", stopped: "■" };
 
 /** The line that closes a turn: how it ended and how many files it edited, then its usage. */
-function TurnEnd(props: { outcome: TurnOutcome; label: string; files: number; children?: ReactNode }) {
+function TurnEnd(props: { outcome: TurnOutcome; label: ReactNode; files: number; children?: ReactNode }) {
   const { outcome, label, files, children } = props;
   return (
     <div className={`row turn-end ${outcome}`}>

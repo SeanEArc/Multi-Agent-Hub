@@ -1,6 +1,17 @@
-// The pickers on the composer's bottom row: the model (by Send), folder, and auto handoff.
-import { useEffect, useRef, useState } from "react";
-import { AGENT_NAMES, effortName, effortsFor, type AgentKind, type CatalogAgent, type Effort, type LocalModels } from "../api";
+// The pickers on the composer's bottom row: the model (by Send), folder, access level and auto handoff.
+import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  ACCESS_LEVELS,
+  AGENT_NAMES,
+  accessName,
+  effortName,
+  effortsFor,
+  type AccessLevel,
+  type AgentKind,
+  type CatalogAgent,
+  type Effort,
+  type LocalModels,
+} from "../api";
 import { agentClass } from "./AgentBadge";
 import { AgentLogo } from "./AgentLogo";
 import { folderName } from "./Dashboard";
@@ -66,24 +77,7 @@ export function ModelPicker({ agent, model, effort, onChange, local, disabled, t
     }
   }, [open, agent]);
 
-  // Close on a click outside or Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
+  useDismiss(open, box, () => setOpen(false), disabled);
 
   // The models of `of`; `keep` is a chosen model that stays listed even when the catalog doesn't have it.
   function choices(of: AgentKind, keep: string | null): Choice[] {
@@ -245,6 +239,169 @@ export function ModelPicker({ agent, model, effort, onChange, local, disabled, t
                     {effortName(target.agent, e)}
                   </button>
                 ))}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Closes a menu on a click outside `box`, on Escape, and when its button is disabled. */
+function useDismiss(open: boolean, box: RefObject<HTMLElement | null>, close: () => void, disabled?: boolean) {
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (disabled) close();
+  }, [disabled]);
+}
+
+// Set once the Full access warning was shown, so it shows only the first time (like the theme, per browser).
+const FULL_WARNED_KEY = "hub.fullAccessWarned";
+
+export const FULL_ACCESS_WARNING =
+  "Full access turns off the sandbox and every approval: the agent can change any file and run any command on this PC as you. Only your own deny rules in the agent's settings still apply.";
+
+function fullAccessWarned(): boolean {
+  try {
+    return localStorage.getItem(FULL_WARNED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function rememberFullAccessWarned() {
+  try {
+    localStorage.setItem(FULL_WARNED_KEY, "1");
+  } catch {
+    // storage unavailable; the warning shows again next time
+  }
+}
+
+interface AccessPickerProps {
+  // The level chosen (marked); null: follow the default.
+  level: AccessLevel | null;
+  // What the default is now, when known (shown as "Default (Ask)"); null: not known.
+  defaultLevel: AccessLevel | null;
+  // null: back to the default.
+  onChange: (level: AccessLevel | null) => void;
+  // Under the list: when a change applies.
+  hint: string;
+  disabled?: boolean;
+  title?: string;
+}
+
+/**
+ * The access level under the text box (revision 7): a menu of "Default" and the four levels with what each allows.
+ * The first time Full access is picked, the menu asks once more with a plain warning.
+ */
+export function AccessPicker({ level, defaultLevel, onChange, hint, disabled, title }: AccessPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useDismiss(open, box, () => setOpen(false), disabled);
+
+  useEffect(() => {
+    if (open) setConfirming(false);
+  }, [open]);
+
+  function pick(next: AccessLevel | null, confirmed = false) {
+    if (next === "full" && level !== "full" && !confirmed && !fullAccessWarned()) {
+      setConfirming(true);
+      return;
+    }
+    setOpen(false);
+    if (next !== level) onChange(next);
+  }
+
+  // The level in effect: the chosen one, else the default when known.
+  const effective = level ?? defaultLevel;
+  const shown = effective ? accessName(effective) : "Default access";
+  const defaultName = `Default${defaultLevel ? ` (${accessName(defaultLevel)})` : ""}`;
+  return (
+    <div className="model-picker access-picker" ref={box}>
+      <button
+        type="button"
+        className={`composer-picker access-button access-${effective ?? "default"}${open ? " open" : ""}`}
+        onClick={() => setOpen(!open)}
+        disabled={disabled}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title={title ?? `Access: ${shown}${level ? "" : " (the default)"}. ${ACCESS_LEVELS.find((l) => l.level === effective)?.description ?? ""}`}
+      >
+        <span aria-hidden="true">{effective === "full" ? "⚠" : "🛡"}</span>
+        <span className="access-button-name">{shown}</span>
+        <span className="muted" aria-hidden="true">
+          ▾
+        </span>
+      </button>
+      {open && (
+        <div className="model-menu access-menu" role="dialog" aria-label="Access level">
+          <div className="model-menu-column" role="listbox" aria-label="Access level">
+            <div className="model-menu-heading">What the agent may do without asking</div>
+            {confirming ? (
+              <div className="access-warning">
+                <p className="hint warning">{FULL_ACCESS_WARNING}</p>
+                <div className="access-warning-actions">
+                  <button type="button" className="button subtle" onClick={() => setConfirming(false)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="button danger"
+                    onClick={() => {
+                      // Applied without reading storage back: where storage is blocked the warning would loop.
+                      rememberFullAccessWarned();
+                      pick("full", true);
+                    }}
+                  >
+                    Use Full access
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={level === null}
+                  className={`model-menu-item access-item${level === null ? " selected" : ""}`}
+                  onClick={() => pick(null)}
+                >
+                  <span className="model-menu-label">
+                    <span className="access-item-name">{defaultName}</span>
+                    <span className="access-item-description muted">Follows the default in Settings.</span>
+                  </span>
+                </button>
+                {ACCESS_LEVELS.map((option) => (
+                  <button
+                    key={option.level}
+                    type="button"
+                    role="option"
+                    aria-selected={option.level === level}
+                    className={`model-menu-item access-item${option.level === level ? " selected" : ""}`}
+                    onClick={() => pick(option.level)}
+                  >
+                    <span className="model-menu-label">
+                      <span className="access-item-name">{option.name}</span>
+                      <span className="access-item-description muted">{option.description}</span>
+                    </span>
+                  </button>
+                ))}
+                <span className="model-menu-note muted">{hint}</span>
               </>
             )}
           </div>

@@ -35,6 +35,7 @@ from app.models import (
     WorktreeStatus,
     agent_effort,
     current_stint,
+    default_access_level,
     latest_summary,
     session_read,
     session_worktree,
@@ -113,7 +114,8 @@ async def create_session(body: SessionCreate, db: DbSession, request: Request) -
 @router.get("", response_model=list[SessionRead])
 def list_sessions(db: DbSession) -> list[SessionRead]:
     sessions = db.exec(select(AgentSession).order_by(col(AgentSession.created_at).desc()))
-    return [session_read(db, s) for s in sessions]
+    default = default_access_level(db)  # once per poll, not once per session
+    return [session_read(db, s, default) for s in sessions]
 
 
 @router.get("/{session_id}", response_model=SessionRead)

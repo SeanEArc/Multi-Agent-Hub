@@ -53,6 +53,7 @@ from app.models import (
     current_plan,
     current_stint,
     effective_access_level,
+    default_access_level,
     load_hub_settings,
     session_worktree,
     stint_effort,
@@ -304,7 +305,7 @@ class Orchestrator:
                 )
                 if worktree is not None and hasattr(adapter, "review_base"):
                     adapter.review_base = worktree.base_commit
-                self._equip(session_id, adapter, _level(agent_session, stint.agent))
+                self._equip(session_id, adapter, self._level(agent_session, stint.agent))
         if command is not None and command.action == "notice":
             self._notice(session_id, stint, command.message, "command")
             return
@@ -702,6 +703,11 @@ class Orchestrator:
             if not self._listeners[session_id]:
                 del self._listeners[session_id]
 
+    def _level(self, agent_session: AgentSession, agent: AgentKind) -> AccessLevel:
+        """The access level `agent` runs at in the session: its own, else the Settings default, else HUB_ACCESS_LEVEL."""
+        with Session(self._engine) as db:
+            return effective_access_level(agent_session.access_level, agent, default_access_level(db))
+
     def _equip(self, session_id: str, adapter: AgentAdapter, level: AccessLevel = AccessLevel.PROJECT) -> None:
         """Before a turn: give the adapter the session's access level (a change made during a turn applies here, from
         the next one), make the session's outputs folder (it must exist when the agent starts: Claude adds only folders
@@ -1056,7 +1062,7 @@ class Orchestrator:
                 first = stint.brief if stint.brief else (note.strip() if note and note.strip() else "Continue.")
                 # With a brief, the images the user showed the previous agent go along again.
                 images = recent_images(events) if stint.brief else []
-                self._equip(session_id, adapter, _level(agent_session, stint.agent))
+                self._equip(session_id, adapter, self._level(agent_session, stint.agent))
                 self._start_turn(session_id, stint, adapter, adapter.start_task(first, attachments=images))
             except Exception as exc:
                 log.exception("Handoff failed for session %s", session_id)
@@ -1110,11 +1116,6 @@ async def _close(adapter: AgentAdapter | None) -> None:
         await adapter.close()
     except Exception:
         log.exception("Closing the %s adapter failed", adapter.kind)
-
-
-def _level(agent_session: AgentSession, agent: AgentKind) -> AccessLevel:
-    """The access level `agent` runs at in the session (the Settings default when it has none)."""
-    return effective_access_level(agent_session.access_level, agent, get_settings().access_level)
 
 
 def _cancel(timer: asyncio.Task[None] | None) -> None:

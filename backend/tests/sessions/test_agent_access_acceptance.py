@@ -87,13 +87,13 @@ def codex_index(codex_log: CodexLog, predicate) -> int:
 # === Access level: setting, API, database ============================================================================
 
 
-def test_the_settings_default_to_project_and_ten_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Spec, Access level: empty means `HUB_ACCESS_LEVEL`, default `project` in PR 1. Pausing: `HUB_APPROVAL_TIMEOUT`
-    default 600 s."""
+def test_the_settings_default_to_ask_and_ten_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spec, Access level: empty means `HUB_ACCESS_LEVEL`, default `ask` since PR 2 (`project` in PR 1). Pausing:
+    `HUB_APPROVAL_TIMEOUT` default 600 s."""
     monkeypatch.delenv("HUB_ACCESS_LEVEL", raising=False)
     monkeypatch.delenv("HUB_APPROVAL_TIMEOUT", raising=False)
     settings = Settings(_env_file=None)
-    assert getattr(settings, "access_level", None) == "project"
+    assert getattr(settings, "access_level", None) == "ask"
     assert getattr(settings, "approval_timeout", None) == 600
 
 
@@ -115,6 +115,54 @@ def test_an_empty_level_means_the_settings_default(wired: WiredHub, monkeypatch:
     assert body.get("effective_access_level") == "auto"
 
 
+def put_default_level(client: Any, level: str | None) -> None:
+    hub = client.get("/api/settings").json()
+    assert "default_access_level" in hub
+    response = client.put("/api/settings", json={**hub, "default_access_level": level})
+    assert response.status_code == 200 and response.json()["default_access_level"] == level, response.text
+
+
+def test_the_level_is_the_sessions_then_the_settings_default_then_hub_access_level(
+        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    """PR 2, Settings default: `HubSettings.default_access_level` (None = HUB_ACCESS_LEVEL) sits between the session's
+    own level and the env setting, for what the session reports and for what the agent is launched with; a change
+    applies from the next turn."""
+    set_setting(monkeypatch, "access_level", "auto")
+    unset, own = new_session(wired.client, "claude"), new_session(wired.client, "claude", "project")
+    assert wired.client.get("/api/settings").json()["resolved_access_level"] == "auto"  # Round 4: read-only, for the UI
+    put_default_level(wired.client, "full")
+    assert wired.client.get("/api/settings").json()["resolved_access_level"] == "full"
+    assert [wired.client.get(f"/api/sessions/{i}").json()["effective_access_level"] for i in (unset, own)] == [
+        "full", "project"]
+    assert send_and_rest(wired.client, unset, "one")["status"] == "completed"
+    assert value(claude_argv(claude_log), "--permission-mode") == "bypassPermissions"
+    put_default_level(wired.client, None)  # the PUT body carries `resolved_access_level: full` back; it is ignored
+    assert wired.client.get("/api/settings").json()["resolved_access_level"] == "auto"
+    assert wired.client.get(f"/api/sessions/{unset}").json()["effective_access_level"] == "auto"
+    assert send_and_rest(wired.client, unset, "two")["status"] == "completed"
+    assert value(claude_argv(claude_log), "--permission-mode") == "auto"
+    response = wired.client.put("/api/settings", json={**wired.client.get("/api/settings").json(),
+                                                       "default_access_level": "root"})
+    assert response.status_code == 422
+
+
+def test_the_session_list_reads_the_default_level_once(wired: WiredHub, engine: Any) -> None:
+    """Round 2: `GET /api/sessions` (polled every few seconds) loads the Settings default once, not once per session."""
+    from sqlalchemy import event
+
+    for _ in range(3):
+        new_session(wired.client, "claude")
+    statements: list[str] = []
+    listener = lambda *args: statements.append(args[2])  # noqa: E731 (before_cursor_execute: conn, cursor, statement, …)
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        listed = wired.client.get("/api/sessions").json()
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert len(listed) == 3 and {s["effective_access_level"] for s in listed} == {"ask"}
+    assert len([s for s in statements if "FROM settings" in s]) == 1, statements
+
+
 @pytest.mark.parametrize("route", ["create", "update"])
 def test_an_unknown_level_is_refused(wired: WiredHub, route: str) -> None:
     """Spec, Access level: only `project`, `ask`, `auto`, `full`."""
@@ -126,8 +174,10 @@ def test_an_unknown_level_is_refused(wired: WiredHub, route: str) -> None:
     assert response.status_code == 422, response.text
 
 
-def test_the_level_changes_between_turns_and_null_returns_to_default(wired: WiredHub, claude_log: ClaudeLog) -> None:
+def test_the_level_changes_between_turns_and_null_returns_to_default(wired: WiredHub, claude_log: ClaudeLog,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
     """Spec, Access level: changeable between turns (session update route); null means the default."""
+    set_setting(monkeypatch, "access_level", "project")  # a default other than the level set below
     session_id = new_session(wired.client, "claude", "project")
     assert send_and_rest(wired.client, session_id, "one")["status"] == "completed"
     changed = wired.client.patch(f"/api/sessions/{session_id}", json={"access_level": "ask"})
@@ -279,6 +329,9 @@ def test_a_claude_request_becomes_a_card_and_the_session_waits(wired: WiredHub, 
     assert shown in json.dumps(card["detail"])
     assert request.get("description", request["display_name"]) in json.dumps(card.get("reason")) or kind == "mcp"
     assert sorted(card["choices"]) == ["allow", "allow_session", "deny"]
+    # PR 2: the waiting card is the session's latest activity (the dashboard line and the notification name it).
+    assert wired.client.get(f"/api/sessions/{session_id}").json()["last_event"]["payload"]["approval_id"] == card[
+        "approval_id"]
     assert answer(wired.client, session_id, card["approval_id"], "deny").status_code == 200
     assert wait_rest(wired.client, session_id)["status"] == "completed"
     no_violations(claude_log)
@@ -324,15 +377,55 @@ def test_claude_allow_for_the_session_never_writes_a_settings_file(wired: WiredH
     no_violations(claude_log)
 
 
-def test_claude_remembers_allow_for_the_session(wired: WiredHub, claude_log: ClaudeLog) -> None:
-    """Spec (step 0): allow_session is remembered by Claude, so the same request in the next turn asks nothing."""
+@pytest.mark.parametrize(("kind", "rule"), [
+    ("ps", {"toolName": "PowerShell"}), ("ps", {"toolName": "PowerShell", "ruleContent": "*"}),
+    ("ps", {"toolName": "PowerShell", "ruleContent": "git *"}), ("ps", {"toolName": "Bash", "ruleContent": "git add *"}),
+    ("ps", {"toolName": "PowerShell", "ruleContent": "git add *"}),  # Round 5: the plain form, never the hub's
+    # Round 4: a hub that copied a folder with `*` into its rule (a wildcard to Claude) fails too.
+    ("psstar", {"toolName": "PowerShell", "ruleContent": 'git -C "C:/x*" add *'}),
+])
+def test_the_fake_refuses_anything_but_the_hubs_narrow_rule(wired: WiredHub, claude_log: ClaudeLog,
+                                                            monkeypatch: pytest.MonkeyPatch, kind: str,
+                                                            rule: dict) -> None:
+    """Round 2: for a request with no suggestions the fake accepts only the hub's `git <subcommand> *`, so a hub that
+    remembered the whole tool (or a wider rule) fails the tests."""
+    import app.adapters.claude as claude
+
+    monkeypatch.setattr(claude, "session_suggestions", lambda request: [
+        {"type": "addRules", "rules": [rule], "behavior": "allow", "destination": "session"}])
     session_id = new_session(wired.client, "claude", "ask")
-    send(wired.client, session_id, "!ask bash")
+    send(wired.client, session_id, f"!ask {kind}")
     [card] = wait_cards(wired.client, session_id)
+    assert answer(wired.client, session_id, card["approval_id"], "allow_session").status_code == 200
+    wait_rest(wired.client, session_id)
+    assert any("no permission_suggestions" in v for v in claude_log.violations()), claude_log.violations()
+
+
+@pytest.mark.parametrize(("kind", "tool", "rule"), [
+    ("bash", "Bash", "git push *"),  # Claude's own wildcard suggestion, sent unchanged
+    ("ps", "PowerShell", 'git -C "{repo}" add *'),  # no suggestion: the hub's rule
+    ("gitc", "Bash", 'git -C "{repo}" add *'),  # only the exact command suggested: the hub's rule instead
+])
+def test_claude_remembers_allow_for_the_session(wired: WiredHub, claude_log: ClaudeLog, kind: str, tool: str,
+                                                rule: str) -> None:
+    """Spec (step 0): allow_session is remembered by Claude, so the same kind of request in the next turn asks nothing.
+    PR 2: a PowerShell request carries no suggestions, and Claude suggests only the exact command for `git -C <repo>
+    add <file>` (which never matches the next file), so the hub sends its own rule (destination `session`), named on
+    the card."""
+    session_id = new_session(wired.client, "claude", "ask")
+    send(wired.client, session_id, f"!ask {kind}")
+    [card] = wait_cards(wired.client, session_id)
+    command = claude_log.can_use_tool()[-1]["request"]["input"]["command"]
+    rule = rule.format(repo=command.split('"')[1] if kind != "bash" else "")
+    assert card["detail"]["rule"] == rule and "allow_session" in card["choices"]
     answer(wired.client, session_id, card["approval_id"], "allow_session")
     assert wait_rest(wired.client, session_id)["status"] == "completed"
-    assert send_and_rest(wired.client, session_id, "again !ask bash")["status"] == "completed"
+    assert send_and_rest(wired.client, session_id, f"again !ask {kind}")["status"] == "completed"
     assert len(requests(wired.client, session_id)) == 1 and len(claude_log.can_use_tool()) == 1
+    [sent] = claude_log.answers()
+    assert sent["response"]["response"]["updatedPermissions"] == [{"type": "addRules", "rules": [
+        {"toolName": tool, "ruleContent": rule}], "behavior": "allow", "destination": "session"}]
+    no_violations(claude_log)
 
 
 def test_claude_auto_blocks_are_denials_and_the_block_limit_is_a_card(wired: WiredHub, claude_log: ClaudeLog) -> None:

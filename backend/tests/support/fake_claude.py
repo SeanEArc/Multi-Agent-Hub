@@ -29,7 +29,7 @@ refuses: `--resume` of a conversation never saved (exit 1, "No conversation foun
 
 Revision 7 (approvals; shapes from Claude Code 2.1.332, `sub-agents/runs/2026-11-30-rev7-access-probe/probe.md` and
 `sub-agents/runs/2026-12-01-rev7-pr1-approvals/probe.md`):
-- `!ask KIND [N]` (KIND: bash, web, mcp, folder): the turn says "I will now run it. <prompt>", then sends N
+- `!ask KIND [N]` (KIND: bash, web, mcp, folder, ps, psstar, gitc): the turn says "I will now run it. <prompt>", then sends N
   `tool_use` blocks in one assistant message (parallel tools) that need approval. What happens to each depends on the
   launch, as with the real CLI: a rule remembered for the session or `--permission-mode bypassPermissions` or `auto`
   (the classifier lets an explicit ask through) runs it; `--permission-prompts host --permission-prompt-tool stdio`
@@ -43,6 +43,11 @@ Revision 7 (approvals; shapes from Claude Code 2.1.332, `sub-agents/runs/2026-11
   allow carries `updatedInput` equal to the request's input and `updatedPermissions` only from the request's own
   suggestions, every destination `session`; deny carries a message. Anything else is a violation: logged
   (`kind: violation`), printed to stderr, and the process exits with code 7.
+- Besides its own suggestions, a request accepts the hub's own rule (revision 7 PR 2, `hub_rule`) when it had no rule
+  suggestions (PowerShell, `!ask ps`: `git -C "<outside repo>" add notes.txt`) or only the exact command (`!ask gitc`:
+  Bash `git -C "<outside repo>" add <new name>.txt`, as the live run showed): one allow rule for the request's tool
+  whose content is `git -C <folder> <subcommand> *`, the folder absolute and holding `.git`. Both kinds make that
+  repository (`claude-outside` beside the working folder, with a `.git` folder).
 - Allowed rules with destination `session` are remembered by this process: a later matching request runs unasked.
 - An `interrupt` while requests wait ends the turn as `error_during_execution`. After a deny the fake waits 0.5 s
   (the model reacting) so an interrupt that follows the deny still ends the turn.
@@ -290,16 +295,17 @@ def answered(response: dict) -> None:
             suggestions = request.get("permission_suggestions") or []
             if not isinstance(updates, list):
                 violation("updatedPermissions must be a list")
-            if updates and not suggestions:
-                violation(f"updatedPermissions sent for {request_id}, which had no permission_suggestions")
             for entry in updates:
                 destination = entry.get("destination") if isinstance(entry, dict) else None
                 if destination in SETTINGS_DESTINATIONS:
                     violation(f"updatedPermissions writes the user's settings (destination {destination})")
                 if destination != "session":
                     violation(f"updatedPermissions destination must be session, got {destination!r}")
-                if strip_destination(entry) not in [strip_destination(s) for s in suggestions]:
-                    violation(f"updatedPermissions entry {json.dumps(entry)} isn't one of the request's suggestions")
+                if strip_destination(entry) in [strip_destination(s) for s in suggestions] or hub_rule(request, entry):
+                    continue
+                if not suggestions:
+                    violation(f"updatedPermissions sent for {request_id}, which had no permission_suggestions")
+                violation(f"updatedPermissions entry {json.dumps(entry)} isn't one of the request's suggestions")
             for entry in updates:
                 if entry.get("type") == "addRules":
                     session_rules.extend(entry.get("rules") or [])
@@ -312,6 +318,55 @@ def answered(response: dict) -> None:
         violation(f"unknown behavior {behavior!r} for {request_id}")
     pending["response"] = body
     pending["event"].set()
+
+
+# The only rule shape the hub may add, written here on its own (not imported): `git -C <folder> <subcommand> *`, the
+# folder from ASCII letters, digits and `._:/\~-` (spaces only inside quotes), absolute on a drive, holding `.git`.
+HUB_FOLDER = r"""("[A-Za-z0-9._:/\\~ -]+"|'[A-Za-z0-9._:/\\~ -]+'|[A-Za-z0-9._:/\\~-]+)"""
+HUB_GIT = re.compile(rf"""((?i:git(?:\.exe)?))[ \t]+-C[ \t]+{HUB_FOLDER}[ \t]+(add|commit|status|restore|switch|branch|mv|rm)(?=[ \t]|$)""")
+
+
+def hub_folder_ok(folder: str, tool: str) -> bool:
+    """An absolute folder on a drive that holds `.git`, not ending in `\\`, and for Bash no unquoted `\\`."""
+    quoted = folder[0] in "\"'"
+    bare = folder[1:-1] if quoted else folder
+    return (re.fullmatch(r"[A-Za-z]:[\\/].*", bare) is not None and not bare.endswith("\\")
+            and not (tool == "Bash" and not quoted and "\\" in bare) and hub_repository(Path(bare)))
+
+
+def hub_repository(folder: Path) -> bool:
+    """An entry named exactly `.git`: a folder, or a file whose `gitdir:` lies in `.git/worktrees/<n>` or
+    `.git/modules/<n>`."""
+    try:
+        if ".git" not in os.listdir(folder):
+            return False
+        if (folder / ".git").is_dir():
+            return True
+        first = (folder / ".git").read_text(encoding="utf-8").splitlines()[:1]
+    except (OSError, ValueError):
+        return False
+    if not first or not first[0].startswith("gitdir:"):
+        return False
+    parts = Path(os.path.normpath(folder / first[0][len("gitdir:"):].strip())).parts
+    return len(parts) >= 4 and parts[-3] == ".git" and parts[-2] in ("worktrees", "modules")
+
+
+def hub_rule(request: dict, entry: object) -> bool:
+    """Whether `entry` is the hub's own rule for this request: allowed only when the request suggested no rule or only
+    rules for its exact command, and only as one allow rule for its tool, `git [-C <folder>] <subcommand> *` from its
+    command (never a whole-tool or wider rule)."""
+    command = str((request.get("input") or {}).get("command") or "").strip()
+    rules = [s for s in request.get("permission_suggestions") or [] if s.get("type") == "addRules"]
+    if any([r.get("ruleContent") for r in s.get("rules") or []] != [command] for s in rules):
+        return False
+    match = HUB_GIT.match(command)
+    if not match or not hub_folder_ok(match[2], request["tool_name"]):
+        return False
+    expected = f"{match[1]} -C {match[2]} {match[3]} *"
+    entry_rules = entry.get("rules") if isinstance(entry, dict) and isinstance(entry.get("rules"), list) else []
+    return (entry.get("type") == "addRules" and entry.get("behavior") == "allow"
+            and len(entry_rules) == 1 and isinstance(entry_rules[0], dict)
+            and entry_rules[0].get("toolName") == request["tool_name"] and entry_rules[0].get("ruleContent") == expected)
 
 
 def remembered(tool: str, tool_input: dict) -> bool:
@@ -351,6 +406,20 @@ def ask_tools(kind: str, count: int, cwd: str) -> list[dict]:
                      "decision_reason_type": "subcommandResults", "permission_suggestions": [
                          {"type": "addDirectories", "directories": [outside], "destination": "session"}]}
             tools.append({"name": "PowerShell", "input": tool_input, "extra": extra})
+        elif kind == "ps":  # PowerShell requests carry no suggestions (PR 1's probe)
+            tool_input = {"command": f'git -C "{outside_repo(cwd)}" add notes{suffix.strip()}.txt',
+                          "description": "Stage the notes"}
+            tools.append({"name": "PowerShell", "input": tool_input, "extra": {"description": "Stage the notes"}})
+        elif kind == "psstar":  # a folder the hub must never copy into a rule (Claude reads `*` as a wildcard)
+            tool_input = {"command": 'git -C "C:/x*" add notes.txt', "description": "Stage the notes"}
+            tools.append({"name": "PowerShell", "input": tool_input, "extra": {"description": "Stage the notes"}})
+        elif kind == "gitc":  # Bash outside the folder: Claude suggests only the exact command (live run, rev 7 PR 2)
+            command = f'git -C "{outside_repo(cwd)}" add {uuid.uuid4().hex[:8]}.txt'
+            tool_input = {"command": command, "description": "Stage the file"}
+            extra = {"description": "Stage the file", "decision_reason_type": "other", "permission_suggestions": [
+                {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": command}], "behavior": "allow",
+                 "destination": "localSettings"}]}
+            tools.append({"name": "Bash", "input": tool_input, "extra": extra})
         else:  # bash
             command = f"git push origin main{suffix}"
             tool_input = {"command": command, "description": "Push the branch"}
@@ -360,6 +429,13 @@ def ask_tools(kind: str, count: int, cwd: str) -> list[dict]:
                           "behavior": "allow", "destination": "localSettings"}]}
             tools.append({"name": "Bash", "input": tool_input, "extra": extra})
     return tools
+
+
+def outside_repo(cwd: str) -> str:
+    """A repository beside the working folder (it has a `.git` folder), for the `git -C` kinds."""
+    repo = Path(cwd).parent / "claude-outside"
+    (repo / ".git").mkdir(parents=True, exist_ok=True)
+    return repo.as_posix()
 
 
 def block_tools(count: int) -> list[dict]:
@@ -653,7 +729,7 @@ def turn(message: dict) -> None:
         result("")
         return
     approvals_given = None
-    ask = re.search(r"!ask\s+(bash|web|mcp|folder)\b(?:\s+(\d+))?", prompt)
+    ask = re.search(r"!ask\s+(bash|web|mcp|folder|ps|psstar|gitc)\b(?:\s+(\d+))?", prompt)
     block = re.search(r"!block\s+(\d+)", prompt)
     if ask or block:
         stagger = re.search(r"!stagger\s+(\d+(?:\.\d+)?)", prompt)

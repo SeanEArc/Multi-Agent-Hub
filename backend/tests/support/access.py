@@ -4,7 +4,7 @@ Seams the feature must provide, named only here (see the acceptance tests' docst
 - `SessionCreate.access_level` / `SessionUpdate.access_level` (`project` | `ask` | `auto` | `full` | null) and, on
   `SessionRead`, `access_level` (as stored, null = the Settings default) and `effective_access_level` (the level the
   current agent actually runs at: the default resolved, and `project` for the local model).
-- The settings `access_level` (`HUB_ACCESS_LEVEL`, default "project") and `approval_timeout` (`HUB_APPROVAL_TIMEOUT`,
+- The settings `access_level` (`HUB_ACCESS_LEVEL`, default "ask" since PR 2, "project" in PR 1) and `approval_timeout` (`HUB_APPROVAL_TIMEOUT`,
   seconds, default 600, 0 = wait forever), read from `get_settings()` when an app is built or later.
 - Events `approval_request` / `approval_resolved` and the status `waiting_for_approval`.
 - `POST /api/sessions/{id}/approvals/{approval_id}` with `{decision: allow | allow_session | deny}`.

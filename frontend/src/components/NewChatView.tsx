@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type AgentKind, type Effort, type GitInfo, type HubSettings, type LimitPolicy } from "../api";
+import { api, type AccessLevel, type AgentKind, type Effort, type GitInfo, type HubSettings, type LimitPolicy } from "../api";
 import { agentClass } from "./AgentBadge";
 import { sendWithFiles } from "../attachments";
 import { Composer } from "./Composer";
-import { AutoHandoffSwitch, FolderButton, ModelPicker, chatTitle } from "./ComposerControls";
+import { AccessPicker, AutoHandoffSwitch, FolderButton, ModelPicker, chatTitle } from "./ComposerControls";
 import { FolderPicker } from "./FolderPicker";
 import { localProblem, useLocalModels } from "./ModelSelect";
 
@@ -27,6 +27,8 @@ export function NewChatView({ settings, recentProjects, onCreated }: Props) {
   const [git, setGit] = useState<GitInfo | null>(null);
   // null: follow the Settings default.
   const [autoHandoff, setAutoHandoff] = useState<boolean | null>(null);
+  // null: the Settings default (sent as null, so a later change of the default applies to it).
+  const [access, setAccess] = useState<AccessLevel | null>(null);
   // Created, but its first message failed: a retry sends to it rather than creating another.
   const created = useRef<string | null>(null);
 
@@ -80,6 +82,8 @@ export function NewChatView({ settings, recentProjects, onCreated }: Props) {
         chain: null,
         limit_policy: !chaining || policy === defaultPolicy ? null : policy,
         use_worktree: worktree,
+        // The local model always works at Project; an earlier pick for another agent isn't kept for a later handoff.
+        access_level: agent === "ollama" ? null : access,
       });
       id = created.current = session.id;
     }
@@ -198,6 +202,14 @@ export function NewChatView({ settings, recentProjects, onCreated }: Props) {
               controls={
                 <>
                   <FolderButton path={projectPath} open={browsing} onToggle={() => setBrowsing(!browsing)} worktree={worktree} />
+                  <AccessPicker
+                    level={agent === "ollama" ? "project" : access}
+                    defaultLevel={agent === "ollama" ? null : (settings?.resolved_access_level ?? settings?.default_access_level ?? null)}
+                    disabled={agent === "ollama"}
+                    title={agent === "ollama" ? "The local model always works at Project: its tools stay in the folder." : undefined}
+                    hint="You can change it later under the text box."
+                    onChange={setAccess}
+                  />
                   {chaining && <AutoHandoffSwitch checked={auto} onChange={setAutoHandoff} />}
                 </>
               }
