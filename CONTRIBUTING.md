@@ -12,7 +12,9 @@ Thanks for helping. Multi-Agent Hub is a Windows desktop app; you need Windows 1
 
 ```powershell
 cd backend; uv sync; uv run pytest          # backend tests (fake Claude, Codex and Ollama)
+cd backend; uv run ruff check --fix; uv run ruff format   # backend lint and format
 cd frontend; npm ci; npm run typecheck; npm run build
+cd frontend; npx biome check --write .     # UI lint, format and import order
 cd frontend; npm run tauri dev              # the desktop app from source
 ```
 
@@ -20,8 +22,8 @@ cd frontend; npm run tauri dev              # the desktop app from source
 
 ## Pull requests
 
-- Branch off `staging` and open your pull request into **`staging`** (not `main`). CI runs the backend
-  tests on Windows, the UI typecheck and build, and the version check; it must pass before merging.
+- Branch off `staging` and open your pull request into **`staging`** (not `main`). CI runs ruff and the backend
+  tests on Windows, Biome, the UI typecheck and build, and the version check; it must pass before merging.
   Passing commits on `staging` reach `main` automatically. See `RELEASING.md`.
 - Add a line under **Unreleased** in `CHANGELOG.md` for anything a user would notice.
 - Schema changes need an Alembic migration (`uv run alembic revision --autogenerate -m "..."`) that only

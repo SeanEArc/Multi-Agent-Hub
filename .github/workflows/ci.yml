@@ -53,6 +53,11 @@ jobs:
       - name: Install
         # --locked fails if uv.lock is out of date with pyproject.toml.
         run: uv sync --locked
+      # Lint and format first: they take seconds, the tests about ten minutes.
+      - name: Lint (ruff)
+        run: uv run ruff check
+      - name: Format (ruff)
+        run: uv run ruff format --check
       - name: Test
         run: uv run pytest -q
 
@@ -73,6 +78,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      # Biome's lint, format and import-order checks; fails on any finding.
+      - run: npx biome ci .
       - run: npm run typecheck
       # Vite build only; the desktop installer is built by the release workflow.
       - run: npx vite build

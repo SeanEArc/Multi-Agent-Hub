@@ -6,6 +6,19 @@ Theme: a System/Light/Dark switch in Settings: `theme.ts` sets `data-theme` on `
 
 Stylesheet: `frontend/src/styles/` holds the one global stylesheet as 14 numbered slices, cut from the old `styles.css` (revision 10) without reordering, and `styles/index.css` imports them in order. Later rules override earlier ones and narrow-window media queries sit mid-file (slices 08, 10 and 14), so add rules to the slice for that part of the UI and never reorder the imports or move rules between slices without checking what they override. Theme tokens are in `01-theme.css`.
 
+## Lint
+
+Biome (`frontend/biome.jsonc`, pinned in `package.json`) formats and lints `src/` and checks import order; CI runs `npx biome ci .` and fails on any finding. Run `npx biome check --write .` before committing. Line endings are `auto` (CRLF on Windows, LF elsewhere, as git checks files out by default).
+
+Rules off for now, each because its fix would change what the app does and so needs its own reviewed change (revision 12 PR 1 left them for later):
+- `useExhaustiveDependencies` (27 hooks): adding a dependency changes when an effect runs; some effects deliberately key on an id only, others may be stale closures. Review each.
+- `noArrayIndexKey` (12): changing a key changes which components React keeps.
+- `noDescendingSpecificity` (16): fixing it means reordering CSS rules, which changes the cascade (see Stylesheet above).
+- Eight accessibility rules (19 sites: `role="switch"` without `aria-checked`, `role="group"` and table roles on `div`s, an `autoFocus`, a label without a control, click handlers without keys): each changes markup, roles or focus, so check it with the keyboard and a screen reader.
+- `noExplicitAny` (agent tool inputs and payloads are untyped JSON) and `noNonNullAssertion` (strict TypeScript already checks them): typing them is type work, not a lint fix.
+
+Suppressions in the code (`biome-ignore`) give their reason on the same line.
+
 ## Approvals and access (revision 7 PR 2)
 
 - **Approval cards** (`components/ApprovalCard.tsx`): `Transcript` renders each `approval_request` as `ApprovalCard`, matched with its `approval_resolved` by `approval_id` (so history after a reload renders the same). A card is live while the session is `working`/`waiting_for_approval` and no turn end follows it; live and unanswered it shows `title` (backticks as code), `reason`, the command, path, address or input in monospace (`ApprovalDetail`, from `detail`), and **Allow once**, **Allow for this session** (only when `choices` has `allow_session`; it names `detail.rule`, the hub's or Claude's one remembered rule) and **Deny**, posting `api.answerApproval` (`POST /sessions/{id}/approvals/{approval_id}`). Buttons stay disabled after a send until the resolution arrives; a 409 (already settled) just waits for it, any other error shows on the card. Answered, a card is one tool-row-style line (`ApprovalLine`): "You allowed", "You allowed for this session", "You denied", "Timed out" or "Denied when stopped", opening to the detail; an unanswered card that is no longer live (after a restart) says "Not answered" and has no buttons. Reviewer results (`by: reviewer`, no card) are `ReviewerLine`: "Codex's reviewer approved: low risk", the rationale on hover (`title`) and on click. A `question` with `paused: true` ends the turn as `TurnEnd` outcome `paused` showing its text. Cards use `var(--agent)` (`.approval-card` in `05-transcript.css`).

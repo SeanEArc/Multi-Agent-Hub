@@ -10,6 +10,7 @@ From `frontend/` (Node.js 22; Rust in `%USERPROFILE%\.cargo\bin`, only for the d
 npm ci                 # install locked dependencies
 npm run dev            # Vite on port 5173; run the backend separately (the Vite proxy adds the token)
 npm run typecheck      # tsc -b
+npx biome check --write .   # format, lint and sort imports (CI runs `npx biome ci .`)
 npm run build          # typecheck, then the production build
 npm run tauri dev      # desktop app: backend from source via uv run, Vite hot reload
 npm run tauri build    # PyInstaller bundle, UI, NSIS installer in src-tauri/target/release/bundle/nsis/
@@ -23,7 +24,7 @@ There are no UI unit tests: check UI changes with `npm run typecheck` and `npm r
 - **Styling:** use the theme tokens in `src/styles/01-theme.css`, and put new rules in the slice for that part of the UI (`src/styles/index.css` imports them in order; never reorder them); style agent-tinted parts with `var(--agent)` (set by `agentClass`), not `--accent`. Check light and dark themes and a narrow window.
 - **Links and security:** the shell allows navigation only inside the app; outside links go through `POST /api/links/open`. Don't loosen the Tauri CSP or navigation rules without a reason recorded in `docs/architecture/desktop.md` or `frontend.md`.
 - **Preview engines** (pdf.js, DOCX, XLSX) stay lazy-loaded chunks and are unmounted on close.
-- **Style:** two-space indentation, double-quoted strings, semicolons, strict TypeScript; `PascalCase` component files, `camelCase` helpers and hooks. Follow the surrounding code.
+- **Style:** Biome formats and lints (`biome.jsonc`; the rules turned off and why are in `docs/architecture/frontend.md`, "Lint"); strict TypeScript; `PascalCase` component files, `camelCase` helpers and hooks.
 
 ## Where to read before changing something
 
