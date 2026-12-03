@@ -775,7 +775,7 @@ def test_the_composer_allows_exactly_what_the_backend_allows() -> None:
     text_block = re.search(r"const TEXT = new Set\((.*?)\.split", source, re.S).group(1)
     text = set("".join(re.findall(r'"([^"]*)"', text_block)).split())
     assert text == {suffix[1:] for suffix in attachments_module.TEXT_EXTENSIONS}
-    names = set(re.findall(r'"([^"]+)"', re.search(r"const TEXT_NAMES = new Set\(\[(.*?)\]", source).group(1)))
+    names = set(re.findall(r'"([^"]+)"', re.search(r"const TEXT_NAMES = new Set\(\[(.*?)\]", source, re.S).group(1)))
     assert names == attachments_module.TEXT_NAMES
 
 
