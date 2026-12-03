@@ -12,8 +12,9 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 
-# One JSON line can hold a whole file or diff, far past asyncio's 64 KB default.
-STREAM_LIMIT = 16 * 1024 * 1024
+# One JSON line can hold a whole file or diff, far past asyncio's 64 KB default, or an MCP tool's image of up to 10 MB,
+# which Claude prints twice in one line as base64 (about 27 MB; revision 7 PR 3).
+STREAM_LIMIT = 64 * 1024 * 1024
 STDERR_CHUNK = 64 * 1024
 
 

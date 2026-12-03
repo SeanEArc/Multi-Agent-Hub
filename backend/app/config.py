@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     # The access level of a session that has none and no Settings default (revision 7): project, ask (default), auto
     # or full.
     access_level: AccessLevel = AccessLevel.ASK
+    # Seconds a Settings refresh of an agent's MCP tool list may take (the CLI starts and loads its MCP servers).
+    mcp_refresh_timeout: float = 60.0
     # Seconds an approval card may wait for the user's answer before the session pauses (0: wait forever).
     approval_timeout: float = 600.0
     # Claude's permission mode at the Project level (acceptEdits: file edits run without asking; anything else needing

@@ -186,10 +186,10 @@ def test_lines_that_are_not_json_objects_dont_disturb_the_turn(claude_log: Claud
     assert terminal(second).type is EventType.COMPLETED and len(claude_log.pids()) == 1
 
 
-@pytest.mark.parametrize("kilobytes, fits", [(3 * 1024, True), (17 * 1024, False)])
+@pytest.mark.parametrize("kilobytes, fits", [(3 * 1024, True), (65 * 1024, False)])
 def test_a_huge_stdout_line_is_read_or_ends_the_turn_cleanly(claude_log: ClaudeLog, tmp_path: Path, kilobytes: int,
                                                              fits: bool) -> None:
-    """Risk: one line past the runner's 16 MB stream limit. Below it the turn is normal; above it the turn ends
+    """Risk: one line past the runner's 64 MiB stream limit. Below it the turn is normal; above it the turn ends
     in an ERROR, the process is killed and the next message resumes in a new one (no hang, no leak)."""
     adapter = claude_adapter("ok", tmp_path)
 

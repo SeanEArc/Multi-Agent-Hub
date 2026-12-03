@@ -52,14 +52,16 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from app.adapters.base import AgentEvent, Decision, EventType, approval_request
+from app.adapters.base import AgentEvent, Decision, EventType, approval_request, prepared
 from app.adapters.claude_process import REQUEST_TIMEOUT, UNATTENDED, ClaudeProcess, ClaudeProcessError, Line
 from app.adapters.cli import NEEDS_INPUT_MARKER, CliAdapter, closed_cards, split_plan, stopped_event
 from app.adapters.diffs import claude_diffs
 from app.adapters.runner import Runner
 from app.files.attachments import Attachment, claude_blocks, with_files
 from app.files.documents import CLAUDE_RULES
-from app.models import AccessLevel, AgentKind
+from app.files.mcp_images import keep_images, replace_images
+from app.mcp_tools import McpListError, claude_init_list, claude_rules, claude_status_list
+from app.models import AccessLevel, AgentKind, McpToolList
 from app.skills import claude_capabilities
 
 # Wording of subscription-limit errors is not verified; rate_limit_event "rejected" is the primary signal.
@@ -101,6 +103,9 @@ GIT_COMMAND = re.compile(
 # An absolute folder on a drive (`C:\...`, `C:/...`): not relative to the shell's folder, `~`, or drive-relative `C:x`.
 ABSOLUTE = re.compile(r"[A-Za-z]:[\\/].*")
 FILE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+# Not shown in the transcript: Claude loading a deferred tool's definition (an MCP tool's, before its first call) acts
+# on nothing and needs no approval (revision 7 PR 3 probe).
+HIDDEN_TOOLS = {"ToolSearch"}
 # Revision 9: Claude has no image generator but draws with code; the hub draws SVG in the chat and HTML in its preview
 # pane, with scripts, outside resources and links turned off (frontend/src/visuals.ts). Only with an outputs folder.
 DRAWINGS_NOTE = (
@@ -218,6 +223,24 @@ class ClaudeAdapter(CliAdapter):
             args += ["--model", self.model]
         return self._stream(args, user_line(prompt), TurnParser())
 
+    async def mcp_tool_list(self, timeout: float) -> McpToolList:
+        """`initialize`, then `control_request mcp_status` (no user line, so no model turn) on a process of its own at
+        Project, not saved, killed when done. Only names and statuses are kept (`claude_status_list`): the answer also
+        holds each server's launch config."""
+        process = ClaudeProcess([*self._command, *self._args(["--no-session-persistence"], AccessLevel.PROJECT)],
+                                self.cwd, self.runner, self._env(), timeout)
+        try:
+            async with asyncio.timeout(timeout):
+                await process.start()
+                response = await process.request("mcp_status")
+        except TimeoutError:
+            raise McpListError(f"Claude didn't list its MCP servers within {timeout:g} seconds") from None
+        except (ClaudeProcessError, OSError) as exc:
+            raise McpListError(f"Claude couldn't list its MCP servers: {exc}") from None
+        finally:
+            await process.kill()
+        return claude_status_list(response)
+
     async def stop(self) -> None:
         """Interrupt the running turn (Claude stops its running command itself); kill the process tree if the turn
         doesn't end in a few seconds. The next message resumes the conversation in a new process."""
@@ -281,7 +304,8 @@ class ClaudeAdapter(CliAdapter):
                     yield stopped_event()
                     return
                 gone: list[bool] = []
-                async for event in self._follow(process, TurnParser(), gone if retry and not fresh else None):
+                async for event in self._follow(process, TurnParser(outputs=self._outputs()),
+                                                gone if retry and not fresh else None):
                     yield event
                 if not gone:
                     return
@@ -331,7 +355,7 @@ class ClaudeAdapter(CliAdapter):
                 await self._discard(kill=not process.alive)
         assert self._session_id is not None
         session = ["--session-id" if new or self._unsaved else "--resume", self._session_id]
-        process = ClaudeProcess([*self._command, *self._args(session)], self.cwd, self.runner, self._env(),
+        process = ClaudeProcess([*self._command, *self._args(session, mcp=True)], self.cwd, self.runner, self._env(),
                                 self.request_timeout, approvals=self.access_level in (AccessLevel.ASK, AccessLevel.AUTO))
         # Kept before it starts, so a stop can kill a start that hangs.
         self._process, self._launched, self._applied = process, launch, current
@@ -353,10 +377,18 @@ class ClaudeAdapter(CliAdapter):
 
     def _launch_settings(self) -> tuple[Any, ...]:
         """What only a new process can change: the access level's permission flags, the appended instructions, hub-doc's
-        allowed tools, the plugin folders and the environment (the outputs folder, hub-doc on PATH)."""
+        and the allowed MCP tools, the plugin folders and the environment (the outputs folder, hub-doc on PATH)."""
         toolkit = self.documents is not None and bool(self.documents.toolkit)
         return (tuple(self._permission_args(self.access_level)), self._instructions("Claude"), toolkit, tuple(map(str, self._refresh_plugins())),
-                tuple(sorted(self._env().items())))
+                tuple(sorted(self._env().items())), tuple(self._mcp_rules()))
+
+    def _mcp_rules(self) -> list[str]:
+        """The allowed MCP tools' `--allowedTools` rules (revision 7 PR 3); none at Full access, which asks nothing."""
+        return [] if self.access_level is AccessLevel.FULL else claude_rules(self.mcp_tools)
+
+    def _outputs(self) -> Path | None:
+        """Where images from MCP results are saved: the session's outputs folder."""
+        return self.documents.outputs if self.documents is not None else None
 
     def _settings(self) -> dict[str, Any]:
         """What the open process can change by control requests."""
@@ -394,7 +426,7 @@ class ClaudeAdapter(CliAdapter):
         still running on its own is followed to its end first, so this turn ends at its own `result`. What would start
         or end a turn (`init`, the result's outcome) is left out; the result's usage is kept."""
         lines, ended = process.waiting()
-        parser, events, open_turn = TurnParser(), [], False
+        parser, events, open_turn = TurnParser(outputs=self._outputs()), [], False
 
         async def take(line: Line) -> None:
             nonlocal open_turn
@@ -407,7 +439,7 @@ class ClaudeAdapter(CliAdapter):
                 open_turn = True
             elif isinstance(line, dict) and line.get("type") == "result":
                 open_turn = False
-            events.extend(e for e in self._take(process, parser, line) if e.type not in HELD_LEFT_OUT)
+            events.extend([await prepared(e) for e in self._take(process, parser, line) if e.type not in HELD_LEFT_OUT])
 
         for line in lines:
             await take(line)
@@ -435,7 +467,7 @@ class ClaudeAdapter(CliAdapter):
                 for event in events:
                     if event.type is EventType.APPROVAL_REQUEST and isinstance(line, dict):
                         self._approvals[event.data["approval_id"]] = (process, line)
-                    yield event
+                    yield await prepared(event)
                 if parser.finished:
                     break
         finally:
@@ -538,9 +570,9 @@ class ClaudeAdapter(CliAdapter):
                 return ["--permission-mode", "bypassPermissions", "--permission-prompts", "none"]
         return ["--permission-mode", self.permission_mode, "--permission-prompts", "none"]
 
-    def _args(self, session_args: list[str], level: AccessLevel | None = None) -> list[str]:
+    def _args(self, session_args: list[str], level: AccessLevel | None = None, mcp: bool = False) -> list[str]:
         """The launch flags of the session's process (or a one-off command's, always at Project: no one could answer
-        a request there), after the command itself."""
+        a request there), after the command itself. `mcp`: with the allowed MCP tools (the session's chat turns only)."""
         args = [
             "-p",
             "--input-format", "stream-json",
@@ -550,10 +582,13 @@ class ClaudeAdapter(CliAdapter):
             *self._permission_args(level or self.access_level),
             "--append-system-prompt", self._instructions("Claude"),
         ]
-        if self.documents is not None and self.documents.toolkit:
-            # The only program Claude's shell may run under the hub's settings, by its bare name (decided with
-            # the user; hub-doc itself refuses to write outside the outputs folder).
-            args += ["--allowedTools", *CLAUDE_RULES]
+        # The only program Claude's shell may run under the hub's settings, by its bare name (decided with the user;
+        # hub-doc itself refuses to write outside the outputs folder), and the MCP tools the user allowed in Settings.
+        # One variadic flag holds them all.
+        rules = [*(CLAUDE_RULES if self.documents is not None and self.documents.toolkit else ()),
+                 *(self._mcp_rules() if mcp else ())]
+        if rules:
+            args += ["--allowedTools", *rules]
         if self.model:
             args += ["--model", self.model]
         if self.effort:
@@ -753,9 +788,13 @@ def user_line(prompt: str, attachments: Sequence[Attachment] = ()) -> bytes:
 class TurnParser:
     """Turns Claude stream-json lines into shared AgentEvents for one turn."""
 
-    def __init__(self, save_session: bool = True) -> None:
+    def __init__(self, save_session: bool = True, outputs: Path | None = None) -> None:
         # False for a one-off run that isn't saved: its session id must not become the stint's.
         self.save_session = save_session
+        # The session's outputs folder: images MCP tools return are saved there (`app.files.mcp_images`).
+        self.outputs = outputs
+        self._tools: dict[str, str] = {}  # tool names by tool_use id
+        self._hidden: set[str] = set()  # ids of HIDDEN_TOOLS calls, whose results aren't shown either
         self.finished = False
         self.failed = False  # the result was an error (an interrupted turn's is `error_during_execution`)
         self._open: dict[str, None] = {}  # tool cards with no result yet, in order
@@ -802,6 +841,9 @@ class TurnParser:
                             # What Claude can use this turn, for the `/` menu; the orchestrator takes it
                             # out before saving the event (the raw line keeps it).
                             "capabilities": claude_capabilities(raw),
+                            # Its MCP servers and tools, for Settings' allow list (taken out before saving, too).
+                            "mcp_tools": (tools.model_dump(mode="json")
+                                          if (tools := claude_init_list(raw)) is not None else None),
                         },
                     )
                 ]
@@ -848,7 +890,10 @@ class TurnParser:
                 todos = (block.get("input") or {}).get("todos") or []
                 items = [{"text": t.get("content") or "", "status": t.get("status") or "pending"} for t in todos]
                 events.append(AgentEvent(EventType.PLAN, {"items": items}))
+            elif block.get("type") == "tool_use" and block.get("name") in HIDDEN_TOOLS:
+                self._hidden.add(block.get("id"))
             elif block.get("type") == "tool_use":
+                self._tools[block.get("id")] = block.get("name") or ""
                 events.append(
                     AgentEvent(
                         EventType.TOOL_USE,
@@ -863,19 +908,36 @@ class TurnParser:
         return events
 
     def _tool_results(self, raw: dict[str, Any]) -> list[AgentEvent]:
-        blocks = [block for block in _content_blocks(raw) if block.get("type") == "tool_result"]
-        events = [
-            AgentEvent(
-                EventType.TOOL_RESULT,
-                {
-                    "tool_use_id": block.get("tool_use_id"),
-                    "is_error": bool(block.get("is_error")),
-                    "content": _text_of(block.get("content")),
-                    "parent_tool_use_id": raw.get("parent_tool_use_id"),
-                },
-            )
-            for block in blocks
-        ]
+        blocks = [block for block in _content_blocks(raw)
+                  if block.get("type") == "tool_result" and block.get("tool_use_id") not in self._hidden]
+        events, mcp = [], []
+        for block in blocks:
+            tool = self._tools.get(block.get("tool_use_id") or "", "")
+            events.append(AgentEvent(EventType.TOOL_RESULT, {
+                "tool_use_id": block.get("tool_use_id"),
+                "is_error": bool(block.get("is_error")),
+                "content": _text_of(block.get("content")),
+                "parent_tool_use_id": raw.get("parent_tool_use_id"),
+            }))
+            if tool.startswith("mcp__"):
+                mcp.append((events[-1], block, tool.split("__")[-1]))
+        if mcp:
+            outputs = self.outputs
+
+            def save() -> None:
+                """The MCP results' images to the outputs folder (run off the event loop: `prepared`); their base64
+                leaves the line for notes, in the tool_result blocks and in `tool_use_result` (the line's copy of its
+                results, given every note in order)."""
+                every: list[str] = []
+                for event, block, tool in mcp:
+                    notes = keep_images(block.get("content"), tool, outputs)
+                    if notes:
+                        event.data["content"] = "\n".join(part for part in (event.data["content"], *notes) if part)
+                    every += notes
+                if every:
+                    replace_images(raw.get("tool_use_result"), every)
+
+            events[0].prepare = save
         # `tool_use_result` describes the message's one tool result; an edit's has the structured patch.
         if len(events) == 1 and (diffs := claude_diffs(raw.get("tool_use_result"))):
             events[0].data["diffs"] = diffs

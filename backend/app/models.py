@@ -1,10 +1,12 @@
+import hashlib
+import re
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import ConfigDict, field_validator, model_validator
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy import UniqueConstraint, false, func
 from sqlmodel import JSON, Column, Field, Session, SQLModel, col, select
@@ -575,6 +577,95 @@ class Setting(SQLModel, table=True):
 
 DEFAULT_CHAIN = [ChainEntry(agent=AgentKind.CLAUDE), ChainEntry(agent=AgentKind.CODEX), ChainEntry(agent=AgentKind.OLLAMA)]
 
+# Revision 7 PR 3: MCP server and tool names go onto a command line (`--allowedTools mcp__<server>__<tool>`, Codex's
+# `-c mcp_servers.<server>.tools.<tool>...`), so only these can be allowed; others are listed but can't be.
+MCP_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+MCP_NAME_LIMIT = 64  # characters (Claude's own limit for a whole MCP tool name is 64)
+MCP_ALLOW_LIMIT = 100  # allowed tools per agent: keeps Claude's command line far under Windows' 32,767 characters
+MCP_AGENTS = (AgentKind.CLAUDE, AgentKind.CODEX)  # the local model has no MCP
+MCP_TOOLS_KEY = "mcp_tools"  # the Setting row holding each agent's last tool list (written only by the hub)
+# Codex's own servers. codex-cli 0.164 refuses to start with an override for a server that isn't in the user's
+# config.toml ("invalid transport in `mcp_servers.codex_apps`", checked 2026-12-03), so their tools can't be allowed.
+CODEX_BUILT_IN = frozenset({"codex_apps", "codex_app", "cua_repl", "node_repl"})
+CODEX_BUILT_IN_REASON = "Codex's built-in server can't be pre-approved."
+
+
+def mcp_name_problem(name: Any) -> str | None:
+    """Why a server or tool name can't be allowed (one line), or None. Claude joins them as `mcp__<server>__<tool>`,
+    so `__` inside a name or `_` at its end could make two different tools one rule; a leading `-` reads as an
+    option on Codex's command line."""
+    if not isinstance(name, str) or not name:
+        return "it is empty"
+    if len(name) > MCP_NAME_LIMIT:
+        return f"it is longer than {MCP_NAME_LIMIT} characters"
+    if MCP_NAME.fullmatch(name) is None:
+        return "it has characters other than letters, digits, '_' and '-', or starts with '-'"
+    if "__" in name or name.endswith("_"):
+        return "it has '__' or ends in '_', which Claude's mcp__server__tool names can't tell apart"
+    return None
+
+
+def mcp_name_ok(name: Any) -> bool:
+    return mcp_name_problem(name) is None
+
+
+class McpToolRef(SQLModel):
+    """One allowed MCP tool: its server's name and its own, exactly as the agent lists them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    server: str
+    tool: str
+
+    @field_validator("server", "tool")
+    @classmethod
+    def _command_line_safe(cls, value: str) -> str:
+        if problem := mcp_name_problem(value):
+            raise ValueError(f"{value!r} can't be allowed: {problem}")
+        return value
+
+
+class McpAllowList(SQLModel):
+    """The MCP tools each agent may run without asking (revision 7 PR 3), empty by default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claude: list[McpToolRef] = Field(default_factory=list)
+    codex: list[McpToolRef] = Field(default_factory=list)
+
+    @field_validator("claude", "codex")
+    @classmethod
+    def _at_most(cls, value: list[McpToolRef]) -> list[McpToolRef]:
+        if len(value) > MCP_ALLOW_LIMIT:
+            raise ValueError(f"At most {MCP_ALLOW_LIMIT} MCP tools can be allowed per agent; untick some first.")
+        return value
+
+    @field_validator("codex")
+    @classmethod
+    def _not_built_in(cls, value: list[McpToolRef]) -> list[McpToolRef]:
+        if any(entry.server in CODEX_BUILT_IN for entry in value):
+            raise ValueError(CODEX_BUILT_IN_REASON)
+        return value
+
+
+class McpToolRow(SQLModel):
+    name: str
+    allowable: bool
+    reason: str | None = None  # why it can't be allowed (one line), when it can't
+
+
+class McpServerRow(SQLModel):
+    name: str
+    status: str | None = None  # Claude's status (connected, failed, needs-auth) or Codex's auth status
+    tools: list[McpToolRow] = Field(default_factory=list)
+
+
+class McpToolList(SQLModel):
+    """What an agent's CLI last reported: server names, statuses and tool names only (never a server's config, URL,
+    headers, descriptions or schemas)."""
+
+    servers: list[McpServerRow] = Field(default_factory=list)
+
 
 class HubSettings(SQLModel):
     # Off: a usage limit stops the session and waits for the user; no other agent takes over.
@@ -593,6 +684,10 @@ class HubSettings(SQLModel):
     local_model: str | None = None
     # The access level of a session that doesn't choose one (revision 7 PR 2). None: HUB_ACCESS_LEVEL.
     default_access_level: AccessLevel | None = None
+    # The MCP tools each agent may run without asking (revision 7 PR 3): Claude gets `--allowedTools
+    # mcp__<server>__<tool>`, Codex `-c mcp_servers.<server>.tools.<tool>.approval_mode="approve"`, in chat turns below
+    # Full access. Empty by default.
+    mcp_allowed_tools: McpAllowList = Field(default_factory=McpAllowList)
 
 
 class HubSettingsRead(HubSettings):
@@ -601,11 +696,70 @@ class HubSettingsRead(HubSettings):
     is ignored, like any unknown key."""
 
     resolved_access_level: AccessLevel
+    # Read-only, like `resolved_access_level`: each agent's last MCP tool list (None until one was seen), written only
+    # by a refresh (`POST /settings/mcp-tools/{agent}/refresh`) and Claude's session `init`.
+    mcp_tools: dict[str, McpToolList | None] = Field(default_factory=dict)
 
 
 def load_hub_settings(db: Session) -> HubSettings:
     stored = {row.key: row.value for row in db.exec(select(Setting))}
+    if "mcp_allowed_tools" in stored:
+        stored["mcp_allowed_tools"] = _usable_allow_list(stored["mcp_allowed_tools"])
     return HubSettings.model_validate(stored)
+
+
+def _usable_allow_list(value: Any) -> dict[str, list[dict[str, str]]]:
+    """A stored allow list without any entry the API would refuse (an older or edited database): never a 500, and
+    such a name never reaches a command line."""
+    value = value if isinstance(value, dict) else {}
+    return {agent.value: [{"server": e["server"], "tool": e["tool"]} for e in value.get(agent.value) or []
+                          if isinstance(e, dict) and mcp_name_ok(e.get("server")) and mcp_name_ok(e.get("tool"))
+                          and not (agent is AgentKind.CODEX and e.get("server") in CODEX_BUILT_IN)][:MCP_ALLOW_LIMIT]
+            for agent in MCP_AGENTS}
+
+
+def allowed_mcp_tools(db: Session, agent: AgentKind) -> list[tuple[str, str]]:
+    """The (server, tool) pairs `agent` may run without asking (empty for the local model). For Codex, once a tool
+    list is stored, only servers it shows: an override for a server since removed from config.toml would stop Codex
+    from starting."""
+    if agent not in MCP_AGENTS:
+        return []
+    pairs = [(e.server, e.tool) for e in getattr(load_hub_settings(db).mcp_allowed_tools, agent.value)]
+    listed = load_mcp_tools(db).get(agent.value) if agent is AgentKind.CODEX else None
+    if listed is not None:
+        servers = {s.name for s in listed.servers}
+        pairs = [(server, tool) for server, tool in pairs if server in servers]
+    return pairs
+
+
+def load_mcp_tools(db: Session) -> dict[str, McpToolList | None]:
+    row = db.get(Setting, MCP_TOOLS_KEY)
+    stored = row.value if row is not None and isinstance(row.value, dict) else {}
+    lists: dict[str, McpToolList | None] = {}
+    for agent in MCP_AGENTS:
+        try:
+            lists[agent.value] = McpToolList.model_validate(stored[agent.value]) if stored.get(agent.value) else None
+        except ValueError:
+            lists[agent.value] = None
+    return lists
+
+
+def mcp_list_stamp(db: Session, agent: AgentKind | None) -> str | None:
+    """A fingerprint of `agent`'s stored tool list (None when there is none)."""
+    listed = load_mcp_tools(db).get(agent.value) if agent in MCP_AGENTS else None
+    return None if listed is None else hashlib.sha256(listed.model_dump_json().encode()).hexdigest()[:16]
+
+
+def save_mcp_tools(db: Session, agent: AgentKind, tools: McpToolList) -> None:
+    """Remember an agent's tool list (skipped when nothing changed, as Claude's `init` comes every turn)."""
+    row = db.get(Setting, MCP_TOOLS_KEY)
+    stored = dict(row.value) if row is not None and isinstance(row.value, dict) else {}
+    value = tools.model_dump(mode="json")
+    if stored.get(agent.value) == value:
+        return
+    stored[agent.value] = value
+    db.merge(Setting(key=MCP_TOOLS_KEY, value=stored))
+    db.commit()
 
 
 def default_access_level(db: Session) -> AccessLevel:

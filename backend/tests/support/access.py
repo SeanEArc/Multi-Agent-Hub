@@ -120,3 +120,11 @@ def last_question(client: TestClient, session_id: str) -> str:
     questions = of_type(client, session_id, "question")
     assert questions, [(e["type"], e["payload"]) for e in events(client, session_id)]
     return questions[-1].get("text") or ""
+
+
+def no_violations(claude_log: Any = None, codex_log: Any = None) -> None:
+    """Neither fake received anything the real CLI would refuse (their `violations()` logs)."""
+    if claude_log is not None:
+        assert claude_log.violations() == []
+    if codex_log is not None:
+        assert codex_log.violations() == []

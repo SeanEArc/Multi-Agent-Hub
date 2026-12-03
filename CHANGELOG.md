@@ -11,6 +11,11 @@ workflow uses that section as the release notes and refuses a tag without one. S
 ## [Unreleased]
 
 ### Added
+- MCP tools in Settings: each agent's MCP servers and tools (a **Refresh** asks Claude Code or Codex without sending a
+  prompt; Claude's list also updates as you use it), and an allow list of tools Claude or Codex may run without an
+  approval card, off by default. Codex's built-in servers are listed collapsed and can't be allowed; tools whose names can't go safely on
+  a command line are shown but can't be allowed. Pictures an MCP tool returns (PNG, JPEG, GIF, WebP up to 10 MB)
+  are saved to the session's files and shown in the chat like other pictures agents make.
 - Approval cards in the chat: when an agent asks to do something outside the project, a card shows what it wants,
   why, and the command or path, with **Allow once**, **Allow for this session** and **Deny**; answered cards fold
   to one line saying who answered, and Codex's reviewer decisions (Auto) show as a small line. A waiting card

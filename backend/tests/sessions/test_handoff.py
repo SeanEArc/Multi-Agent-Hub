@@ -81,6 +81,8 @@ def test_global_settings_apply_to_sessions_without_their_own(client: TestClient,
         "limit_policy": "auto",
         "progress_layout": "panel",
         "local_model": None,
+        "mcp_allowed_tools": {"claude": [], "codex": []},
+        "mcp_tools": {"claude": None, "codex": None},
     }
     saved = client.put("/api/settings", json={"default_chain": CODEX_THEN_CLAUDE, "limit_policy": "ask"})
     assert saved.json()["limit_policy"] == "ask"
