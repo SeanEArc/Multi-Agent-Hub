@@ -130,8 +130,10 @@ def hub_doc_exe() -> str:
         return override
     found = shutil.which("hub-doc", path=str(Path(sys.executable).parent))
     if not found:
-        pytest.fail("hub-doc isn't installed: add `[project.scripts] hub-doc = \"...\"` to backend/pyproject.toml "
-                    "and run `uv sync` (or set HUB_DOC_EXE to a built hub-doc.exe).")
+        pytest.fail(
+            'hub-doc isn\'t installed: add `[project.scripts] hub-doc = "..."` to backend/pyproject.toml '
+            "and run `uv sync` (or set HUB_DOC_EXE to a built hub-doc.exe)."
+        )
     return found
 
 
@@ -157,7 +159,9 @@ def office_fakes(tmp_path: Path) -> Iterator[Path]:
 
 
 @pytest.fixture
-def wired(engine: Engine, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[WiredHub]:
+def wired(
+    engine: Engine, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[WiredHub]:
     base = tmp_path_factory.mktemp("wired")
     attachments = base / "attachments"
     attachments.mkdir()

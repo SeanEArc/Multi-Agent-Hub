@@ -61,35 +61,46 @@ def build_summary_prompt(
         sections.append("## The task (the user's first message)\n\n" + clip(user_messages[0], MAX_MESSAGE))
     later = user_messages[1:][-LAST_USER_MESSAGES:]
     if later:
-        sections.append("## Later messages from the user, oldest first\n\n" + "\n\n".join(
-            f"- {clip(m, MAX_MESSAGE)}" for m in later
-        ))
+        sections.append(
+            "## Later messages from the user, oldest first\n\n"
+            + "\n\n".join(f"- {clip(m, MAX_MESSAGE)}" for m in later)
+        )
     if attached := session_attachments(events):
         sections.append("## Files the user attached\n\n" + "\n".join(f"- {a.name}" for a in attached[-20:]))
-    sections.append("## Agents, in order\n\n" + "\n".join(
-        f"- {AGENT_NAMES[s.agent]}" + (f" ({REASONS[s.reason]})" if s.reason in REASONS else "")
-        for s in stints
-    ))
+    sections.append(
+        "## Agents, in order\n\n"
+        + "\n".join(
+            f"- {AGENT_NAMES[s.agent]}" + (f" ({REASONS[s.reason]})" if s.reason in REASONS else "") for s in stints
+        )
+    )
     if plan:
         marks = {"completed": "[x]", "in_progress": "[ ] (in progress)", "pending": "[ ]"}
-        sections.append("## The current agent's plan\n\n" + "\n".join(
-            f"- {marks.get(item.status, '[ ]')} {item.text}" for item in plan
-        ))
+        sections.append(
+            "## The current agent's plan\n\n"
+            + "\n".join(f"- {marks.get(item.status, '[ ]')} {item.text}" for item in plan)
+        )
     if agent_messages:
-        sections.append("## Latest messages from the agents, oldest first\n\n" + "\n\n---\n\n".join(
-            f"{AGENT_NAMES[agent]}:\n\n{clip(text, MAX_MESSAGE)}" for agent, text in agent_messages[-LAST_AGENT_MESSAGES:]
-        ))
+        sections.append(
+            "## Latest messages from the agents, oldest first\n\n"
+            + "\n\n---\n\n".join(
+                f"{AGENT_NAMES[agent]}:\n\n{clip(text, MAX_MESSAGE)}"
+                for agent, text in agent_messages[-LAST_AGENT_MESSAGES:]
+            )
+        )
     sections.append("## How the last turn ended\n\n" + _last_turn(events))
     if files:
         sections.append("## Files edited\n\n" + "\n".join(f"- {f}" for f in files))
     if commands:
-        sections.append(f"## Last commands run (up to {LAST_COMMANDS})\n\n" + "\n".join(
-            f"- `{clip(c, 200)}`" for c in commands[-LAST_COMMANDS:]
-        ))
+        sections.append(
+            f"## Last commands run (up to {LAST_COMMANDS})\n\n"
+            + "\n".join(f"- `{clip(c, 200)}`" for c in commands[-LAST_COMMANDS:])
+        )
     if git is not None:
         parts = ["## Git", "`git status --short`:\n\n```\n" + (git.status.strip("\n") or "(clean)") + "\n```"]
         if git.diff_stat.strip():
-            parts.append("Changes on this session's branch (`git diff --stat`):\n\n```\n" + git.diff_stat.strip() + "\n```")
+            parts.append(
+                "Changes on this session's branch (`git diff --stat`):\n\n```\n" + git.diff_stat.strip() + "\n```"
+            )
         if git.diff.strip():
             diff = git.diff.strip()
             if len(diff) > MAX_DIFF:

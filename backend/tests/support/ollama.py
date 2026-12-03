@@ -9,8 +9,9 @@ from support.fake_ollama import MODEL, FakeOllama
 
 
 def adapter(tmp_path: Path, fake: FakeOllama, native_session_id: str | None = None, **kwargs) -> OllamaAdapter:
-    return OllamaAdapter(tmp_path, MODEL, native_session_id, history_dir=tmp_path / "history",
-                         transport=fake.transport, **kwargs)
+    return OllamaAdapter(
+        tmp_path, MODEL, native_session_id, history_dir=tmp_path / "history", transport=fake.transport, **kwargs
+    )
 
 
 def saved_messages(tmp_path: Path, conversation_id: str) -> list[dict]:

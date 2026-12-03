@@ -57,11 +57,7 @@ def list_folders(path: str | None = None, show_hidden: bool = False) -> FolderLi
     folder = folder.resolve()
 
     try:
-        children = [
-            entry
-            for entry in os.scandir(folder)
-            if _is_dir(entry) and (show_hidden or not _is_hidden(entry))
-        ]
+        children = [entry for entry in os.scandir(folder) if _is_dir(entry) and (show_hidden or not _is_hidden(entry))]
     except PermissionError:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Can't open this folder") from None
 
@@ -84,8 +80,9 @@ async def git_info(path: str) -> GitInfo:
     repo = await repo_info(folder)
     if repo is None:
         return GitInfo(is_repo=False)
-    return GitInfo(is_repo=True, root=str(repo.root), branch=repo.branch, has_commits=repo.head is not None,
-                   changes=repo.changes)
+    return GitInfo(
+        is_repo=True, root=str(repo.root), branch=repo.branch, has_commits=repo.head is not None, changes=repo.changes
+    )
 
 
 def _is_dir(entry: os.DirEntry) -> bool:

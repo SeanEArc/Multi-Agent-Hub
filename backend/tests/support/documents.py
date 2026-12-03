@@ -43,15 +43,18 @@ class HubDoc:
         if self.outputs is not None:
             environment["HUB_DOC_OUTPUTS"] = str(self.outputs)
         environment.update(env or {})
-        done = subprocess.run([self.exe, *map(str, args)], capture_output=True, env=environment, timeout=TIMEOUT,
-                              stdin=subprocess.DEVNULL)
+        done = subprocess.run(
+            [self.exe, *map(str, args)], capture_output=True, env=environment, timeout=TIMEOUT, stdin=subprocess.DEVNULL
+        )
         stdout = done.stdout.decode("utf-8", "replace")
         stderr = done.stderr.decode("utf-8", "replace")
         try:
             data = json.loads(stdout)
         except json.JSONDecodeError:
-            pytest.fail(f"hub-doc {' '.join(map(str, args))} didn't reply with one JSON object (exit {done.returncode})"
-                        f"\nstdout: {stdout[-2000:]!r}\nstderr: {stderr[-2000:]!r}")
+            pytest.fail(
+                f"hub-doc {' '.join(map(str, args))} didn't reply with one JSON object (exit {done.returncode})"
+                f"\nstdout: {stdout[-2000:]!r}\nstderr: {stderr[-2000:]!r}"
+            )
         assert isinstance(data, dict) and isinstance(data.get("ok"), bool), stdout[-2000:]
         # Exit code and reply agree.
         assert (done.returncode == 0) == data["ok"], f"exit {done.returncode} with ok={data['ok']}: {stdout[-1000:]}"
@@ -65,7 +68,9 @@ class HubDoc:
         return self.run("xlsx", "check", file, env=env)
 
     def xlsx_read(self, file: Path, sheet: str | None = None, cells: str | None = None) -> Reply:
-        return self.run("xlsx", "read", file, *(["--sheet", sheet] if sheet else []), *(["--range", cells] if cells else []))
+        return self.run(
+            "xlsx", "read", file, *(["--sheet", sheet] if sheet else []), *(["--range", cells] if cells else [])
+        )
 
     def xlsx_edit(self, file: Path, out: object, cells: dict[str, str]) -> Reply:
         sets = [arg for address, value in cells.items() for arg in ("--set", f"{address}={value}")]
@@ -122,8 +127,13 @@ def fingerprint(path: Path) -> dict:
             zone = Path(f"{path}:Zone.Identifier").read_text(encoding="ascii")
         except OSError:
             zone = None
-    return {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "size": info.st_size,
-            "mtime": info.st_mtime_ns, "read_only": not (info.st_mode & stat.S_IWRITE), "zone": zone}
+    return {
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "size": info.st_size,
+        "mtime": info.st_mtime_ns,
+        "read_only": not (info.st_mode & stat.S_IWRITE),
+        "zone": zone,
+    }
 
 
 def png_size(data: bytes) -> tuple[int, int]:
@@ -156,8 +166,15 @@ class Held:
     def __init__(self, path: Path, share: int) -> None:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.CreateFileW.restype = ctypes.c_void_p
-        kernel32.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
-                                         ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        kernel32.CreateFileW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+        ]
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         self._kernel32 = kernel32
         self.handle = kernel32.CreateFileW(str(path), GENERIC_READ, share, None, OPEN_EXISTING, 0, None)

@@ -74,13 +74,20 @@ class ClaudeLog:
 
     def controls(self, subtype: str | None = None, pid: int | None = None) -> list[dict[str, Any]]:
         """The `request` of each control request the hub sent, optionally of one subtype."""
-        return [m["request"] for m in self.received(pid) if m.get("type") == "control_request"
-                and (subtype is None or (m.get("request") or {}).get("subtype") == subtype)]
+        return [
+            m["request"]
+            for m in self.received(pid)
+            if m.get("type") == "control_request"
+            and (subtype is None or (m.get("request") or {}).get("subtype") == subtype)
+        ]
 
     def kinds(self, pid: int) -> list[str]:
         """What the hub sent one process, in order: "user" or the control request's subtype."""
-        return ["user" if m.get("type") == "user" else (m.get("request") or {}).get("subtype", m.get("type"))
-                for m in self.received(pid) if m.get("type") in ("user", "control_request")]
+        return [
+            "user" if m.get("type") == "user" else (m.get("request") or {}).get("subtype", m.get("type"))
+            for m in self.received(pid)
+            if m.get("type") in ("user", "control_request")
+        ]
 
     def exits(self, pid: int) -> list[int]:
         """Exit codes the fake logged itself (none when it was killed)."""
@@ -92,8 +99,13 @@ class ClaudeLog:
 
     def can_use_tool(self) -> list[dict[str, Any]]:
         """Every `can_use_tool` control request the fake sent, as the whole line {type, request_id, request}."""
-        return [e["msg"] for e in self.entries() if e["kind"] == "send" and e["msg"].get("type") == "control_request"
-                and (e["msg"].get("request") or {}).get("subtype") == "can_use_tool"]
+        return [
+            e["msg"]
+            for e in self.entries()
+            if e["kind"] == "send"
+            and e["msg"].get("type") == "control_request"
+            and (e["msg"].get("request") or {}).get("subtype") == "can_use_tool"
+        ]
 
     def answers(self) -> list[dict[str, Any]]:
         """Every `control_response` line the hub wrote, whole, in order."""

@@ -131,17 +131,37 @@ def test_a_turn_waiting_for_approval_ends_paused_after_a_crash(engine: Engine, t
     still unanswered and ends the turn paused, naming the first one."""
     init_db(engine)
     with Session(engine) as db:
-        db.add(AgentSession(id="s1", title="x", project_path=str(tmp_path),
-                            status=SessionStatus.WAITING_FOR_APPROVAL))
+        db.add(AgentSession(id="s1", title="x", project_path=str(tmp_path), status=SessionStatus.WAITING_FOR_APPROVAL))
         stint = Stint(session_id="s1", seq=1, agent=AgentKind.CODEX, reason=StintReason.NEW)
         db.add(stint)
         db.commit()
-        cards = [{"approval_id": aid, "agent": "codex", "kind": "command", "title": f"Run `{command}`",
-                  "choices": ["allow", "deny"]} for aid, command in (("a1", "git push"), ("a2", "git tag"), ("a3", "x"))]
-        db.add_all([SessionEvent(session_id="s1", stint_id=stint.id, agent=AgentKind.CODEX, type="approval_request",
-                                 payload=card) for card in cards])
-        db.add(SessionEvent(session_id="s1", stint_id=stint.id, agent=AgentKind.CODEX, type="approval_resolved",
-                            payload={"approval_id": "a1", "decision": "allow", "by": "user"}))
+        cards = [
+            {
+                "approval_id": aid,
+                "agent": "codex",
+                "kind": "command",
+                "title": f"Run `{command}`",
+                "choices": ["allow", "deny"],
+            }
+            for aid, command in (("a1", "git push"), ("a2", "git tag"), ("a3", "x"))
+        ]
+        db.add_all(
+            [
+                SessionEvent(
+                    session_id="s1", stint_id=stint.id, agent=AgentKind.CODEX, type="approval_request", payload=card
+                )
+                for card in cards
+            ]
+        )
+        db.add(
+            SessionEvent(
+                session_id="s1",
+                stint_id=stint.id,
+                agent=AgentKind.CODEX,
+                type="approval_resolved",
+                payload={"approval_id": "a1", "decision": "allow", "by": "user"},
+            )
+        )
         db.commit()
 
     with make_client(create_app(engine, fake_adapter_factory, token=TEST_TOKEN)) as client:
@@ -149,7 +169,9 @@ def test_a_turn_waiting_for_approval_ends_paused_after_a_crash(engine: Engine, t
         events = client.get("/api/sessions/s1/events").json()
         resolved = [e["payload"] for e in events if e["type"] == "approval_resolved"][1:]
         assert [(r["approval_id"], r["decision"], r["by"]) for r in resolved] == [
-            ("a2", "deny", "timeout"), ("a3", "deny", "timeout")]
+            ("a2", "deny", "timeout"),
+            ("a3", "deny", "timeout"),
+        ]
         assert events[-1]["type"] == "question"
         assert events[-1]["payload"]["text"] == "Paused: Codex asked to run `git tag`. Send a message to continue."
         assert client.post("/api/sessions/s1/approvals/a2", json={"decision": "allow"}).status_code == 409
@@ -193,7 +215,9 @@ def test_stream_endpoint_replays_saved_events(client: TestClient, tmp_path: Path
     last_id = client.get(f"/api/sessions/{session_id}/events").json()[1]["id"]
 
     # The stream never ends on its own, so read just the first few SSE frames.
-    with client.stream("GET", f"/api/sessions/{session_id}/stream", headers={"Last-Event-ID": str(last_id)}) as response:
+    with client.stream(
+        "GET", f"/api/sessions/{session_id}/stream", headers={"Last-Event-ID": str(last_id)}
+    ) as response:
         assert response.headers["content-type"].startswith("text/event-stream")
         frames = []
         for line in response.iter_lines():

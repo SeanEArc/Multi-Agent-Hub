@@ -29,8 +29,9 @@ def load_dump(path: Path):
     raw = engine.raw_connection()
     try:
         # The dump lists tables alphabetically, so child rows can come before their parent table exists.
-        raw.driver_connection.executescript("PRAGMA foreign_keys=OFF;\n" + path.read_text(encoding="utf-8")
-                                            + "\nPRAGMA foreign_keys=ON;")
+        raw.driver_connection.executescript(
+            "PRAGMA foreign_keys=OFF;\n" + path.read_text(encoding="utf-8") + "\nPRAGMA foreign_keys=ON;"
+        )
     finally:
         raw.close()
     return engine
@@ -39,8 +40,9 @@ def load_dump(path: Path):
 def row_counts(engine) -> dict[str, int]:
     tables = set(inspect(engine).get_table_names())
     with engine.connect() as connection:
-        return {t: connection.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar_one()
-                for t in HISTORY_TABLES if t in tables}
+        return {
+            t: connection.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar_one() for t in HISTORY_TABLES if t in tables
+        }
 
 
 def test_there_is_a_release_db() -> None:
@@ -104,8 +106,12 @@ def test_backup_copies_an_old_database_and_keeps_only_the_newest(tmp_path: Path,
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, first)
-        connection.execute(text("INSERT INTO sessions (id, title, project_path, agent, status, created_at, updated_at) "
-                                "VALUES ('s1', 't', '.', 'claude', 'ready', '2026-01-01', '2026-01-01')"))
+        connection.execute(
+            text(
+                "INSERT INTO sessions (id, title, project_path, agent, status, created_at, updated_at) "
+                "VALUES ('s1', 't', '.', 'claude', 'ready', '2026-01-01', '2026-01-01')"
+            )
+        )
     folder = tmp_path / "backups"
     folder.mkdir()
     for i in range(6):

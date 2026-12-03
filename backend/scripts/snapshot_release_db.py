@@ -19,34 +19,86 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session
 
 from app.db import init_db, make_engine
-from app.models import (AgentKind, AgentSession, AgentSummary, HubSettings, SessionEvent, SessionStatus, Stint,
-                        StintReason, Worktree, save_hub_settings)
+from app.models import (
+    AgentKind,
+    AgentSession,
+    AgentSummary,
+    HubSettings,
+    SessionEvent,
+    SessionStatus,
+    Stint,
+    StintReason,
+    Worktree,
+    save_hub_settings,
+)
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "release_dbs"
 T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 
 
 def fill(db: Session) -> None:
-    project = AgentSession(id="project-session", title="Fix the parser", project_path=r"C:\work\repo",
-                           status=SessionStatus.COMPLETED, chain=[{"agent": "claude"}, {"agent": "codex"}],
-                           created_at=T0, updated_at=T0)
-    chat = AgentSession(id="chat-session", title="Question", project_path=r"C:\hub\chats\chat-session",
-                        chat=True, created_at=T0, updated_at=T0)
+    project = AgentSession(
+        id="project-session",
+        title="Fix the parser",
+        project_path=r"C:\work\repo",
+        status=SessionStatus.COMPLETED,
+        chain=[{"agent": "claude"}, {"agent": "codex"}],
+        created_at=T0,
+        updated_at=T0,
+    )
+    chat = AgentSession(
+        id="chat-session",
+        title="Question",
+        project_path=r"C:\hub\chats\chat-session",
+        chat=True,
+        created_at=T0,
+        updated_at=T0,
+    )
     db.add_all([project, chat])
     db.flush()
 
-    claude = Stint(session_id=project.id, seq=1, agent=AgentKind.CLAUDE, model="claude-opus-5-5", effort="high",
-                   native_session_id="claude-native", reason=StintReason.NEW, started_at=T0,
-                   ended_at=T0 + timedelta(minutes=5))
-    codex = Stint(session_id=project.id, seq=2, agent=AgentKind.CODEX, native_session_id="codex-thread",
-                  reason=StintReason.LIMIT, brief="Task: fix the parser\n\ncontinue", started_at=T0)
-    chat_stint = Stint(session_id=chat.id, seq=1, agent=AgentKind.OLLAMA, model="qwen3.5:9b-q4_K_M",
-                       native_session_id="local-uuid", reason=StintReason.NEW, started_at=T0)
+    claude = Stint(
+        session_id=project.id,
+        seq=1,
+        agent=AgentKind.CLAUDE,
+        model="claude-opus-5-5",
+        effort="high",
+        native_session_id="claude-native",
+        reason=StintReason.NEW,
+        started_at=T0,
+        ended_at=T0 + timedelta(minutes=5),
+    )
+    codex = Stint(
+        session_id=project.id,
+        seq=2,
+        agent=AgentKind.CODEX,
+        native_session_id="codex-thread",
+        reason=StintReason.LIMIT,
+        brief="Task: fix the parser\n\ncontinue",
+        started_at=T0,
+    )
+    chat_stint = Stint(
+        session_id=chat.id,
+        seq=1,
+        agent=AgentKind.OLLAMA,
+        model="qwen3.5:9b-q4_K_M",
+        native_session_id="local-uuid",
+        reason=StintReason.NEW,
+        started_at=T0,
+    )
     db.add_all([claude, codex, chat_stint])
     db.flush()
 
-    db.add(Worktree(session_id=project.id, repo_path=r"C:\work\repo", path=r"C:\hub\worktrees\repo-12345678",
-                    branch="hub/fix-the-parser-12345678", base_commit="0" * 40, created_at=T0))
+    db.add(
+        Worktree(
+            session_id=project.id,
+            repo_path=r"C:\work\repo",
+            path=r"C:\hub\worktrees\repo-12345678",
+            branch="hub/fix-the-parser-12345678",
+            base_commit="0" * 40,
+            created_at=T0,
+        )
+    )
     events = [
         (project, claude, "user_message", {"text": "Fix the parser"}),
         (project, claude, "message", {"text": "Looking at it."}),
@@ -58,10 +110,26 @@ def fill(db: Session) -> None:
         (chat, chat_stint, "message", {"text": "A second checkout of the same repository."}),
     ]
     for i, (session, stint, kind, payload) in enumerate(events):
-        db.add(SessionEvent(session_id=session.id, stint_id=stint.id, agent=stint.agent, type=kind,
-                            payload=payload, created_at=T0 + timedelta(seconds=i)))
-    db.add(AgentSummary(session_id=project.id, agent=AgentKind.CODEX, text="Parser fixed.", tokens=120,
-                        last_event_id=6, created_at=T0))
+        db.add(
+            SessionEvent(
+                session_id=session.id,
+                stint_id=stint.id,
+                agent=stint.agent,
+                type=kind,
+                payload=payload,
+                created_at=T0 + timedelta(seconds=i),
+            )
+        )
+    db.add(
+        AgentSummary(
+            session_id=project.id,
+            agent=AgentKind.CODEX,
+            text="Parser fixed.",
+            tokens=120,
+            last_event_id=6,
+            created_at=T0,
+        )
+    )
     save_hub_settings(db, HubSettings())
     db.commit()
 

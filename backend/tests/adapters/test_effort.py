@@ -63,13 +63,34 @@ def test_handoff_carries_effort_to_codex(client: TestClient, tmp_path: Path) -> 
 
 
 def test_codex_efforts_come_from_the_cache(tmp_path: Path) -> None:
-    (tmp_path / "models_cache.json").write_text(json.dumps({"models": [
-        {"slug": "gpt-a", "visibility": "list", "default_reasoning_level": "medium", "supported_reasoning_levels": [
-            {"effort": "ultra"}, {"effort": "max"}, {"effort": "high"}, {"effort": "low"}, {"effort": "medium"}]},
-        {"slug": "gpt-c", "visibility": "list", "default_reasoning_level": "max",
-         "supported_reasoning_levels": [{"effort": "xhigh"}, {"effort": "max"}]},
-        {"slug": "gpt-b", "visibility": "list"},
-    ]}), encoding="utf-8")
+    (tmp_path / "models_cache.json").write_text(
+        json.dumps(
+            {
+                "models": [
+                    {
+                        "slug": "gpt-a",
+                        "visibility": "list",
+                        "default_reasoning_level": "medium",
+                        "supported_reasoning_levels": [
+                            {"effort": "ultra"},
+                            {"effort": "max"},
+                            {"effort": "high"},
+                            {"effort": "low"},
+                            {"effort": "medium"},
+                        ],
+                    },
+                    {
+                        "slug": "gpt-c",
+                        "visibility": "list",
+                        "default_reasoning_level": "max",
+                        "supported_reasoning_levels": [{"effort": "xhigh"}, {"effort": "max"}],
+                    },
+                    {"slug": "gpt-b", "visibility": "list"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
     # Lowest first, only Codex's four (max and ultra left out); a model without levels isn't listed (the
     # catalog gives it the four), and a default the hub doesn't offer becomes None.
     assert read_codex_efforts(tmp_path) == {"gpt-a": (["low", "medium", "high"], "medium"), "gpt-c": (["xhigh"], None)}
@@ -100,7 +121,8 @@ def test_codex_never_gets_max(client: TestClient, tmp_path: Path) -> None:
     assert client.get(f"/api/sessions/{session_id}").json()["effort"] == "xhigh"
     # The built-in Codex list (no cache) offers the four.
     assert {tuple(m["efforts"]) for m in client.get("/api/models").json()["codex"]} == {
-        ("low", "medium", "high", "xhigh")}
+        ("low", "medium", "high", "xhigh")
+    }
 
 
 def test_local_model_ignores_an_effort_change(client: TestClient, tmp_path: Path) -> None:

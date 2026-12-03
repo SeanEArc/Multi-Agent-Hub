@@ -140,13 +140,23 @@ class AgentAdapter(ABC):
         """The agent's own session id, once known, so the task can be resumed."""
 
 
-def approval_request(agent: AgentKind, kind: str, title: str, detail: dict[str, Any], reason: str | None,
-                     remembered: bool) -> AgentEvent:
+def approval_request(
+    agent: AgentKind, kind: str, title: str, detail: dict[str, Any], reason: str | None, remembered: bool
+) -> AgentEvent:
     """An APPROVAL_REQUEST with a new id. `remembered`: the agent keeps "allow for this session", so it is offered."""
     choices = ["allow", "allow_session", "deny"] if remembered else ["allow", "deny"]
-    return AgentEvent(EventType.APPROVAL_REQUEST, {
-        "approval_id": uuid.uuid4().hex, "agent": agent, "kind": kind, "title": clip(title, 200),
-        "detail": clip(detail), "reason": clip(reason) if reason else None, "choices": choices})
+    return AgentEvent(
+        EventType.APPROVAL_REQUEST,
+        {
+            "approval_id": uuid.uuid4().hex,
+            "agent": agent,
+            "kind": kind,
+            "title": clip(title, 200),
+            "detail": clip(detail),
+            "reason": clip(reason) if reason else None,
+            "choices": choices,
+        },
+    )
 
 
 def clip(value: Any, limit: int = CLIP) -> Any:

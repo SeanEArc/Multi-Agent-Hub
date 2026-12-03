@@ -10,7 +10,20 @@ from httpx2 import AsyncBaseTransport
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
-from app.api import attachments as attachment_routes, folders, health, links, local, models, office as office_routes, outputs as output_routes, sessions, settings as hub_settings, skills as skill_routes, usage
+from app.api import (
+    attachments as attachment_routes,
+    folders,
+    health,
+    links,
+    local,
+    models,
+    office as office_routes,
+    outputs as output_routes,
+    sessions,
+    settings as hub_settings,
+    skills as skill_routes,
+    usage,
+)
 from app.model_list import default_codex_home
 from app.files.attachments import AttachmentStore
 from app.auth import HostOriginMiddleware, load_or_create_token, require_caller
@@ -57,11 +70,16 @@ def create_app(
     skills = SkillLibrary(skills_dir or settings.skills_dir, claude_home=claude_home, codex_home=codex_home)
     attachments = AttachmentStore(attachments_dir or settings.attachments_dir)
     # Microsoft Office (Word page images and Compare) and the hub-doc toolkit agents get on their PATH.
-    office = OfficeDetector(office_command, office_timeout,
-                            enabled=office_command is not None or settings.office_check)
+    office = OfficeDetector(office_command, office_timeout, enabled=office_command is not None or settings.office_check)
     toolkit = DocumentToolkit(tools_bin or settings.tools_bin, office=office)
-    orchestrator = Orchestrator(engine, adapter_factory, simulate_limit=set(settings.simulate_limit),
-                                skills=skills, attachments=attachments, documents=toolkit)
+    orchestrator = Orchestrator(
+        engine,
+        adapter_factory,
+        simulate_limit=set(settings.simulate_limit),
+        skills=skills,
+        attachments=attachments,
+        documents=toolkit,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

@@ -28,8 +28,9 @@ FOUND, NOT_FOUND, CHECKING = "found", "not found", "checking"
 
 
 class OfficeDetector:
-    def __init__(self, command: Sequence[str] | None = None, timeout: float = CHECK_TIMEOUT,
-                 enabled: bool = True) -> None:
+    def __init__(
+        self, command: Sequence[str] | None = None, timeout: float = CHECK_TIMEOUT, enabled: bool = True
+    ) -> None:
         # Tests replace the script with a fake; the time limit and the cleanup still apply.
         self.command = list(command) if command else None
         self.timeout = timeout
@@ -49,8 +50,14 @@ class OfficeDetector:
         return self.status == FOUND
 
     def snapshot(self) -> dict[str, Any]:
-        return {"status": self.status, "version": self.version, "word": self.word, "excel": self.excel,
-                "error": self.error, "checked_at": self.checked_at}
+        return {
+            "status": self.status,
+            "version": self.version,
+            "word": self.word,
+            "excel": self.excel,
+            "error": self.error,
+            "checked_at": self.checked_at,
+        }
 
     def start(self) -> None:
         """Start a check in the background (at startup)."""
@@ -76,7 +83,7 @@ class OfficeDetector:
         if task is not None and not task.done():
             try:
                 await asyncio.wait_for(asyncio.shield(task), 5)
-            except (TimeoutError, asyncio.CancelledError, Exception):
+            except TimeoutError, asyncio.CancelledError, Exception:
                 pass
 
     async def _check(self) -> dict[str, Any]:
@@ -126,8 +133,12 @@ class OfficeDetector:
         with tempfile.TemporaryDirectory(prefix="hub-office-", ignore_cleanup_errors=True) as folder:
             sample = Path(folder) / "check.docx"
             _write_sample(sample)
-            command = script_command("check", In=str(sample), Out=str(Path(folder) / "check.pdf"),
-                                     ExcelOut=str(Path(folder) / "check-excel.pdf"))
+            command = script_command(
+                "check",
+                In=str(sample),
+                Out=str(Path(folder) / "check.pdf"),
+                ExcelOut=str(Path(folder) / "check-excel.pdf"),
+            )
             return self._start(OfficeRun(command, self.timeout))
 
 

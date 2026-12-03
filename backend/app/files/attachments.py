@@ -50,8 +50,14 @@ SIZE_CAPS = {
     "csv": 10 * MB,
     "text": 5 * MB,
 }
-KIND_NAMES = {"image": "image", "pdf": "PDF", "word": "Word document", "excel": "Excel workbook", "csv": "CSV file",
-              "text": "text file"}
+KIND_NAMES = {
+    "image": "image",
+    "pdf": "PDF",
+    "word": "Word document",
+    "excel": "Excel workbook",
+    "csv": "CSV file",
+    "text": "text file",
+}
 DOCUMENT_TYPES: dict[str, tuple[str, str]] = {
     ".png": ("image", "image/png"),
     ".jpg": ("image", "image/jpeg"),
@@ -65,12 +71,84 @@ DOCUMENT_TYPES: dict[str, tuple[str, str]] = {
     ".csv": ("csv", "text/csv"),
 }
 TEXT_EXTENSIONS = {
-    ".txt", ".md", ".markdown", ".rst", ".log", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".ini", ".cfg",
-    ".conf", ".env", ".xml", ".html", ".htm", ".css", ".scss", ".less", ".js", ".mjs", ".cjs", ".jsx", ".ts",
-    ".tsx", ".py", ".pyi", ".ipynb", ".rs", ".go", ".java", ".kt", ".kts", ".swift", ".c", ".h", ".cc", ".cpp",
-    ".hpp", ".cs", ".fs", ".vb", ".rb", ".php", ".pl", ".lua", ".r", ".scala", ".sh", ".bash", ".zsh", ".ps1",
-    ".psm1", ".bat", ".cmd", ".sql", ".graphql", ".proto", ".gradle", ".tf", ".hcl", ".vue", ".svelte", ".dart",
-    ".ex", ".exs", ".erl", ".hs", ".clj", ".elm", ".tex", ".bib", ".diff", ".patch", ".tsv", ".csproj", ".sln",
+    ".txt",
+    ".md",
+    ".markdown",
+    ".rst",
+    ".log",
+    ".json",
+    ".jsonl",
+    ".yaml",
+    ".yml",
+    ".toml",
+    ".ini",
+    ".cfg",
+    ".conf",
+    ".env",
+    ".xml",
+    ".html",
+    ".htm",
+    ".css",
+    ".scss",
+    ".less",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".py",
+    ".pyi",
+    ".ipynb",
+    ".rs",
+    ".go",
+    ".java",
+    ".kt",
+    ".kts",
+    ".swift",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".hpp",
+    ".cs",
+    ".fs",
+    ".vb",
+    ".rb",
+    ".php",
+    ".pl",
+    ".lua",
+    ".r",
+    ".scala",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".ps1",
+    ".psm1",
+    ".bat",
+    ".cmd",
+    ".sql",
+    ".graphql",
+    ".proto",
+    ".gradle",
+    ".tf",
+    ".hcl",
+    ".vue",
+    ".svelte",
+    ".dart",
+    ".ex",
+    ".exs",
+    ".erl",
+    ".hs",
+    ".clj",
+    ".elm",
+    ".tex",
+    ".bib",
+    ".diff",
+    ".patch",
+    ".tsv",
+    ".csproj",
+    ".sln",
 }
 TEXT_NAMES = {"dockerfile", "makefile", "license", "readme", ".gitignore", ".gitattributes", ".editorconfig"}
 # Magic bytes: an upload must be what its extension says.
@@ -142,7 +220,9 @@ def classify(name: str) -> tuple[str, str]:
         return "text", "text/plain"
     raise AttachmentError(
         f"{name}: this file type can't be attached. Allowed: images (PNG, JPEG, GIF, WebP), PDF, Word (.docx), "
-        "Excel (.xlsx, .xls), CSV, and text or code files.", 415)
+        "Excel (.xlsx, .xls), CSV, and text or code files.",
+        415,
+    )
 
 
 def safe_name(name: str) -> str:
@@ -151,8 +231,14 @@ def safe_name(name: str) -> str:
     base = Path(name.replace("\\", "/")).name.strip().strip(".")
     base = re.sub(r'[<>:"/\\|?*,\x00-\x1f]', "_", base)
     stem, suffix = os.path.splitext(base)
-    if stem.upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
-                        *(f"LPT{i}" for i in range(1, 10))}:
+    if stem.upper() in {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }:
         stem = f"_{stem}"
     stem = stem[: MAX_NAME - len(suffix)] or "file"
     return stem + suffix
@@ -187,8 +273,9 @@ class AttachmentStore:
             return legacy
         return folder
 
-    async def save(self, session_id: str, name: str, chunks: AsyncIterator[bytes],
-                   declared_size: int | None = None) -> Attachment:
+    async def save(
+        self, session_id: str, name: str, chunks: AsyncIterator[bytes], declared_size: int | None = None
+    ) -> Attachment:
         """Stream an upload to disk within its type's size cap, check it, and make its text copy."""
         name = Path((name or "").replace("\\", "/")).name.strip()
         if not name:
@@ -218,12 +305,14 @@ class AttachmentStore:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        attachment = Attachment(id=attachment_id, name=name, mime=mime, size=size, path=str(path.resolve()),
-                                text_path=None, kind=kind)
+        attachment = Attachment(
+            id=attachment_id, name=name, mime=mime, size=size, path=str(path.resolve()), text_path=None, kind=kind
+        )
         if kind in TEXT_COPY_KINDS:
             copy = await make_text_copy(kind, path)
-            attachment = replace(attachment, text_path=str(copy.path) if copy.path else None, pages=copy.pages,
-                                 note=copy.error)
+            attachment = replace(
+                attachment, text_path=str(copy.path) if copy.path else None, pages=copy.pages, note=copy.error
+            )
         mark_from_elsewhere(path)
         # Read-only, so an agent (Claude edits files without asking, and the folder is one of its --add-dir
         # folders) can't change the user's original or the text copy by accident. The metadata stays writable.
@@ -260,8 +349,15 @@ class AttachmentStore:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        attachment = Attachment(id=attachment_id, name=path.name, mime=mime, size=path.stat().st_size,
-                                path=str(path.resolve()), text_path=None, kind=kind)
+        attachment = Attachment(
+            id=attachment_id,
+            name=path.name,
+            mime=mime,
+            size=path.stat().st_size,
+            path=str(path.resolve()),
+            text_path=None,
+            kind=kind,
+        )
         mark_from_elsewhere(path)
         make_read_only(path)
         self._write_meta(folder, attachment, sent=True)
@@ -320,7 +416,7 @@ class AttachmentStore:
                         age_from = meta.stat().st_mtime
                     else:
                         age_from = folder.stat().st_mtime
-                except (OSError, ValueError):
+                except OSError, ValueError:
                     continue
                 if age_from < cutoff and remove_tree(folder):
                     removed += 1
@@ -354,7 +450,7 @@ class AttachmentStore:
         try:
             meta = json.loads((self.session_dir(session_id) / attachment_id / META_FILE).read_text(encoding="utf-8"))
             attachment = Attachment.from_json(meta)  # TypeError/AttributeError: not the hub's metadata
-        except (OSError, ValueError, TypeError, AttributeError):
+        except OSError, ValueError, TypeError, AttributeError:
             raise AttachmentError(f"Unknown attachment {attachment_id!r}.", 404) from None
         return attachment, bool(meta.get("sent"))
 
@@ -435,8 +531,12 @@ def claude_block_ok(attachment: Attachment) -> bool:
     API's document limits (its page count must be known)."""
     if attachment.is_image:
         return True
-    return (attachment.kind == "pdf" and attachment.pages is not None and attachment.pages <= PDF_BLOCK_PAGES
-            and _sent_bytes(attachment) <= PDF_BLOCK_BYTES)
+    return (
+        attachment.kind == "pdf"
+        and attachment.pages is not None
+        and attachment.pages <= PDF_BLOCK_PAGES
+        and _sent_bytes(attachment) <= PDF_BLOCK_BYTES
+    )
 
 
 def claude_blocks(attachments: Sequence[Attachment]) -> list[Attachment]:
@@ -461,8 +561,13 @@ def _sent_bytes(attachment: Attachment) -> int:
     return min(encoded, IMAGE_SENT_BYTES) if attachment.is_image else encoded
 
 
-def with_files(prompt: str, attachments: Sequence[Attachment], attached: Collection[str] = (),
-               inline_text: bool = False, note: str | None = None) -> str:
+def with_files(
+    prompt: str,
+    attachments: Sequence[Attachment],
+    attached: Collection[str] = (),
+    inline_text: bool = False,
+    note: str | None = None,
+) -> str:
     """The prompt followed by a list of the attachments: each one's path and text copy, and whether it already
     came with the message in the agent's own form (`attached`, by id). With `inline_text` (the local model, which
     can't open a PDF itself) the text copies, and text files themselves, follow in full, within a size budget."""
@@ -538,4 +643,3 @@ def _listing(folder: Path) -> list[Path]:
     except OSError as exc:
         log.warning("Skipped %s while cleaning up attachments: %s", folder, exc)
         return []
-

@@ -66,10 +66,19 @@ def stopped_event() -> AgentEvent:
 
 def closed_cards(tool_use_ids: Sequence[str]) -> list[AgentEvent]:
     """Results for tool cards a stopped turn left open (no result will come), as errors marked `stopped`."""
-    return [AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": tool_use_id, "is_error": True,
-                                               "content": "Stopped before it finished",
-                                               "parent_tool_use_id": None, "stopped": True})
-            for tool_use_id in tool_use_ids]
+    return [
+        AgentEvent(
+            EventType.TOOL_RESULT,
+            {
+                "tool_use_id": tool_use_id,
+                "is_error": True,
+                "content": "Stopped before it finished",
+                "parent_tool_use_id": None,
+                "stopped": True,
+            },
+        )
+        for tool_use_id in tool_use_ids
+    ]
 
 
 def agent_env(documents: DocumentAccess | None) -> dict[str, str]:

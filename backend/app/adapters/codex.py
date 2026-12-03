@@ -59,8 +59,15 @@ from typing import Any
 
 from app.adapters import codex_commands
 from app.adapters.base import AgentAdapter, AgentEvent, Decision, EventType, approval_request, prepared
-from app.adapters.cli import (NEEDS_INPUT_MARKER, PLAN_MARKER, agent_env, agent_instructions, closed_cards,
-                              split_plan, stopped_event)
+from app.adapters.cli import (
+    NEEDS_INPUT_MARKER,
+    PLAN_MARKER,
+    agent_env,
+    agent_instructions,
+    closed_cards,
+    split_plan,
+    stopped_event,
+)
 from app.adapters.codex_server import REQUEST_TIMEOUT, AppServer, AppServerError
 from app.adapters.diffs import file_diff, hunks
 from app.adapters.runner import HostRunner, Runner
@@ -76,37 +83,46 @@ log = logging.getLogger(__name__)
 # ships in a per-platform package next to it.
 NPM_NATIVE_BINARIES = [
     Path("node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"),
-    Path("node_modules/@openai/codex/node_modules/@openai/codex-win32-arm64/vendor/aarch64-pc-windows-msvc/bin/codex.exe"),
+    Path(
+        "node_modules/@openai/codex/node_modules/@openai/codex-win32-arm64/vendor/aarch64-pc-windows-msvc/bin/codex.exe"
+    ),
 ]
 # Codex runs commands through PowerShell; show the command itself, not the wrapper. The command
 # is double-quoted, or single-quoted with each ' inside written as ''.
 POWERSHELL_WRAPPER = re.compile(
     r"""^"?[^"]*powershell(?:\.exe)?"? -Command (?:"(?P<double>.*)"|'(?P<single>.*)')$""", re.IGNORECASE | re.DOTALL
 )
-TOOL_NAMES = {"commandExecution": "Shell", "fileChange": "Edit", "webSearch": "WebSearch",
-              "imageGeneration": "GenerateImage"}
+TOOL_NAMES = {
+    "commandExecution": "Shell",
+    "fileChange": "Edit",
+    "webSearch": "WebSearch",
+    "imageGeneration": "GenerateImage",
+}
 TOOL_ITEMS = {*TOOL_NAMES, "mcpToolCall"}
 MCP_PAGES = 100  # `mcpServerStatus/list` pages read at most (a refresh), in case a cursor never ends
 # Shown when Codex wouldn't start with the allowed MCP tools (codex-cli 0.164 exits with "invalid transport in
 # `mcp_servers.<name>`" for a server that isn't in its config.toml) and the turn ran without them.
-REFUSED_NOTE = ("Codex wouldn't start with the MCP tools allowed in Settings (a server that is no longer in its "
-                "config.toml?), so this turn runs without them: they ask as usual. Press Refresh for Codex under MCP "
-                "tools in Settings to update the list.")
+REFUSED_NOTE = (
+    "Codex wouldn't start with the MCP tools allowed in Settings (a server that is no longer in its "
+    "config.toml?), so this turn runs without them: they ask as usual. Press Refresh for Codex under MCP "
+    "tools in Settings to update the list."
+)
 # Where Codex saves the images it generates, inside CODEX_HOME. The hub copies only files from there.
 IMAGES_FOLDER = "generated_images"
 # Developer instructions: the hub shows each generated image itself, so Codex needn't copy it into the outputs folder
 # (the user saw it twice: once as the image, once as the copy).
-IMAGES_NOTE = ("Images you make with your image generation tool appear in the user's chat by themselves, and "
-               "Multi-Agent Hub keeps a copy of each. Don't copy them into the outputs folder or the project unless "
-               "the user asks for a file there.")
+IMAGES_NOTE = (
+    "Images you make with your image generation tool appear in the user's chat by themselves, and "
+    "Multi-Agent Hub keeps a copy of each. Don't copy them into the outputs folder or the project unless "
+    "the user asks for a file there."
+)
 PLAN_STATUS = {"inProgress": "in_progress", "completed": "completed", "pending": "pending"}
 # Usage windows by length in minutes, named like Claude's so the UI meter labels them.
 WINDOW_NAMES = {300: "five_hour", 10080: "seven_day"}
 USAGE_LIMIT = "usageLimitExceeded"
 IDLE_TIMEOUT = 900.0  # HUB_CODEX_IDLE_TIMEOUT
 STOP_GRACE = 3.0  # how long a stop waits for an interrupted turn to end before killing the server
-NO_SKILLS = ("No skills from Multi-Agent Hub are on now: ignore the hub skills listed earlier in this "
-             "conversation.")
+NO_SKILLS = "No skills from Multi-Agent Hub are on now: ignore the hub skills listed earlier in this conversation."
 # Approvals (revision 7): each request's answer, by method and decision. Never an exec-policy or network-rule
 # amendment, and never an MCP `persist: "always"` (both write the user's Codex config).
 DECISIONS = {"allow": "accept", "allow_session": "acceptForSession", "deny": "decline"}
@@ -235,8 +251,12 @@ class CodexAdapter(AgentAdapter):
                     yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't start the turn: {exc}"})
                 return
             self._skills_sent = skills
-            parser = TurnParser(self._session_id or "", (reply.get("turn") or {}).get("id") or "", self.images_dir,
-                                self.documents.outputs if self.documents is not None else None)
+            parser = TurnParser(
+                self._session_id or "",
+                (reply.get("turn") or {}).get("id") or "",
+                self.images_dir,
+                self.documents.outputs if self.documents is not None else None,
+            )
             self._running = (parser.thread, parser.turn)
             async for event in self._follow(server, parser):
                 yield event
@@ -256,8 +276,9 @@ class CodexAdapter(AgentAdapter):
                 await server.start()
                 cursor = None
                 for _ in range(MCP_PAGES):
-                    reply = await server.request("mcpServerStatus/list", _without_none({
-                        "detail": "toolsAndAuthOnly", "cursor": cursor}))
+                    reply = await server.request(
+                        "mcpServerStatus/list", _without_none({"detail": "toolsAndAuthOnly", "cursor": cursor})
+                    )
                     pages.append(reply.get("data") if isinstance(reply.get("data"), list) else [])
                     cursor = reply.get("nextCursor")
                     if not isinstance(cursor, str) or not cursor:
@@ -277,12 +298,22 @@ class CodexAdapter(AgentAdapter):
         try:
             try:
                 await server.start()
-                started = await server.request("thread/start", {
-                    **self._thread_settings("read-only", instructions), "ephemeral": True})
+                started = await server.request(
+                    "thread/start", {**self._thread_settings("read-only", instructions), "ephemeral": True}
+                )
                 thread = (started.get("thread") or {}).get("id") or ""
-                reply = await server.request("turn/start", _without_none({
-                    "threadId": thread, "input": [_text(prompt)], "model": self.model, "approvalPolicy": "never",
-                    "sandboxPolicy": {"type": "readOnly"}}))
+                reply = await server.request(
+                    "turn/start",
+                    _without_none(
+                        {
+                            "threadId": thread,
+                            "input": [_text(prompt)],
+                            "model": self.model,
+                            "approvalPolicy": "never",
+                            "sandboxPolicy": {"type": "readOnly"},
+                        }
+                    ),
+                )
             except (AppServerError, OSError) as exc:
                 yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't start the summary: {exc}"})
                 return
@@ -319,8 +350,10 @@ class CodexAdapter(AgentAdapter):
         elif not exited:
             yield AgentEvent(EventType.ERROR, {"message": "Codex interrupted the turn"})
         else:
-            yield AgentEvent(EventType.ERROR, {"message": f"Codex's app server exited with code {code} before the "
-                                                          "turn finished", "stderr": stderr})
+            yield AgentEvent(
+                EventType.ERROR,
+                {"message": f"Codex's app server exited with code {code} before the turn finished", "stderr": stderr},
+            )
 
     @staticmethod
     def _stopped() -> AgentEvent:
@@ -338,8 +371,9 @@ class CodexAdapter(AgentAdapter):
         server, running = self._server, self._running
         if server is not None and running is not None:
             with contextlib.suppress(AppServerError):
-                await server.request("turn/interrupt", {"threadId": running[0], "turnId": running[1]},
-                                     timeout=STOP_GRACE)
+                await server.request(
+                    "turn/interrupt", {"threadId": running[0], "turnId": running[1]}, timeout=STOP_GRACE
+                )
             deadline = time.monotonic() + STOP_GRACE
             while self._busy and self._running == running and time.monotonic() < deadline:
                 await asyncio.sleep(0.05)
@@ -349,8 +383,11 @@ class CodexAdapter(AgentAdapter):
 
     async def answer_approval(self, approval_id: str, decision: Decision) -> None:
         server, request = self._approvals.pop(approval_id)
-        answers = MCP_ANSWERS if request.get("method") == "mcpServer/elicitation/request" else {
-            key: {"decision": value} for key, value in DECISIONS.items()}
+        answers = (
+            MCP_ANSWERS
+            if request.get("method") == "mcpServer/elicitation/request"
+            else {key: {"decision": value} for key, value in DECISIONS.items()}
+        )
         await server.respond(request.get("id"), answers[decision])
 
     async def close(self) -> None:
@@ -407,12 +444,16 @@ class CodexAdapter(AgentAdapter):
             self._refused_args = None  # a Refresh stored a new tool list since: try the allow list again
         if overrides and overrides == self._refused_args:
             overrides = []  # refused at the last start; tried again once the allow list or the tool list changes
-        if self._server is not None and (not self._server.alive or self._server_args != overrides or (
-                self._loaded_on is self._server and self._loaded_search != self._web_search())):
+        if self._server is not None and (
+            not self._server.alive
+            or self._server_args != overrides
+            or (self._loaded_on is self._server and self._loaded_search != self._web_search())
+        ):
             await self._discard()
         if self._server is None:
-            server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout,
-                               args=overrides)
+            server = AppServer(
+                self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout, args=overrides
+            )
             try:
                 await server.start()
                 if overrides:
@@ -424,12 +465,15 @@ class CodexAdapter(AgentAdapter):
                 named = any(f"mcp_servers.{name}" in server.startup_error for name in override_servers(overrides))
                 if not overrides or (isinstance(exc, AppServerError) and not named):
                     raise
-                log.warning("Codex wouldn't start with the MCP allow list, starting without it: %s",
-                            server.startup_error[-300:] or exc)
+                log.warning(
+                    "Codex wouldn't start with the MCP allow list, starting without it: %s",
+                    server.startup_error[-300:] or exc,
+                )
                 self._refused_args, self._refused_stamp, self._refused_note = overrides, self.mcp_list_stamp, True
                 overrides = []
-                server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents),
-                                   self.request_timeout)
+                server = AppServer(
+                    self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout
+                )
                 await server.start()
             self._server, self._server_args = server, overrides
         return self._server
@@ -455,12 +499,16 @@ class CodexAdapter(AgentAdapter):
             if not thread:
                 raise AppServerError("Codex didn't start a thread")
             self._session_id, self._loaded_on, self._loaded_search = thread, server, self._web_search()
-            return [AgentEvent(EventType.STARTED, _without_none({"session_id": thread, "model": reply.get("model")}),
-                               raw=reply)]
+            return [
+                AgentEvent(
+                    EventType.STARTED, _without_none({"session_id": thread, "model": reply.get("model")}), raw=reply
+                )
+            ]
         if self._loaded_on is server:
             return []
-        reply = await server.request("thread/resume", {"threadId": self._session_id, "excludeTurns": True,
-                                                       **self._thread_settings()})
+        reply = await server.request(
+            "thread/resume", {"threadId": self._session_id, "excludeTurns": True, **self._thread_settings()}
+        )
         self._loaded_on, self._loaded_search = server, self._web_search()
         return [AgentEvent(EventType.MODEL, {"model": reply["model"]})] if reply.get("model") else []
 
@@ -468,13 +516,19 @@ class CodexAdapter(AgentAdapter):
         """`thread/start` and `thread/resume` params. A one-off thread (a summary or review, with its own `sandbox`)
         asks nothing; the session's thread gets its access level's (Auto and Full access also search the web live)."""
         level = AccessLevel.PROJECT if sandbox is not None else self.access_level
-        return _without_none({
-            "cwd": str(self.cwd), "model": self.model, **_approvals(level), "sandbox": sandbox or self._sandbox_mode(),
-            "config": {"web_search": search} if (search := self._web_search(level)) else None,
-            # Fixed for the session (a thread keeps its first ones): HEADLESS_PROMPT, the outputs folder, hub-doc and
-            # how generated images reach the user.
-            "developerInstructions": instructions or f"{agent_instructions(self.documents, 'Codex')}\n\n{IMAGES_NOTE}",
-        })
+        return _without_none(
+            {
+                "cwd": str(self.cwd),
+                "model": self.model,
+                **_approvals(level),
+                "sandbox": sandbox or self._sandbox_mode(),
+                "config": {"web_search": search} if (search := self._web_search(level)) else None,
+                # Fixed for the session (a thread keeps its first ones): HEADLESS_PROMPT, the outputs folder, hub-doc and
+                # how generated images reach the user.
+                "developerInstructions": instructions
+                or f"{agent_instructions(self.documents, 'Codex')}\n\n{IMAGES_NOTE}",
+            }
+        )
 
     def _turn_params(self, text: str, attachments: Sequence[Attachment]) -> tuple[dict[str, Any], str]:
         """`turn/start`'s params, and the skills block they bring Codex up to date with.
@@ -488,9 +542,16 @@ class CodexAdapter(AgentAdapter):
             items.append(_text(skills or NO_SKILLS))
         items.append(_text(with_files(text, attachments, attached={a.id for a in images})))
         items += [{"type": "localImage", "path": a.path} for a in images]
-        params = _without_none({"threadId": self._session_id, "input": items, "model": self.model,
-                                "effort": self.effort, **_approvals(self.access_level),
-                                "sandboxPolicy": self._sandbox_policy()})
+        params = _without_none(
+            {
+                "threadId": self._session_id,
+                "input": items,
+                "model": self.model,
+                "effort": self.effort,
+                **_approvals(self.access_level),
+                "sandboxPolicy": self._sandbox_policy(),
+            }
+        )
         return params, skills
 
     def _sandbox_policy(self) -> dict[str, Any]:
@@ -503,9 +564,13 @@ class CodexAdapter(AgentAdapter):
         if sandbox == "danger-full-access":
             return {"type": "dangerFullAccess"}
         roots = [str(self.documents.outputs)] if self.documents is not None else []
-        return {"type": "workspaceWrite", "writableRoots": roots, "networkAccess": False,
-                "excludeTmpdirEnvVar": False, "excludeSlashTmp": False}
-
+        return {
+            "type": "workspaceWrite",
+            "writableRoots": roots,
+            "networkAccess": False,
+            "excludeTmpdirEnvVar": False,
+            "excludeSlashTmp": False,
+        }
 
     def _web_search(self, level: AccessLevel | None = None) -> str | None:
         """Auto and Full access search the web live; the others leave Codex's default (`cached`)."""
@@ -529,20 +594,31 @@ def approval_card(method: str, params: dict[str, Any], item: dict[str, Any] | No
     reason = params.get("reason") or params.get("message")
     if method == "item/commandExecution/requestApproval":
         command = _unwrap_shell(params.get("command") or (item or {}).get("command") or "")
-        return approval_request(AgentKind.CODEX, "command", f"Run `{command}`",
-                                {"command": command, "cwd": params.get("cwd")}, reason, True)
+        return approval_request(
+            AgentKind.CODEX, "command", f"Run `{command}`", {"command": command, "cwd": params.get("cwd")}, reason, True
+        )
     if method == "item/fileChange/requestApproval":
         paths = [c.get("path") for c in (item or {}).get("changes") or [] if isinstance(c, dict) and c.get("path")]
         title = f"Change {', '.join(paths)}" if paths else "Change files"
-        return approval_request(AgentKind.CODEX, "file_change", title,
-                                {"paths": paths, "grant_root": params.get("grantRoot")}, reason, True)
+        return approval_request(
+            AgentKind.CODEX, "file_change", title, {"paths": paths, "grant_root": params.get("grantRoot")}, reason, True
+        )
     meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
     tool = (item or {}).get("tool") or ""
     persist = meta.get("persist")
     remembered = persist == "session" or (isinstance(persist, list) and "session" in persist)
-    return approval_request(AgentKind.CODEX, "mcp", f"Use {tool or 'a tool'} from {params.get('serverName')}",
-                            {"server": params.get("serverName"), "tool": tool,
-                             "input": meta.get("tool_params") or (item or {}).get("arguments")}, reason, remembered)
+    return approval_request(
+        AgentKind.CODEX,
+        "mcp",
+        f"Use {tool or 'a tool'} from {params.get('serverName')}",
+        {
+            "server": params.get("serverName"),
+            "tool": tool,
+            "input": meta.get("tool_params") or (item or {}).get("arguments"),
+        },
+        reason,
+        remembered,
+    )
 
 
 def _text(text: str) -> dict[str, Any]:
@@ -585,13 +661,16 @@ def rate_limit_event(snapshot: dict[str, Any]) -> AgentEvent:
                 "resets_at": window.get("resetsAt"),
             }
     reached = snapshot.get("rateLimitReachedType")
-    return AgentEvent(EventType.RATE_LIMIT, {
-        "status": "rejected" if reached else "allowed",
-        "rate_limit_type": reached,
-        "resets_at": (snapshot.get("primary") or {}).get("resetsAt"),
-        "windows": windows,
-        "plan_type": snapshot.get("planType"),
-    })
+    return AgentEvent(
+        EventType.RATE_LIMIT,
+        {
+            "status": "rejected" if reached else "allowed",
+            "rate_limit_type": reached,
+            "resets_at": (snapshot.get("primary") or {}).get("resetsAt"),
+            "windows": windows,
+            "plan_type": snapshot.get("planType"),
+        },
+    )
 
 
 class TurnParser:
@@ -625,8 +704,13 @@ class TurnParser:
         if "id" in message:  # an approval request passed on by the server: shown whatever turn it names
             # The item it is about: by id, or for an MCP elicitation (which names none) the server's latest open call.
             item = self._open.get(params.get("itemId") or "") or next(
-                (i for i in reversed(self._open.values())
-                 if i.get("type") == "mcpToolCall" and i.get("server") == params.get("serverName")), None)
+                (
+                    i
+                    for i in reversed(self._open.values())
+                    if i.get("type") == "mcpToolCall" and i.get("server") == params.get("serverName")
+                ),
+                None,
+            )
             event = approval_card(method or "", params, item)
             event.raw = message
             return [event]
@@ -645,8 +729,12 @@ class TurnParser:
                 return self._item_completed(params.get("item") or {})
             case "turn/plan/updated":
                 steps = params.get("plan") or []
-                return self._plan_event([{"text": s.get("step") or "", "status": PLAN_STATUS.get(s.get("status"), "pending")}
-                                         for s in steps])
+                return self._plan_event(
+                    [
+                        {"text": s.get("step") or "", "status": PLAN_STATUS.get(s.get("status"), "pending")}
+                        for s in steps
+                    ]
+                )
             case "thread/tokenUsage/updated":
                 last = (params.get("tokenUsage") or {}).get("last") or {}
                 for key, value in last.items():
@@ -663,8 +751,12 @@ class TurnParser:
                     if self._retry_noted:
                         return []
                     self._retry_noted = True
-                    return [AgentEvent(EventType.NOTICE, {"message": f"Codex is retrying: {error.get('message')}",
-                                                          "reason": "retrying"})]
+                    return [
+                        AgentEvent(
+                            EventType.NOTICE,
+                            {"message": f"Codex is retrying: {error.get('message')}", "reason": "retrying"},
+                        )
+                    ]
                 return self._failure(error)
             case "turn/completed":
                 return self._turn_completed(params.get("turn") or {})
@@ -691,9 +783,18 @@ class TurnParser:
                 plan = split_plan(f"{PLAN_MARKER}\n{item.get('text') or ''}")[1]
                 return self._plan_event(plan) if plan else []
             case "contextCompaction":
-                return [AgentEvent(EventType.NOTICE, {"message": "Codex compacted the conversation on its own",
-                                                      "reason": "compacted", "trigger": "auto",
-                                                      "pre_tokens": None, "post_tokens": None})]
+                return [
+                    AgentEvent(
+                        EventType.NOTICE,
+                        {
+                            "message": "Codex compacted the conversation on its own",
+                            "reason": "compacted",
+                            "trigger": "auto",
+                            "pre_tokens": None,
+                            "post_tokens": None,
+                        },
+                    )
+                ]
             case kind if kind in TOOL_ITEMS:
                 # Quick items can arrive completed without a started event.
                 events = [] if self._open.pop(item.get("id", ""), None) else [self._tool_use(item)]
@@ -709,18 +810,31 @@ class TurnParser:
         self.refused += not approved
         self._review_timed_out = self._review_timed_out or review.get("status") == "timedOut"
         command = action.get("command")
-        return AgentEvent(EventType.APPROVAL_RESOLVED, {
-            "approval_id": params.get("reviewId"), "decision": "allow" if approved else "deny", "by": "reviewer",
-            "status": review.get("status"), "risk": review.get("riskLevel"),
-            "authorization": review.get("userAuthorization"), "rationale": review.get("rationale"),
-            "command": _unwrap_shell(command) if isinstance(command, str) else command})
+        return AgentEvent(
+            EventType.APPROVAL_RESOLVED,
+            {
+                "approval_id": params.get("reviewId"),
+                "decision": "allow" if approved else "deny",
+                "by": "reviewer",
+                "status": review.get("status"),
+                "risk": review.get("riskLevel"),
+                "authorization": review.get("userAuthorization"),
+                "rationale": review.get("rationale"),
+                "command": _unwrap_shell(command) if isinstance(command, str) else command,
+            },
+        )
 
     def reviewer_pause(self) -> AgentEvent:
         """How a turn ends when Codex's reviewer stopped it (repeated denials) or a review timed out."""
         actions = "action" if self.refused == 1 else "actions"
-        return AgentEvent(EventType.QUESTION, {
-            "text": f"Paused: Codex's reviewer refused {self.refused} {actions}. Change the level or send a message "
-                    "to continue.", "paused": True})
+        return AgentEvent(
+            EventType.QUESTION,
+            {
+                "text": f"Paused: Codex's reviewer refused {self.refused} {actions}. Change the level or send a message "
+                "to continue.",
+                "paused": True,
+            },
+        )
 
     def _plan_event(self, items: list[dict[str, str]]) -> list[AgentEvent]:
         """A plan event, from Codex's plan or a message's checklist, only when the plan changed."""
@@ -750,8 +864,10 @@ class TurnParser:
         else:
             tool_input = item.get("arguments") or {}
         name = TOOL_NAMES.get(kind) or f"mcp__{item.get('server')}__{item.get('tool')}"
-        return AgentEvent(EventType.TOOL_USE, {"tool_use_id": item.get("id"), "name": name, "input": tool_input,
-                                               "parent_tool_use_id": None})
+        return AgentEvent(
+            EventType.TOOL_USE,
+            {"tool_use_id": item.get("id"), "name": name, "input": tool_input, "parent_tool_use_id": None},
+        )
 
     def _tool_result(self, item: dict[str, Any]) -> AgentEvent:
         kind = item.get("type")
@@ -770,8 +886,10 @@ class TurnParser:
             if isinstance(item.get("result"), dict) and not item.get("error"):
                 # Its images go to the outputs folder (off the event loop: `prepared`); their base64 leaves the item,
                 # and so the raw, for a note, and only then is the content written.
-                event = AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item.get("id"), "is_error": failed,
-                                                           "content": "", "parent_tool_use_id": None})
+                event = AgentEvent(
+                    EventType.TOOL_RESULT,
+                    {"tool_use_id": item.get("id"), "is_error": failed, "content": "", "parent_tool_use_id": None},
+                )
 
                 def save() -> None:
                     keep_images(item["result"].get("content"), str(item.get("tool") or ""), self.outputs)
@@ -784,14 +902,24 @@ class TurnParser:
             failed, content, extra["image"] = self._image(item)
         else:
             content = ""
-        return AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item.get("id"), "is_error": failed,
-                                                  "content": content, "parent_tool_use_id": None, **extra})
+        return AgentEvent(
+            EventType.TOOL_RESULT,
+            {
+                "tool_use_id": item.get("id"),
+                "is_error": failed,
+                "content": content,
+                "parent_tool_use_id": None,
+                **extra,
+            },
+        )
 
     def _image(self, item: dict[str, Any]) -> tuple[bool, str, dict[str, Any]]:
         """A finished `imageGeneration` item: (failed, the result text, the result's `image`). `image.source` is the
         file the orchestrator copies into the session; it is set only for a file inside Codex's images folder."""
-        image: dict[str, Any] = {"revised_prompt": item.get("revisedPrompt"),
-                                 "transparent": item.get("transparentBackground")}
+        image: dict[str, Any] = {
+            "revised_prompt": item.get("revisedPrompt"),
+            "transparent": item.get("transparentBackground"),
+        }
         failure, saved = item.get("failure"), item.get("savedPath")
         if isinstance(failure, dict):
             image["failure"] = "usage_limit" if failure.get("type") == USAGE_LIMIT else str(failure.get("type"))
@@ -823,12 +951,16 @@ class TurnParser:
 
     def usage_event(self) -> AgentEvent:
         """This turn's own tokens (not a running total: `total` restarts with each server)."""
-        usage = {"input_tokens": self.tokens.get("inputTokens", 0),
-                 "cached_input_tokens": self.tokens.get("cachedInputTokens", 0),
-                 "output_tokens": self.tokens.get("outputTokens", 0),
-                 "reasoning_output_tokens": self.tokens.get("reasoningOutputTokens", 0)}
-        return AgentEvent(EventType.USAGE, {"usage": usage, "cumulative": False,
-                                            "duration_ms": round((time.monotonic() - self._began) * 1000)})
+        usage = {
+            "input_tokens": self.tokens.get("inputTokens", 0),
+            "cached_input_tokens": self.tokens.get("cachedInputTokens", 0),
+            "output_tokens": self.tokens.get("outputTokens", 0),
+            "reasoning_output_tokens": self.tokens.get("reasoningOutputTokens", 0),
+        }
+        return AgentEvent(
+            EventType.USAGE,
+            {"usage": usage, "cumulative": False, "duration_ms": round((time.monotonic() - self._began) * 1000)},
+        )
 
     def _turn_completed(self, turn: dict[str, Any]) -> list[AgentEvent]:
         if turn.get("id") not in (None, self.turn):

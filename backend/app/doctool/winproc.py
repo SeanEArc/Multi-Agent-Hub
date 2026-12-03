@@ -71,20 +71,27 @@ def command_line(pid: int) -> str | None:
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     ntdll.NtQueryInformationProcess.restype = ctypes.c_ulong
-    ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.ULONG,
-                                                ctypes.POINTER(wintypes.ULONG)]
+    ntdll.NtQueryInformationProcess.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.ULONG,
+        ctypes.POINTER(wintypes.ULONG),
+    ]
     handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
         return None
     try:
         needed = wintypes.ULONG(0)
-        status = ntdll.NtQueryInformationProcess(handle, PROCESS_COMMAND_LINE_INFORMATION, None, 0,
-                                                 ctypes.byref(needed))
+        status = ntdll.NtQueryInformationProcess(
+            handle, PROCESS_COMMAND_LINE_INFORMATION, None, 0, ctypes.byref(needed)
+        )
         if status not in (STATUS_INFO_LENGTH_MISMATCH, 0) or needed.value == 0:
             return None
         buffer = ctypes.create_string_buffer(needed.value)
-        status = ntdll.NtQueryInformationProcess(handle, PROCESS_COMMAND_LINE_INFORMATION, buffer, needed,
-                                                 ctypes.byref(needed))
+        status = ntdll.NtQueryInformationProcess(
+            handle, PROCESS_COMMAND_LINE_INFORMATION, buffer, needed, ctypes.byref(needed)
+        )
         if status != 0:
             return None
         text = _UnicodeString.from_buffer(buffer)

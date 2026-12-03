@@ -27,8 +27,21 @@ from app.adapters.runner import HostRunner, RunningProcess
 from app.config import get_settings
 from app.files.documents import DocumentAccess
 
-from support.claude import (FAKE_TURN_COST, FAKE_TURN_TOKENS, ClaudeLog, background, claude_adapter, echo, make_plugin,
-                            run, send, started, terminal, until_command_runs, value)
+from support.claude import (
+    FAKE_TURN_COST,
+    FAKE_TURN_TOKENS,
+    ClaudeLog,
+    background,
+    claude_adapter,
+    echo,
+    make_plugin,
+    run,
+    send,
+    started,
+    terminal,
+    until_command_runs,
+    value,
+)
 from support.codex import alive, collect_turn, kill, ui_turn_tokens, wait_dead, wait_for
 from support.hub import hub_app
 from support.sessions import create, events_of, wait_until_idle
@@ -45,7 +58,7 @@ def before_user(log: ClaudeLog, pid: int, subtype: str, nth_user: int) -> bool:
     if len(users) < nth_user:
         return False
     lower = users[nth_user - 2] if nth_user >= 2 else -1
-    return any(kind == subtype for kind in kinds[lower + 1:users[nth_user - 1]])
+    return any(kind == subtype for kind in kinds[lower + 1 : users[nth_user - 1]])
 
 
 # === What the CLI receives ===========================================================================================
@@ -71,9 +84,15 @@ def test_one_process_takes_every_message_and_starts_with_session_id(claude_log: 
 
     turns, pid = run(go())
     argv = claude_log.argv(pid)
-    for name, expected in [("--input-format", "stream-json"), ("--output-format", "stream-json"),
-                           ("--session-id", adapter.native_session_id), ("--permission-prompts", "none"),
-                           ("--permission-mode", "acceptEdits"), ("--model", "haiku"), ("--effort", "low")]:
+    for name, expected in [
+        ("--input-format", "stream-json"),
+        ("--output-format", "stream-json"),
+        ("--session-id", adapter.native_session_id),
+        ("--permission-prompts", "none"),
+        ("--permission-mode", "acceptEdits"),
+        ("--model", "haiku"),
+        ("--effort", "low"),
+    ]:
         assert value(argv, name) == expected, (name, argv)
     assert "-p" in argv and "--verbose" in argv and value(argv, "--append-system-prompt")
     assert "--resume" not in argv and "--no-session-persistence" not in argv  # saved, so a later process resumes
@@ -208,8 +227,9 @@ def test_a_skill_toggled_on_reaches_the_open_process(claude_log: ClaudeLog, tmp_
 
 
 @pytest.mark.parametrize("change", ["permission mode", "plugin folder list", "appended instructions"])
-def test_a_launch_only_change_restarts_the_process_with_resume(claude_log: ClaudeLog, tmp_path: Path,
-                                                               change: str) -> None:
+def test_a_launch_only_change_restarts_the_process_with_resume(
+    claude_log: ClaudeLog, tmp_path: Path, change: str
+) -> None:
     """Spec, Settings changed between turns: anything else that differs from the launch flags (the plugin folder
     list, the appended instructions, the permission mode) restarts the process before the next turn: close, then
     `--resume`."""
@@ -469,8 +489,9 @@ def test_an_idle_timeout_of_zero_never_closes(claude_log: ClaudeLog, tmp_path: P
 
 def unprompted_done(log: ClaudeLog) -> bool:
     """Whether fake Claude has finished the turn it starts on its own after a background task."""
-    return any(e["kind"] == "send" and e["msg"].get("type") == "result" and e["msg"].get("origin")
-               for e in log.entries())
+    return any(
+        e["kind"] == "send" and e["msg"].get("type") == "result" and e["msg"].get("origin") for e in log.entries()
+    )
 
 
 def test_a_background_task_keeps_the_process_open_until_it_finishes(claude_log: ClaudeLog, tmp_path: Path) -> None:
@@ -540,8 +561,9 @@ def test_lines_between_turns_come_before_the_next_turn(claude_log: ClaudeLog, tm
 # --- Through the hub: one process per session, closed with the session -----------------------------------------------
 
 
-def test_a_session_uses_one_process_for_its_messages_and_commands(engine: Engine, tmp_path_factory,
-                                                                 claude_log: ClaudeLog, tmp_path: Path) -> None:
+def test_a_session_uses_one_process_for_its_messages_and_commands(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Design and Commands: one process per Claude session; with a conversation, a command such as `/compact`
     goes as a user line on the session's process, so it compacts the open conversation."""
     with hub_app(engine, tmp_path_factory) as client:
@@ -554,8 +576,9 @@ def test_a_session_uses_one_process_for_its_messages_and_commands(engine: Engine
         assert [e["payload"]["reason"] for e in events_of(client, session_id) if e["type"] == "notice"] == ["compacted"]
 
 
-def test_deleting_a_session_closes_its_process(engine: Engine, tmp_path_factory, claude_log: ClaudeLog,
-                                               tmp_path: Path) -> None:
+def test_deleting_a_session_closes_its_process(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Closed and Acceptance: deleting a session leaves no `claude` process."""
     with hub_app(engine, tmp_path_factory) as client:
         session_id = create(client, tmp_path, "ok")
@@ -567,8 +590,9 @@ def test_deleting_a_session_closes_its_process(engine: Engine, tmp_path_factory,
 
 
 @pytest.mark.parametrize("how", ["automatic", "manual", "manual with wait"])
-def test_a_handoff_closes_the_claude_process(engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path,
-                                             how: str) -> None:
+def test_a_handoff_closes_the_claude_process(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path, how: str
+) -> None:
     """Spec, Closed: closed on handoff (automatic after a usage limit, manual, manual with `wait`); limit detection
     unchanged on the kept-open process (`rate_limit_event` rejected hands off)."""
     with hub_app(engine, tmp_path_factory) as client:
@@ -577,15 +601,17 @@ def test_a_handoff_closes_the_claude_process(engine: Engine, tmp_path_factory, c
         if how == "automatic":
             assert body["agent"] == "codex", body
         else:
-            response = client.post(f"/api/sessions/{session_id}/handoff",
-                                   json={"agent": "codex", "wait": how == "manual with wait"})
+            response = client.post(
+                f"/api/sessions/{session_id}/handoff", json={"agent": "codex", "wait": how == "manual with wait"}
+            )
             assert response.status_code == 202, response.text
             assert wait_until_idle(client, session_id)["agent"] == "codex"
         assert claude_log.pids() and wait_dead(claude_log.pids(), 10) == []
 
 
-def test_handing_back_to_claude_starts_a_fresh_session_in_a_new_process(engine: Engine, tmp_path_factory, claude_log: ClaudeLog,
-                                                        tmp_path: Path) -> None:
+def test_handing_back_to_claude_starts_a_fresh_session_in_a_new_process(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Design and Acceptance (a handoff both ways): Claude -> Codex -> Claude starts a second process with a
     fresh `--session-id` (sessions.md: re-entering an agent always starts a fresh native session; coordinator, 2026-11-29)."""
     with hub_app(engine, tmp_path_factory) as client:
@@ -603,8 +629,9 @@ def test_handing_back_to_claude_starts_a_fresh_session_in_a_new_process(engine: 
         assert value(claude_log.argv(second), "--session-id") not in (None, native)
 
 
-def test_closing_the_backend_closes_every_process(engine: Engine, tmp_path_factory, claude_log: ClaudeLog,
-                                                  tmp_path: Path) -> None:
+def test_closing_the_backend_closes_every_process(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Closed and Acceptance: closed when the backend stops; closing the app leaves no `claude` process."""
     with hub_app(engine, tmp_path_factory) as client:
         for _ in range(2):
@@ -615,8 +642,9 @@ def test_closing_the_backend_closes_every_process(engine: Engine, tmp_path_facto
 
 
 @pytest.mark.parametrize("how", ["delete", "close the app"])
-def test_nothing_is_left_when_a_session_ends_mid_command(engine: Engine, tmp_path_factory, claude_log: ClaudeLog,
-                                                         tmp_path: Path, how: str) -> None:
+def test_nothing_is_left_when_a_session_ends_mid_command(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path, how: str
+) -> None:
     """Spec, Closed and Acceptance: deleting a session or closing the app in the middle of a command leaves neither
     the `claude` process nor the command."""
     with hub_app(engine, tmp_path_factory) as client:
@@ -632,8 +660,9 @@ def test_nothing_is_left_when_a_session_ends_mid_command(engine: Engine, tmp_pat
     assert wait_dead([*claude_log.children(), *claude_log.pids()], 15) == []
 
 
-def test_after_a_backend_restart_the_next_message_resumes(engine: Engine, tmp_path_factory, claude_log: ClaudeLog,
-                                                          tmp_path: Path) -> None:
+def test_after_a_backend_restart_the_next_message_resumes(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Design: a restart leaves a native session id and no process; the next message resumes."""
     with hub_app(engine, tmp_path_factory) as client:
         session_id = create(client, tmp_path, "ok")
@@ -644,8 +673,9 @@ def test_after_a_backend_restart_the_next_message_resumes(engine: Engine, tmp_pa
     assert value(claude_log.argv(new), "--resume") == native
 
 
-def test_a_stop_through_the_api_leaves_the_session_ready(engine: Engine, tmp_path_factory, claude_log: ClaudeLog,
-                                                         tmp_path: Path) -> None:
+def test_a_stop_through_the_api_leaves_the_session_ready(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Stop: the interrupted turn ends the way a stop ends today (status and events as now), not as an error;
     the next message works."""
     with hub_app(engine, tmp_path_factory) as client:
@@ -664,8 +694,9 @@ def test_a_stop_through_the_api_leaves_the_session_ready(engine: Engine, tmp_pat
         assert wait_dead(claude_log.children(), 10) == []
 
 
-def test_an_unprompted_turn_after_a_background_task_reaches_the_session(engine: Engine, tmp_path_factory,
-                                                                       claude_log: ClaudeLog, tmp_path: Path) -> None:
+def test_an_unprompted_turn_after_a_background_task_reaches_the_session(
+    engine: Engine, tmp_path_factory, claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Open 1 (probe: yes, Claude starts a turn on its own). Either choice passes: emitted as its own turn, or
     held for the next turn. Its message reaches the transcript before the next reply's, and the next reply still
     completes with its own answer."""
@@ -685,8 +716,9 @@ def test_an_unprompted_turn_after_a_background_task_reaches_the_session(engine: 
         assert messages[-1] == "echo: two"
 
 
-def test_the_idle_timeout_is_a_hub_setting(claude_log: ClaudeLog, wired: WiredHub,
-                                           monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_idle_timeout_is_a_hub_setting(
+    claude_log: ClaudeLog, wired: WiredHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Spec, Hard decisions: idle timeout 15 minutes, the new setting `HUB_CLAUDE_IDLE_TIMEOUT`, used by the real
     wiring."""
     settings = get_settings()
@@ -725,8 +757,9 @@ def test_a_summary_keeps_its_own_short_lived_tools_off_process(claude_log: Claud
     assert claude_log.user_texts(session) == ["one", "two"] and claude_log.user_texts(oneoff) == ["Summarize"]
 
 
-def test_a_local_command_before_a_conversation_keeps_its_throwaway_process(claude_log: ClaudeLog,
-                                                                           tmp_path: Path) -> None:
+def test_a_local_command_before_a_conversation_keeps_its_throwaway_process(
+    claude_log: ClaudeLog, tmp_path: Path
+) -> None:
     """Spec, Commands: before a conversation, `CLAUDE_LOCAL` commands keep `run_command`'s throwaway
     `--no-session-persistence` process, which ends with the command; the first message then starts the session's."""
     adapter = claude_adapter("ok", tmp_path)

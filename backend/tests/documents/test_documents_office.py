@@ -121,7 +121,7 @@ def test_a_killed_process_never_keeps_the_lock(registry: Path) -> None:
 
 
 # A stand-in Office script that logs when it starts and ends, so tests can see whether two runs overlapped.
-TIMED = r'''
+TIMED = r"""
 import json, sys, time
 log, seconds = sys.argv[1], float(sys.argv[2])
 with open(log, "a") as out:
@@ -130,7 +130,7 @@ time.sleep(seconds)
 with open(log, "a") as out:
     out.write(f"end {time.time()}\n")
 print(json.dumps({"ok": True, "word": True, "excel": True, "version": "16.0"}), flush=True)
-'''
+"""
 
 
 def timed_script(tmp_path: Path, seconds: float) -> tuple[list[str], Path]:
@@ -288,19 +288,23 @@ def test_an_unusable_lock_folder_fails_closed_with_a_visible_error(hub_doc_exe: 
     not_a_folder = tmp_path / "lock-is-a-file"
     not_a_folder.write_text("x")
     started = time.monotonic()
-    reply = HubDoc(hub_doc_exe, session.outputs).run("docx", "pages", document,
-                                                     env={office_registry.REGISTRY_ENV: str(not_a_folder)})
+    reply = HubDoc(hub_doc_exe, session.outputs).run(
+        "docx", "pages", document, env={office_registry.REGISTRY_ENV: str(not_a_folder)}
+    )
     assert reply.code == 2 and "lock folder" in reply.data["error"], reply
     assert "licensed" not in reply.data["error"]
     assert time.monotonic() - started < 15
     assert not any(session.outputs.iterdir())
 
 
-@pytest.mark.parametrize("answer, licence", [
-    ({"ok": False, "busy": True, "error": "Office stayed busy"}, False),
-    ({"ok": False, "lock_folder": True, "error": "its lock folder can't be used"}, False),
-    ({"ok": False, "error": "Class not registered"}, True),
-])
+@pytest.mark.parametrize(
+    "answer, licence",
+    [
+        ({"ok": False, "busy": True, "error": "Office stayed busy"}, False),
+        ({"ok": False, "lock_folder": True, "error": "its lock folder can't be used"}, False),
+        ({"ok": False, "error": "Class not registered"}, True),
+    ],
+)
 def test_only_a_real_office_failure_mentions_the_licence(tmp_path: Path, answer: dict, licence: bool) -> None:
     with pytest.raises(Failed) as failed:
         office._require(answer, tmp_path / "missing.pdf")
@@ -314,19 +318,27 @@ def test_agents_get_the_hubs_resolved_lock_folder(tmp_path: Path, monkeypatch) -
     env = DocumentAccess(outputs=tmp_path).env()
     assert env[office_registry.REGISTRY_ENV] == os.path.realpath(folder)
     monkeypatch.delenv(office_registry.REGISTRY_ENV)
-    assert DocumentAccess(outputs=tmp_path).env()[office_registry.REGISTRY_ENV] == \
-        os.path.realpath(office_registry.folder())  # the default %TEMP% folder, resolved by the hub
+    assert DocumentAccess(outputs=tmp_path).env()[office_registry.REGISTRY_ENV] == os.path.realpath(
+        office_registry.folder()
+    )  # the default %TEMP% folder, resolved by the hub
 
 
 def _record(folder: Path, owner: int, owner_created: int | None, office: list[tuple[int, int | None]]) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"run-{owner}-{uuid.uuid4().hex[:8]}.json").write_text(json.dumps(
-        {"owner": owner, "owner_created": owner_created, "office": [{"pid": p, "created": c} for p, c in office]}))
+    (folder / f"run-{owner}-{uuid.uuid4().hex[:8]}.json").write_text(
+        json.dumps(
+            {"owner": owner, "owner_created": owner_created, "office": [{"pid": p, "created": c} for p, c in office]}
+        )
+    )
 
 
 def _start(exe: Path, *args: str) -> subprocess.Popen:
-    return subprocess.Popen([str(exe), "-c", "import time; time.sleep(120)", *args], stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(
+        [str(exe), "-c", "import time; time.sleep(120)", *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 @windows_only
@@ -344,8 +356,12 @@ def test_only_registered_office_of_dead_runs_is_reaped(office_fakes: Path, regis
         created = {p.pid: winproc.creation_time(p.pid) for p in procs}
         # A dead owner: its Office is reaped, except an entry whose creation time no longer matches (PID reused)
         # and the user's own Word (no automation flag), even though both are listed.
-        _record(registry, dead_pid, 1234, [(orphan.pid, created[orphan.pid]), (reused.pid, 99),
-                                           (users_word.pid, created[users_word.pid])])
+        _record(
+            registry,
+            dead_pid,
+            1234,
+            [(orphan.pid, created[orphan.pid]), (reused.pid, 99), (users_word.pid, created[users_word.pid])],
+        )
         # A live owner (this test process): its Office is left alone.
         _record(registry, os.getpid(), winproc.creation_time(os.getpid()), [(live_runs.pid, created[live_runs.pid])])
         run = OfficeRun(fake("missing"), timeout=20)
@@ -361,8 +377,9 @@ def test_only_registered_office_of_dead_runs_is_reaped(office_fakes: Path, regis
 
 
 @windows_only
-def test_office_of_a_run_killed_midway_is_reaped_by_the_next_run(office_fakes: Path, registry: Path,
-                                                                 tmp_path: Path) -> None:
+def test_office_of_a_run_killed_midway_is_reaped_by_the_next_run(
+    office_fakes: Path, registry: Path, tmp_path: Path
+) -> None:
     """QA's S1 repro without real Office: hub-doc is killed while its Office runs (Stop, a Bash timeout). Its Word
     is left behind; the next run, inside the lock, kills it."""
     pid_file = tmp_path / "pids.txt"
@@ -414,8 +431,13 @@ def test_garbled_and_partial_records_kill_nothing(office_fakes: Path, registry: 
         time.sleep(0.3)
         registry.mkdir()
         owner, owner_created = _dead_owner()
-        good = json.dumps({"owner": owner, "owner_created": owner_created,
-                           "office": [{"pid": word.pid, "created": winproc.creation_time(word.pid)}]})
+        good = json.dumps(
+            {
+                "owner": owner,
+                "owner_created": owner_created,
+                "office": [{"pid": word.pid, "created": winproc.creation_time(word.pid)}],
+            }
+        )
         (registry / "run-1-aaaa.json").write_text(good[: len(good) // 2])
         (registry / "run-2-bbbb.json").write_text('{"owner": "nobody", "office": 7}')
         (registry / "run-3-cccc.part").write_text(good)
@@ -437,8 +459,15 @@ def test_a_record_held_open_is_skipped_not_deleted(office_fakes: Path, registry:
         registry.mkdir()
         owner, owner_created = _dead_owner()
         record = registry / f"run-{owner}-eeee.json"
-        record.write_text(json.dumps({"owner": owner, "owner_created": owner_created,
-                                      "office": [{"pid": word.pid, "created": winproc.creation_time(word.pid)}]}))
+        record.write_text(
+            json.dumps(
+                {
+                    "owner": owner,
+                    "owner_created": owner_created,
+                    "office": [{"pid": word.pid, "created": winproc.creation_time(word.pid)}],
+                }
+            )
+        )
         with Held(record, 0):
             assert office_registry.reap(is_automation=is_automation) == []
         assert record.exists() and word.poll() is None

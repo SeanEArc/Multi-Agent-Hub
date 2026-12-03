@@ -38,15 +38,22 @@ def test_a_name_that_starts_like_an_option_is_refused(name: str) -> None:
 
 
 def test_claude_init_tools_go_to_the_longest_matching_server() -> None:
-    init = {"mcp_servers": [{"name": "a", "status": "connected"}, {"name": "a__b", "status": "connected"},
-                            {"name": "odd server", "status": "failed"}],
-            "tools": ["Read", "mcp__a__x", "mcp__a__b__y", "mcp__odd_server__z"]}
+    init = {
+        "mcp_servers": [
+            {"name": "a", "status": "connected"},
+            {"name": "a__b", "status": "connected"},
+            {"name": "odd server", "status": "failed"},
+        ],
+        "tools": ["Read", "mcp__a__x", "mcp__a__b__y", "mcp__odd_server__z"],
+    }
     servers = {s.name: [t.name for t in s.tools] for s in claude_init_list(init).servers}
     assert servers == {"a": ["x"], "a__b": ["y"], "odd server": ["z"]}  # matched as Claude spells it (round 2)
     assert claude_init_list({"tools": ["mcp__a__x"]}) is None
     # Claude spells `plugin:engineering:slack` as `plugin_engineering_slack` in tool names: listed, not allowable.
-    init = {"mcp_servers": [{"name": "plugin:engineering:slack", "status": "connected"}],
-            "tools": ["mcp__plugin_engineering_slack__post"]}
+    init = {
+        "mcp_servers": [{"name": "plugin:engineering:slack", "status": "connected"}],
+        "tools": ["mcp__plugin_engineering_slack__post"],
+    }
     [server] = claude_init_list(init).servers
     assert [(t.name, t.allowable) for t in server.tools] == [("post", False)]
 
@@ -65,7 +72,9 @@ def test_codex_built_in_servers_never_get_an_override() -> None:
     """Live 2026-12-03: an override for a server missing from config.toml (Codex's built-in ones) stops codex-cli from
     starting, so allowing one of their tools must not reach the command line."""
     assert codex_overrides([("codex_apps", "connector_tool_000"), ("cua_repl", "click"), ("img", "make_image")]) == [
-        "-c", 'mcp_servers.img.tools.make_image.approval_mode="approve"']
+        "-c",
+        'mcp_servers.img.tools.make_image.approval_mode="approve"',
+    ]
 
 
 def test_a_codex_built_in_server_cant_be_allowed(wired: WiredHub, engine) -> None:
@@ -74,8 +83,15 @@ def test_a_codex_built_in_server_cant_be_allowed(wired: WiredHub, engine) -> Non
     assert put_allowed(wired.client, codex=[("codex_apps", "connector_tool_000")]).status_code == 422
     allow(wired.client, claude=[("codex_apps", "x")])
     with Session(engine) as db:
-        db.merge(Setting(key="mcp_allowed_tools", value={"claude": [], "codex": [
-            {"server": "cua_repl", "tool": "click"}, {"server": "img", "tool": "make_image"}]}))
+        db.merge(
+            Setting(
+                key="mcp_allowed_tools",
+                value={
+                    "claude": [],
+                    "codex": [{"server": "cua_repl", "tool": "click"}, {"server": "img", "tool": "make_image"}],
+                },
+            )
+        )
         db.commit()
     assert allowed(wired.client, "codex") == [("img", "make_image")]
 
@@ -91,8 +107,9 @@ def test_codex_gets_overrides_only_for_servers_its_last_list_shows(wired: WiredH
     assert mcp_overrides(argv) == ['mcp_servers.docs.tools.fetch.approval_mode="approve"']
 
 
-def test_codex_refusing_the_allow_list_still_runs_the_turn_with_a_note(wired: WiredHub, codex_log: CodexLog,
-                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+def test_codex_refusing_the_allow_list_still_runs_the_turn_with_a_note(
+    wired: WiredHub, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Round 1b: when the app server exits at startup naming an `mcp_servers` override, the hub starts it once more
     without the allow list, says so in the turn, and doesn't try the refused list again on the next turn."""
     monkeypatch.setenv("FAKE_CODEX_MCP_SERVERS", "docs")  # config.toml has no `img` (and there's no stored list)
@@ -102,13 +119,13 @@ def test_codex_refusing_the_allow_list_still_runs_the_turn_with_a_note(wired: Wi
     launches = [mcp_overrides(e["argv"]) for e in codex_log.launches()]
     assert launches == [['mcp_servers.img.tools.make_image.approval_mode="approve"'], []]
     events = wired.events(session_id)
-    notes = [e["payload"] for e in events if e["type"] == "notice"
-             and e["payload"].get("reason") == "mcp_allow_list_skipped"]
+    notes = [
+        e["payload"] for e in events if e["type"] == "notice" and e["payload"].get("reason") == "mcp_allow_list_skipped"
+    ]
     assert len(notes) == 1 and "Refresh" in notes[0]["message"]
     assert send_and_rest(wired.client, session_id, "two")["status"] == "completed"
     assert len(codex_log.launches()) == 2
     assert len([e for e in wired.events(session_id) if e["payload"].get("reason") == "mcp_allow_list_skipped"]) == 1
-
 
 
 # === Round 1 hardening (DevOps) =====================================================================================
@@ -118,15 +135,26 @@ def b64(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
-@pytest.mark.parametrize("data, why", [
-    (None, "no image data"), ("", "no image data"), (12345, "no image data"), (["x"], "no image data"),
-    ("not base64 !!", "valid base64"), (b64(png())[:-1], "valid base64"), (b64(png())[:30] + "\n" + b64(png())[30:],
-                                                                         "valid base64"),
-    (b64(b"<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>"), "isn't a PNG"),
-    (b64(b"<html>hi</html>"), "isn't a PNG"), (b64(b"RIFF\0\0\0\0WAVE"), "isn't a PNG"), (b64(b"RIFF"), "isn't a PNG"),
-    (b64(b""), "no image data"), (b64(b"\xff\xd8"), "isn't a PNG"), (b64(png()[:7]), "isn't a PNG"),
-    ("A" * (BASE64_CAP + 4), "10 MB"),
-])
+@pytest.mark.parametrize(
+    "data, why",
+    [
+        (None, "no image data"),
+        ("", "no image data"),
+        (12345, "no image data"),
+        (["x"], "no image data"),
+        ("not base64 !!", "valid base64"),
+        (b64(png())[:-1], "valid base64"),
+        (b64(png())[:30] + "\n" + b64(png())[30:], "valid base64"),
+        (b64(b"<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>"), "isn't a PNG"),
+        (b64(b"<html>hi</html>"), "isn't a PNG"),
+        (b64(b"RIFF\0\0\0\0WAVE"), "isn't a PNG"),
+        (b64(b"RIFF"), "isn't a PNG"),
+        (b64(b""), "no image data"),
+        (b64(b"\xff\xd8"), "isn't a PNG"),
+        (b64(png()[:7]), "isn't a PNG"),
+        ("A" * (BASE64_CAP + 4), "10 MB"),
+    ],
+)
 def test_a_bad_image_is_skipped_with_a_reason_and_leaves_no_file(tmp_path: Path, data, why: str) -> None:
     """Whatever an MCP server sends in an image block: a note with the reason, no file, no exception, no base64 left."""
     content = [{"type": "image", "source": {"type": "base64", "data": data}}]
@@ -135,9 +163,30 @@ def test_a_bad_image_is_skipped_with_a_reason_and_leaves_no_file(tmp_path: Path,
     assert content[0]["source"]["data"] == note and list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("tool", ["../../evil", "..\\..\\evil", "C:\\Windows\\x", "a/b", "CON", "NUL.txt", "aux", "com1",
-                                  "con.png", "tool name\x00x", "t\u00e9st \u202e", "..", ".", "", "-", "x" * 500,
-                                  "\u4e2d\u6587", "tool:stream", "a|b<c>d?*"])
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "../../evil",
+        "..\\..\\evil",
+        "C:\\Windows\\x",
+        "a/b",
+        "CON",
+        "NUL.txt",
+        "aux",
+        "com1",
+        "con.png",
+        "tool name\x00x",
+        "t\u00e9st \u202e",
+        "..",
+        ".",
+        "",
+        "-",
+        "x" * 500,
+        "\u4e2d\u6587",
+        "tool:stream",
+        "a|b<c>d?*",
+    ],
+)
 def test_a_tool_name_never_leaves_the_outputs_folder_or_names_a_reserved_device(tmp_path: Path, tool: str) -> None:
     """The file name's stem comes from the tool name: only [A-Za-z0-9_-], at most 40 characters, a file under outputs."""
     outputs = tmp_path / "outputs"
@@ -146,7 +195,8 @@ def test_a_tool_name_never_leaves_the_outputs_folder_or_names_a_reserved_device(
     assert saved.parent == outputs and note.endswith(f"{saved.name}]"), note
     assert saved.stem.rsplit("-", 1)[0].upper() not in {"CON", "NUL", "AUX", "COM1", "PRN", "LPT1"} or "-" in saved.stem
     assert len(saved.name) <= 40 + 1 + 8 + 5 and set(saved.stem) <= set(
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+    )
     assert [p for p in tmp_path.rglob("*") if p.is_file()] == [saved]
 
 
@@ -160,6 +210,7 @@ def test_an_outputs_path_that_is_a_file_skips_the_image_without_raising(tmp_path
 
 def test_a_read_only_destination_skips_the_image_without_raising(tmp_path: Path, monkeypatch) -> None:
     """A disk full / locked / permission failure at open time (Windows file locks surface as OSError)."""
+
     def refuse(*args, **kwargs):
         raise PermissionError(13, "Permission denied")
 
@@ -216,9 +267,17 @@ def test_the_outputs_folder_is_made_again_if_it_was_removed(tmp_path: Path) -> N
 
 def test_a_mixed_and_odd_result_is_handled_block_by_block(tmp_path: Path) -> None:
     good = b64(png())
-    content = [{"type": "text", "text": good}, {"type": "image", "source": "oops"}, {"type": "image"},
-               {"type": "image", "source": {"type": "url", "url": "http://x"}},
-               {"type": "image", "source": {"data": good}}, {"type": "image", "data": good}, "bare string", None, 7]
+    content = [
+        {"type": "text", "text": good},
+        {"type": "image", "source": "oops"},
+        {"type": "image"},
+        {"type": "image", "source": {"type": "url", "url": "http://x"}},
+        {"type": "image", "source": {"data": good}},
+        {"type": "image", "data": good},
+        "bare string",
+        None,
+        7,
+    ]
     notes = keep_images(content, "t", tmp_path)
     assert len(notes) == 2 and all("saved" in n for n in notes) and len(list(tmp_path.iterdir())) == 2
     assert content[0]["text"] == good  # text is never touched, even if it looks like base64
@@ -264,7 +323,8 @@ def test_an_unknown_agent_in_the_refresh_route_is_a_422(wired: WiredHub) -> None
 
 @pytest.mark.parametrize("fault, status", [("hang", 502), ("error", 502)])
 def test_a_failed_codex_refresh_keeps_the_previous_list_and_kills_its_server(
-        wired: WiredHub, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch, fault: str, status: int) -> None:
+    wired: WiredHub, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch, fault: str, status: int
+) -> None:
     """The Codex twin of the Claude failure test: a hung or erroring `mcpServerStatus/list` ends within the timeout,
     keeps the stored list, and leaves no app-server running."""
     monkeypatch.setenv("FAKE_CODEX_MCP", "probe")
@@ -280,8 +340,9 @@ def test_a_failed_codex_refresh_keeps_the_previous_list_and_kills_its_server(
     assert wait_dead(codex_log.pids()) == [], "a failed refresh left a Codex app-server running"
 
 
-def test_codex_pages_that_never_end_are_cut_off(wired: WiredHub, codex_log: CodexLog,
-                                                monkeypatch: pytest.MonkeyPatch) -> None:
+def test_codex_pages_that_never_end_are_cut_off(
+    wired: WiredHub, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A server that always offers another page can't hold the refresh: the page cap or the timeout ends it, and the
     process is gone either way."""
     set_setting(monkeypatch, "mcp_refresh_timeout", 20)
@@ -327,7 +388,8 @@ def test_a_codex_list_change_during_a_running_turn_leaves_that_turn_alone(wired:
     last = codex_log.requests("turn/start")[-1]["pid"]
     assert last != running
     assert mcp_overrides(next(e["argv"] for e in codex_log.launches() if e["pid"] == last)) == [
-        'mcp_servers.img.tools.make_image.approval_mode="approve"']
+        'mcp_servers.img.tools.make_image.approval_mode="approve"'
+    ]
     assert wired.client.post(f"/api/sessions/{session_id}/stop").status_code in (200, 202, 204)
     wait_rest(wired.client, session_id)
     assert wait_dead([running]) == []
@@ -354,8 +416,9 @@ def test_deleting_a_session_while_its_image_turn_runs_leaves_nothing_behind(wire
 # === Round 2 (/code-review high findings) ===========================================================================
 
 
-def test_a_startup_failure_that_names_no_overridden_server_is_not_retried(wired: WiredHub, codex_log: CodexLog,
-                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_startup_failure_that_names_no_overridden_server_is_not_retried(
+    wired: WiredHub, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Finding 1: only stderr naming a server the hub overrode counts as a refused allow list; anything else (here a
     config error about another server) fails the turn as before, with no second launch and no note."""
     monkeypatch.setenv("FAKE_CODEX_STARTUP_FAIL", "Error: invalid transport\nin `mcp_servers.other`")
@@ -367,7 +430,8 @@ def test_a_startup_failure_that_names_no_overridden_server_is_not_retried(wired:
 
 
 def test_a_refused_allow_list_is_tried_again_after_a_refresh_stores_a_new_list(
-        wired: WiredHub, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Finding 1: the refused set isn't kept forever: once a Refresh stores a different Codex list, the next turn
     launches with the allow list again."""
     monkeypatch.setenv("FAKE_CODEX_MCP_SERVERS", "docs")
@@ -405,8 +469,9 @@ def test_an_oserror_starting_codex_with_overrides_falls_back_without_them(tmp_pa
     assert [e for e in events if e.type is EventType.NOTICE and e.data.get("reason") == "mcp_allow_list_skipped"]
 
 
-def test_the_allow_list_is_capped_and_claudes_command_line_stays_short_at_the_cap(wired: WiredHub,
-                                                                                tmp_path: Path) -> None:
+def test_the_allow_list_is_capped_and_claudes_command_line_stays_short_at_the_cap(
+    wired: WiredHub, tmp_path: Path
+) -> None:
     """Finding 2: at most 100 tools per agent (422 with a clear message), and at the cap with the longest names
     Claude's command line stays far under Windows' 32,767 characters."""
     import subprocess
@@ -415,8 +480,10 @@ def test_the_allow_list_is_capped_and_claudes_command_line_stays_short_at_the_ca
     from app.files.documents import DocumentAccess
     from app.models import MCP_ALLOW_LIMIT, MCP_NAME_LIMIT
 
-    many = [(f"s{i:03d}".ljust(MCP_NAME_LIMIT, "x"), f"t{i:03d}".ljust(MCP_NAME_LIMIT, "y"))
-            for i in range(MCP_ALLOW_LIMIT + 1)]
+    many = [
+        (f"s{i:03d}".ljust(MCP_NAME_LIMIT, "x"), f"t{i:03d}".ljust(MCP_NAME_LIMIT, "y"))
+        for i in range(MCP_ALLOW_LIMIT + 1)
+    ]
     response = put_allowed(wired.client, claude=many)
     assert response.status_code == 422 and "At most 100" in response.text
     allow(wired.client, claude=many[:MCP_ALLOW_LIMIT])
@@ -453,18 +520,26 @@ def test_mcp_images_are_saved_only_when_the_adapter_prepares_the_event(tmp_path:
 
     data = base64.b64encode(png()).decode("ascii")
     parser = TurnParser("th", "tu", outputs=tmp_path)
-    item = {"type": "mcpToolCall", "id": "m1", "server": "img", "tool": "make_image", "status": "completed",
-            "result": {"content": [{"type": "image", "data": data, "mimeType": "image/png"}]}}
-    [use, result] = parser.parse({"method": "item/completed", "params": {"threadId": "th", "turnId": "tu",
-                                                                         "item": item}})
+    item = {
+        "type": "mcpToolCall",
+        "id": "m1",
+        "server": "img",
+        "tool": "make_image",
+        "status": "completed",
+        "result": {"content": [{"type": "image", "data": data, "mimeType": "image/png"}]},
+    }
+    [use, result] = parser.parse(
+        {"method": "item/completed", "params": {"threadId": "th", "turnId": "tu", "item": item}}
+    )
     assert result.prepare is not None and list(tmp_path.iterdir()) == [] and data not in result.data["content"]
     asyncio.run(prepared(result))
     [saved] = list(tmp_path.iterdir())
     assert saved.name in result.data["content"] and data not in str(result.raw)
 
 
-def test_a_failed_start_reads_the_servers_stderr_even_if_the_write_failed_first(tmp_path: Path,
-                                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_start_reads_the_servers_stderr_even_if_the_write_failed_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Finding 6: a server that exits at once (before reading `initialize`) still leaves its stderr for the caller."""
     import asyncio
     import sys
@@ -484,8 +559,9 @@ def test_a_failed_start_reads_the_servers_stderr_even_if_the_write_failed_first(
     assert "mcp_servers.img" in server.startup_error
 
 
-def test_a_claude_refresh_keeps_project_servers_a_turn_reported(wired: WiredHub, claude_log,
-                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_claude_refresh_keeps_project_servers_a_turn_reported(
+    wired: WiredHub, claude_log, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Finding 7: a Refresh (outside any project) merges with what a session's init reported: the refresh wins for
     the servers it lists, the others stay."""
     from support.mcp import stored_servers
@@ -510,16 +586,33 @@ def test_one_line_with_two_mcp_results_blanks_both_copies_in_order(tmp_path: Pat
 
     first, second = (base64.b64encode(png(rgb=c)).decode("ascii") for c in ((255, 0, 0), (0, 0, 255)))
     parser = TurnParser(outputs=tmp_path)
-    parser.take({"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": "a", "name": "mcp__img__make_image", "input": {}},
-        {"type": "tool_use", "id": "b", "name": "mcp__img__other_image", "input": {}}]}})
+    parser.take(
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    {"type": "tool_use", "id": "a", "name": "mcp__img__make_image", "input": {}},
+                    {"type": "tool_use", "id": "b", "name": "mcp__img__other_image", "input": {}},
+                ]
+            },
+        }
+    )
 
     def block(tool_id: str, data: str) -> dict:
-        return {"type": "tool_result", "tool_use_id": tool_id, "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}]}
+        return {
+            "type": "tool_result",
+            "tool_use_id": tool_id,
+            "content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}}],
+        }
 
-    line = {"type": "user", "message": {"content": [block("a", first), block("b", second)]},
-            "tool_use_result": [{"type": "image", "source": {"data": first}}, {"type": "image", "source": {"data": second}}]}
+    line = {
+        "type": "user",
+        "message": {"content": [block("a", first), block("b", second)]},
+        "tool_use_result": [
+            {"type": "image", "source": {"data": first}},
+            {"type": "image", "source": {"data": second}},
+        ],
+    }
     events = parser.take(line)
     for event in events:
         asyncio.run(prepared(event))

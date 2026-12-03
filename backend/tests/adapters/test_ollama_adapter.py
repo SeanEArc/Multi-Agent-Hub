@@ -36,8 +36,16 @@ def collect(events: AsyncIterator[AgentEvent]) -> list[AgentEvent]:
 def test_models_from_tags() -> None:
     models = models_from_tags(TAGS)
     assert [m["name"] for m in models] == ["plain:1b", MODEL]
-    assert models[1] == {"name": MODEL, "size": 6_550_825_550, "parameter_size": "9.0B", "quantization": "Q4_K_M",
-                         "context_length": 262144, "tools": True, "thinking": True, "vision": False}
+    assert models[1] == {
+        "name": MODEL,
+        "size": 6_550_825_550,
+        "parameter_size": "9.0B",
+        "quantization": "Q4_K_M",
+        "context_length": 262144,
+        "tools": True,
+        "thinking": True,
+        "vision": False,
+    }
     assert models_from_tags({"models": [{"name": "old"}]})[0]["tools"] is None  # no capabilities reported
 
 
@@ -167,8 +175,16 @@ def test_tool_turn_runs_the_tools_and_ends_with_the_answer(tmp_path: Path) -> No
     events = collect(local.start_task("make hello.txt and show it"))
 
     assert [e.type for e in events] == [
-        EventType.STARTED, EventType.MESSAGE, EventType.PLAN, EventType.TOOL_USE, EventType.TOOL_RESULT,
-        EventType.TOOL_USE, EventType.TOOL_RESULT, EventType.MESSAGE, EventType.USAGE, EventType.COMPLETED,
+        EventType.STARTED,
+        EventType.MESSAGE,
+        EventType.PLAN,
+        EventType.TOOL_USE,
+        EventType.TOOL_RESULT,
+        EventType.TOOL_USE,
+        EventType.TOOL_RESULT,
+        EventType.MESSAGE,
+        EventType.USAGE,
+        EventType.COMPLETED,
     ]
     plan, write_use, write_result, run_use, run_result = events[2:7]
     assert plan.data["items"][0] == {"text": "Create hello.txt", "status": "in_progress"}
@@ -177,8 +193,12 @@ def test_tool_turn_runs_the_tools_and_ends_with_the_answer(tmp_path: Path) -> No
     assert write_use.data["input"] == {"file_path": str(tmp_path / "hello.txt")}
     assert write_result.data["tool_use_id"] == write_use.data["tool_use_id"]
     assert write_result.data["diffs"][0]["kind"] == "add"
-    assert run_use.data == {"tool_use_id": run_use.data["tool_use_id"], "name": "PowerShell",
-                            "input": {"command": "Get-Content hello.txt"}, "parent_tool_use_id": None}
+    assert run_use.data == {
+        "tool_use_id": run_use.data["tool_use_id"],
+        "name": "PowerShell",
+        "input": {"command": "Get-Content hello.txt"},
+        "parent_tool_use_id": None,
+    }
     assert run_result.data["exit_code"] == 0
     assert run_result.data["content"] == "hello from the local model"
     assert events[-2].data["num_turns"] == 3
@@ -187,8 +207,11 @@ def test_tool_turn_runs_the_tools_and_ends_with_the_answer(tmp_path: Path) -> No
     # The tool results went back to the model, after the assistant message that called them.
     roles = [m["role"] for m in fake.calls[2]["messages"]]
     assert roles == ["system", "user", "assistant", "tool", "tool", "assistant", "tool"]
-    assert fake.calls[2]["messages"][-1] == {"role": "tool", "content": "hello from the local model",
-                                             "tool_name": "run_command"}
+    assert fake.calls[2]["messages"][-1] == {
+        "role": "tool",
+        "content": "hello from the local model",
+        "tool_name": "run_command",
+    }
     # The whole turn is saved, so the next message follows on from it.
     assert len(saved_messages(tmp_path, local.native_session_id)) == 7
 
@@ -268,10 +291,12 @@ def test_a_long_conversation_is_shortened_with_a_notice(tmp_path: Path) -> None:
 
 
 def test_bad_tool_calls_go_back_to_the_model(tmp_path: Path) -> None:
-    fake = FakeOllama(script=[
-        {"tool_calls": [("read_file", "{not json"), ("read_file", {"path": "../secret.txt"}), ("nope", {})]},
-        "I couldn't.",
-    ])
+    fake = FakeOllama(
+        script=[
+            {"tool_calls": [("read_file", "{not json"), ("read_file", {"path": "../secret.txt"}), ("nope", {})]},
+            "I couldn't.",
+        ]
+    )
     events = collect(adapter(tmp_path, fake).start_task("read it"))
     assert events[-1].type is EventType.COMPLETED
     tool_replies = [m["content"] for m in fake.calls[1]["messages"] if m["role"] == "tool"]
@@ -288,8 +313,9 @@ def test_a_model_without_tools_just_chats(tmp_path: Path) -> None:
 
 
 def test_stop_during_a_command_ends_the_turn(tmp_path: Path) -> None:
-    fake = FakeOllama(script=[{"tool_calls": [("run_command", {"command": "Start-Sleep -Seconds 30"}),
-                                              ("list_files", {})]}])
+    fake = FakeOllama(
+        script=[{"tool_calls": [("run_command", {"command": "Start-Sleep -Seconds 30"}), ("list_files", {})]}]
+    )
     local = adapter(tmp_path, fake)
 
     async def run() -> list[AgentEvent]:
@@ -322,8 +348,13 @@ def test_summarize_saves_nothing(tmp_path: Path) -> None:
 
 
 def test_local_models_endpoint(engine: Engine) -> None:
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, ollama_url="http://127.0.0.1:11434",
-                     ollama_transport=FakeOllama().transport)
+    app = create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        ollama_url="http://127.0.0.1:11434",
+        ollama_transport=FakeOllama().transport,
+    )
     with make_client(app) as client:
         body = client.get("/api/local/models").json()
     assert body["available"] is True
@@ -333,12 +364,22 @@ def test_local_models_endpoint(engine: Engine) -> None:
 
 
 def test_local_models_endpoint_when_ollama_is_off(engine: Engine) -> None:
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, ollama_url="http://127.0.0.1:11434",
-                     ollama_transport=FakeOllama("down").transport)
+    app = create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        ollama_url="http://127.0.0.1:11434",
+        ollama_transport=FakeOllama("down").transport,
+    )
     with make_client(app) as client:
         body = client.get("/api/local/models").json()
-    assert body == {"url": "http://127.0.0.1:11434", "available": False, "models": [], "default": None,
-                    "error": "Ollama isn't running at http://127.0.0.1:11434. Start Ollama and try again."}
+    assert body == {
+        "url": "http://127.0.0.1:11434",
+        "available": False,
+        "models": [],
+        "default": None,
+        "error": "Ollama isn't running at http://127.0.0.1:11434. Start Ollama and try again.",
+    }
 
 
 def test_local_session_chats_continues_and_is_deleted_with_its_history(engine: Engine, tmp_path: Path) -> None:
@@ -352,8 +393,11 @@ def test_local_session_chats_continues_and_is_deleted_with_its_history(engine: E
 
         client.post(f"/api/sessions/{session_id}/messages", json={"text": "more"})
         assert wait_until_idle(client, session_id)["status"] == "completed"
-        messages = [e["payload"]["text"] for e in client.get(f"/api/sessions/{session_id}/events").json()
-                    if e["type"] == "message"]
+        messages = [
+            e["payload"]["text"]
+            for e in client.get(f"/api/sessions/{session_id}/events").json()
+            if e["type"] == "message"
+        ]
         assert messages == ["Echo: hello (2 messages)", "Echo: more (4 messages)"]
 
         history = history_path(tmp_path / "local-history", session["native_session_id"])
@@ -375,8 +419,14 @@ def test_local_session_edits_a_file_and_runs_a_command(client: TestClient, tmp_p
 
 
 def test_default_local_model_from_settings(engine: Engine, tmp_path: Path) -> None:
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, local_dir=tmp_path / "local-history",
-                     ollama_url="http://127.0.0.1:11434", ollama_transport=FakeOllama().transport)
+    app = create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        local_dir=tmp_path / "local-history",
+        ollama_url="http://127.0.0.1:11434",
+        ollama_transport=FakeOllama().transport,
+    )
     with make_client(app) as client:
         settings = client.get("/api/settings").json()
         assert settings["local_model"] is None

@@ -83,8 +83,9 @@ def test_summary_prompt_holds_task_plan_last_turn_and_git() -> None:
     ]
 
     def event(type_: EventType, agent: AgentKind, **payload) -> SessionEvent:
-        return SessionEvent(session_id="s", stint_id=1 if agent is AgentKind.CLAUDE else 2, agent=agent,
-                            type=type_, payload=payload)
+        return SessionEvent(
+            session_id="s", stint_id=1 if agent is AgentKind.CLAUDE else 2, agent=agent, type=type_, payload=payload
+        )
 
     events = [
         event(EventType.USER_MESSAGE, AgentKind.CLAUDE, text="build the parser"),

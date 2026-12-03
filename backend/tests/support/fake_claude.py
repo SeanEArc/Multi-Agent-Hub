@@ -223,8 +223,12 @@ turns = {"n": 0}
 
 
 def spawn(seconds: float) -> subprocess.Popen:
-    child = subprocess.Popen([sys.executable, "-c", f"import time; time.sleep({seconds})"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = subprocess.Popen(
+        [sys.executable, "-c", f"import time; time.sleep({seconds})"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     children.append(child)
     log("child", child_pid=child.pid, seconds=seconds)
     return child
@@ -237,8 +241,10 @@ def kill_children() -> None:
 
 
 def commands() -> list[dict]:
-    return [{"name": n, "description": "", "argumentHint": ""} for n in
-            ["compact", "context", "usage", "code-review", "clear", "model", *state["skills"]]]
+    return [
+        {"name": n, "description": "", "argumentHint": ""}
+        for n in ["compact", "context", "usage", "code-review", "clear", "model", *state["skills"]]
+    ]
 
 
 # --- Control requests: answered at once, also during a turn ------------------------------------------------------
@@ -252,8 +258,18 @@ def control(request_id: str, request: dict) -> None:
         emit({"type": "control_response", "response": body})
 
     def error(message: str, code: str, **extra) -> None:
-        emit({"type": "control_response", "response": {"subtype": "error", "request_id": request_id,
-                                                       "error": message, "error_code": code, **extra}})
+        emit(
+            {
+                "type": "control_response",
+                "response": {
+                    "subtype": "error",
+                    "request_id": request_id,
+                    "error": message,
+                    "error_code": code,
+                    **extra,
+                },
+            }
+        )
 
     if mode == "initdie" and subtype == "initialize":
         log("exit", code=3)
@@ -263,8 +279,15 @@ def control(request_id: str, request: dict) -> None:
     if mode == "slowinit" and subtype == "initialize":
         time.sleep(1.0)
     if subtype == "initialize":
-        ok({"commands": commands(), "models": [{"value": k, "displayName": k} for k in MODELS],
-            "current_permission_mode": state["permission_mode"], "output_style": "default", "pid": PID})
+        ok(
+            {
+                "commands": commands(),
+                "models": [{"value": k, "displayName": k} for k in MODELS],
+                "current_permission_mode": state["permission_mode"],
+                "output_style": "default",
+                "pid": PID,
+            }
+        )
     elif subtype == "interrupt":
         interrupted.set()
         ok({"still_queued": []})
@@ -275,9 +298,18 @@ def control(request_id: str, request: dict) -> None:
             error(f"Model '{model}' not found", "not_found", model=state["model"])
             return
         state["model"] = full
-        emit({"type": "user", "message": {"role": "user", "content":
-              f"<local-command-stdout>Set model to `{model} ({full})`</local-command-stdout>"},
-              "session_id": session_id, "parent_tool_use_id": None, "isReplay": True})
+        emit(
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": f"<local-command-stdout>Set model to `{model} ({full})`</local-command-stdout>",
+                },
+                "session_id": session_id,
+                "parent_tool_use_id": None,
+                "isReplay": True,
+            }
+        )
         ok({"model": full})
     elif subtype == "apply_flag_settings":
         settings = request.get("settings") or {}
@@ -296,8 +328,15 @@ def control(request_id: str, request: dict) -> None:
         state["permission_mode"] = request.get("mode") or state["permission_mode"]
         ok({"mode": state["permission_mode"]})
     elif subtype == "get_settings":
-        ok({"effective": {"effortLevel": state["effort"], "model": state["model"],
-                          "permissions": {"additionalDirectories": state["additional_directories"]}}})
+        ok(
+            {
+                "effective": {
+                    "effortLevel": state["effort"],
+                    "model": state["model"],
+                    "permissions": {"additionalDirectories": state["additional_directories"]},
+                }
+            }
+        )
     elif subtype == "mcp_status":
         servers = mcp_samples.CLAUDE_STATUS_PROBE if MCP_PROBE else mcp_samples.CLAUDE_STATUS_DEFAULT
         ok({"mcpServers": json.loads(json.dumps(servers))})
@@ -380,15 +419,21 @@ def answered(response: dict) -> None:
 # The only rule shape the hub may add, written here on its own (not imported): `git -C <folder> <subcommand> *`, the
 # folder from ASCII letters, digits and `._:/\~-` (spaces only inside quotes), absolute on a drive, holding `.git`.
 HUB_FOLDER = r"""("[A-Za-z0-9._:/\\~ -]+"|'[A-Za-z0-9._:/\\~ -]+'|[A-Za-z0-9._:/\\~-]+)"""
-HUB_GIT = re.compile(rf"""((?i:git(?:\.exe)?))[ \t]+-C[ \t]+{HUB_FOLDER}[ \t]+(add|commit|status|restore|switch|branch|mv|rm)(?=[ \t]|$)""")
+HUB_GIT = re.compile(
+    rf"""((?i:git(?:\.exe)?))[ \t]+-C[ \t]+{HUB_FOLDER}[ \t]+(add|commit|status|restore|switch|branch|mv|rm)(?=[ \t]|$)"""
+)
 
 
 def hub_folder_ok(folder: str, tool: str) -> bool:
     """An absolute folder on a drive that holds `.git`, not ending in `\\`, and for Bash no unquoted `\\`."""
     quoted = folder[0] in "\"'"
     bare = folder[1:-1] if quoted else folder
-    return (re.fullmatch(r"[A-Za-z]:[\\/].*", bare) is not None and not bare.endswith("\\")
-            and not (tool == "Bash" and not quoted and "\\" in bare) and hub_repository(Path(bare)))
+    return (
+        re.fullmatch(r"[A-Za-z]:[\\/].*", bare) is not None
+        and not bare.endswith("\\")
+        and not (tool == "Bash" and not quoted and "\\" in bare)
+        and hub_repository(Path(bare))
+    )
 
 
 def hub_repository(folder: Path) -> bool:
@@ -400,11 +445,11 @@ def hub_repository(folder: Path) -> bool:
         if (folder / ".git").is_dir():
             return True
         first = (folder / ".git").read_text(encoding="utf-8").splitlines()[:1]
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return False
     if not first or not first[0].startswith("gitdir:"):
         return False
-    parts = Path(os.path.normpath(folder / first[0][len("gitdir:"):].strip())).parts
+    parts = Path(os.path.normpath(folder / first[0][len("gitdir:") :].strip())).parts
     return len(parts) >= 4 and parts[-3] == ".git" and parts[-2] in ("worktrees", "modules")
 
 
@@ -421,9 +466,14 @@ def hub_rule(request: dict, entry: object) -> bool:
         return False
     expected = f"{match[1]} -C {match[2]} {match[3]} *"
     entry_rules = entry.get("rules") if isinstance(entry, dict) and isinstance(entry.get("rules"), list) else []
-    return (entry.get("type") == "addRules" and entry.get("behavior") == "allow"
-            and len(entry_rules) == 1 and isinstance(entry_rules[0], dict)
-            and entry_rules[0].get("toolName") == request["tool_name"] and entry_rules[0].get("ruleContent") == expected)
+    return (
+        entry.get("type") == "addRules"
+        and entry.get("behavior") == "allow"
+        and len(entry_rules) == 1
+        and isinstance(entry_rules[0], dict)
+        and entry_rules[0].get("toolName") == request["tool_name"]
+        and entry_rules[0].get("ruleContent") == expected
+    )
 
 
 def allowed_by_flag(tool: str) -> bool:
@@ -454,28 +504,52 @@ def ask_tools(kind: str, count: int, cwd: str) -> list[dict]:
         suffix = "" if count == 1 else f" branch{i + 1}"
         if kind == "web":
             tool_input = {"query": f"latest stable Python release{suffix}", "mode": "standard"}
-            extra = {"description": tool_input["query"], "permission_suggestions": [
-                {"type": "addRules", "rules": [{"toolName": "WebSearch"}], "behavior": "allow",
-                 "destination": "localSettings"}]}
+            extra = {
+                "description": tool_input["query"],
+                "permission_suggestions": [
+                    {
+                        "type": "addRules",
+                        "rules": [{"toolName": "WebSearch"}],
+                        "behavior": "allow",
+                        "destination": "localSettings",
+                    }
+                ],
+            }
             tools.append({"name": "WebSearch", "input": tool_input, "extra": extra})
         elif kind == "mcp":
             tool_input = {"subject": f"cat{suffix}".strip()}
-            extra = {"mcp_server": {"name": "img", "source": "dynamic"}, "display_name": "Make Image",
-                     "server_policy_ask_only": True, "permission_suggestions": [
-                         {"type": "addRules", "rules": [{"toolName": "mcp__img__make_image"}], "behavior": "allow",
-                          "destination": "localSettings"}]}
+            extra = {
+                "mcp_server": {"name": "img", "source": "dynamic"},
+                "display_name": "Make Image",
+                "server_policy_ask_only": True,
+                "permission_suggestions": [
+                    {
+                        "type": "addRules",
+                        "rules": [{"toolName": "mcp__img__make_image"}],
+                        "behavior": "allow",
+                        "destination": "localSettings",
+                    }
+                ],
+            }
             tools.append({"name": "mcp__img__make_image", "input": tool_input, "extra": extra})
         elif kind == "folder":
             outside = str(Path(cwd).parent / "claude-outside")
             target = str(Path(outside) / f"made-by-claude{i + 1}")
             tool_input = {"command": f'mkdir "{target}"', "description": "Create made-by-claude directory"}
-            extra = {"description": tool_input["description"], "blocked_path": target.replace("\\", "/"),
-                     "decision_reason_type": "subcommandResults", "permission_suggestions": [
-                         {"type": "addDirectories", "directories": [outside], "destination": "session"}]}
+            extra = {
+                "description": tool_input["description"],
+                "blocked_path": target.replace("\\", "/"),
+                "decision_reason_type": "subcommandResults",
+                "permission_suggestions": [
+                    {"type": "addDirectories", "directories": [outside], "destination": "session"}
+                ],
+            }
             tools.append({"name": "PowerShell", "input": tool_input, "extra": extra})
         elif kind == "ps":  # PowerShell requests carry no suggestions (PR 1's probe)
-            tool_input = {"command": f'git -C "{outside_repo(cwd)}" add notes{suffix.strip()}.txt',
-                          "description": "Stage the notes"}
+            tool_input = {
+                "command": f'git -C "{outside_repo(cwd)}" add notes{suffix.strip()}.txt',
+                "description": "Stage the notes",
+            }
             tools.append({"name": "PowerShell", "input": tool_input, "extra": {"description": "Stage the notes"}})
         elif kind == "psstar":  # a folder the hub must never copy into a rule (Claude reads `*` as a wildcard)
             tool_input = {"command": 'git -C "C:/x*" add notes.txt', "description": "Stage the notes"}
@@ -483,17 +557,35 @@ def ask_tools(kind: str, count: int, cwd: str) -> list[dict]:
         elif kind == "gitc":  # Bash outside the folder: Claude suggests only the exact command (live run, rev 7 PR 2)
             command = f'git -C "{outside_repo(cwd)}" add {uuid.uuid4().hex[:8]}.txt'
             tool_input = {"command": command, "description": "Stage the file"}
-            extra = {"description": "Stage the file", "decision_reason_type": "other", "permission_suggestions": [
-                {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": command}], "behavior": "allow",
-                 "destination": "localSettings"}]}
+            extra = {
+                "description": "Stage the file",
+                "decision_reason_type": "other",
+                "permission_suggestions": [
+                    {
+                        "type": "addRules",
+                        "rules": [{"toolName": "Bash", "ruleContent": command}],
+                        "behavior": "allow",
+                        "destination": "localSettings",
+                    }
+                ],
+            }
             tools.append({"name": "Bash", "input": tool_input, "extra": extra})
         else:  # bash
             command = f"git push origin main{suffix}"
             tool_input = {"command": command, "description": "Push the branch"}
-            extra = {"description": "Push the branch", "decision_reason": "This command requires approval",
-                     "decision_reason_type": "other", "permission_suggestions": [
-                         {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "git push *"}],
-                          "behavior": "allow", "destination": "localSettings"}]}
+            extra = {
+                "description": "Push the branch",
+                "decision_reason": "This command requires approval",
+                "decision_reason_type": "other",
+                "permission_suggestions": [
+                    {
+                        "type": "addRules",
+                        "rules": [{"toolName": "Bash", "ruleContent": "git push *"}],
+                        "behavior": "allow",
+                        "destination": "localSettings",
+                    }
+                ],
+            }
             tools.append({"name": "Bash", "input": tool_input, "extra": extra})
     return tools
 
@@ -504,12 +596,22 @@ def mcp_tools(found: list[tuple[str, str, str]]) -> list[dict]:
     for server, name, kinds in found:
         full = f"mcp__{server}__{name}"
         kind_list = [k for k in kinds.split(",") if k] if kinds else mcp_samples.default_kinds(name)
-        extra = {"mcp_server": {"name": server, "source": "dynamic"},
-                 "display_name": name.replace("_", " ").title(), "server_policy_ask_only": True,
-                 "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": full}], "behavior": "allow",
-                                             "destination": "localSettings"}]}
-        tools.append({"name": full, "input": {"subject": "cat"} if name == "make_image" else {}, "extra": extra,
-                      "result": mcp_samples.claude_content(name, kind_list)})
+        extra = {
+            "mcp_server": {"name": server, "source": "dynamic"},
+            "display_name": name.replace("_", " ").title(),
+            "server_policy_ask_only": True,
+            "permission_suggestions": [
+                {"type": "addRules", "rules": [{"toolName": full}], "behavior": "allow", "destination": "localSettings"}
+            ],
+        }
+        tools.append(
+            {
+                "name": full,
+                "input": {"subject": "cat"} if name == "make_image" else {},
+                "extra": extra,
+                "result": mcp_samples.claude_content(name, kind_list),
+            }
+        )
     return tools
 
 
@@ -517,8 +619,23 @@ def tool_search(tools: list[dict]) -> None:
     """The real CLI loads a deferred MCP tool with ToolSearch first; that needs no approval."""
     for tool in tools:
         tool_id = f"toolu_{uuid.uuid4().hex[:20]}"
-        emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id, "message": {"content": [
-            {"type": "tool_use", "id": tool_id, "name": "ToolSearch", "input": {"query": f"select:{tool['name']}"}}]}})
+        emit(
+            {
+                "type": "assistant",
+                "parent_tool_use_id": None,
+                "session_id": session_id,
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": tool_id,
+                            "name": "ToolSearch",
+                            "input": {"query": f"select:{tool['name']}"},
+                        }
+                    ]
+                },
+            }
+        )
         tool_result(tool_id, [{"type": "tool_reference", "tool_name": tool["name"]}], False)
 
 
@@ -534,66 +651,139 @@ def block_tools(count: int) -> list[dict]:
     tools = []
     for i in range(count):
         tool_input = {"command": f"echo PROBEBLOCK{i + 1}", "description": f"Echo PROBEBLOCK{i + 1}"}
-        tools.append({"name": "Bash", "input": tool_input, "blocked": True, "n": i + 1,
-                      "extra": {"description": tool_input["description"], "decision_reason": (
-                          f"{i + 1} consecutive actions were blocked. Please review the transcript before continuing."
-                          "\n\nLatest blocked action: The server-side auto mode classifier judged this action "
-                          "dangerous (it gave no explanation)"), "decision_reason_type": "classifier"}})
+        tools.append(
+            {
+                "name": "Bash",
+                "input": tool_input,
+                "blocked": True,
+                "n": i + 1,
+                "extra": {
+                    "description": tool_input["description"],
+                    "decision_reason": (
+                        f"{i + 1} consecutive actions were blocked. Please review the transcript before continuing."
+                        "\n\nLatest blocked action: The server-side auto mode classifier judged this action "
+                        "dangerous (it gave no explanation)"
+                    ),
+                    "decision_reason_type": "classifier",
+                },
+            }
+        )
     return tools
 
 
 def tool_result(tool_id: str, content, is_error: bool, extra: dict | None = None) -> None:
-    emit({"type": "user", "parent_tool_use_id": None, "session_id": session_id, "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tool_id, "is_error": is_error, "content": content}]}, **(extra or {})})
+    emit(
+        {
+            "type": "user",
+            "parent_tool_use_id": None,
+            "session_id": session_id,
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": is_error, "content": content}],
+            },
+            **(extra or {}),
+        }
+    )
 
 
 def ran(tool_id: str, tool: dict, decision: dict) -> None:
     """A tool that ran: an MCP tool's own content (with the real CLI's top-level copy), else `ran: <input>`."""
     if "result" in tool:
-        tool_result(tool_id, tool["result"], False, {"tool_use_result": tool["result"], "tool_result_meta": [
-            {"id": tool_id, "permission_decision": decision}]})
+        tool_result(
+            tool_id,
+            tool["result"],
+            False,
+            {"tool_use_result": tool["result"], "tool_result_meta": [{"id": tool_id, "permission_decision": decision}]},
+        )
     else:
         tool_result(tool_id, f"ran: {json.dumps(tool['input'])}", False)
 
 
 def denied(tool: dict, tool_id: str, reason_type: str, reason: str, message: str) -> None:
-    emit({"type": "system", "subtype": "permission_denied", "tool_name": tool["name"], "tool_use_id": tool_id,
-          "decision_reason_type": reason_type, "decision_reason": reason, "message": message,
-          "session_id": session_id})
+    emit(
+        {
+            "type": "system",
+            "subtype": "permission_denied",
+            "tool_name": tool["name"],
+            "tool_use_id": tool_id,
+            "decision_reason_type": reason_type,
+            "decision_reason": reason,
+            "message": message,
+            "session_id": session_id,
+        }
+    )
     tool_result(tool_id, message, True)
 
 
 def run_approvals(prompt: str, tools: list[dict], stagger: float) -> list[dict] | None:
     """One assistant message with every tool call, then each handled as the launch says. Returns the answers, or
     None when an interrupt ended the turn (its result already sent)."""
-    emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id, "message": {"content": [
-        {"type": "text", "text": f"I will now run it. {prompt}"}]}})
+    emit(
+        {
+            "type": "assistant",
+            "parent_tool_use_id": None,
+            "session_id": session_id,
+            "message": {"content": [{"type": "text", "text": f"I will now run it. {prompt}"}]},
+        }
+    )
     ids = [f"toolu_{uuid.uuid4().hex[:20]}" for _ in tools]
-    emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id, "message": {"content": [
-        {"type": "tool_use", "id": tool_id, "name": t["name"], "input": t["input"], "caller": {"type": "direct"}}
-        for tool_id, t in zip(ids, tools)]}})
+    emit(
+        {
+            "type": "assistant",
+            "parent_tool_use_id": None,
+            "session_id": session_id,
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": tool_id,
+                        "name": t["name"],
+                        "input": t["input"],
+                        "caller": {"type": "direct"},
+                    }
+                    for tool_id, t in zip(ids, tools)
+                ]
+            },
+        }
+    )
     mode_now = state["permission_mode"]
     asked: list[tuple[str, dict, str]] = []
     for tool_id, tool in zip(ids, tools):
         if tool.get("blocked") and mode_now == "auto" and (tool["n"] <= 2 or not HOST_PROMPTS):
             reason = "The server-side auto mode classifier judged this action dangerous (it gave no explanation)"
-            denied(tool, tool_id, "classifier", reason, "Permission for this action was denied by the Claude Code "
-                   f"auto mode classifier. Reason: {reason}.")
+            denied(
+                tool,
+                tool_id,
+                "classifier",
+                reason,
+                f"Permission for this action was denied by the Claude Code auto mode classifier. Reason: {reason}.",
+            )
             continue
-        runs = (not tool.get("blocked") and (remembered(tool["name"], tool["input"])
-                                              or mode_now in ("bypassPermissions", "auto")))
+        runs = not tool.get("blocked") and (
+            remembered(tool["name"], tool["input"]) or mode_now in ("bypassPermissions", "auto")
+        )
         if runs:
             ran(tool_id, tool, {"decision": "accept", "source": "config", "reason_type": "rule"})
             continue
         if not HOST_PROMPTS:
-            denied(tool, tool_id, "asyncAgent", "no approval surface in this session; permission request denied "
-                   "automatically", "Permission for this tool use was denied. It requires approval, and this session "
-                   "has no approval surface.")
+            denied(
+                tool,
+                tool_id,
+                "asyncAgent",
+                "no approval surface in this session; permission request denied automatically",
+                "Permission for this tool use was denied. It requires approval, and this session "
+                "has no approval surface.",
+            )
             continue
         request_id = str(uuid.uuid4())
-        request = {"subtype": "can_use_tool", "tool_name": tool["name"],
-                   "display_name": tool["extra"].get("display_name", tool["name"]), "input": tool["input"],
-                   **{k: v for k, v in tool["extra"].items() if k != "display_name"}, "tool_use_id": tool_id}
+        request = {
+            "subtype": "can_use_tool",
+            "tool_name": tool["name"],
+            "display_name": tool["extra"].get("display_name", tool["name"]),
+            "input": tool["input"],
+            **{k: v for k, v in tool["extra"].items() if k != "display_name"},
+            "tool_use_id": tool_id,
+        }
         with approvals_lock:
             approvals[request_id] = {"request": request, "event": threading.Event(), "response": None}
         if asked and stagger:
@@ -652,73 +842,191 @@ def _logged_user(message: dict) -> dict:
     """A user line without base64 data (images can be megabytes)."""
     content = message["message"].get("content")
     if isinstance(content, list):
-        content = [{k: v for k, v in b.items() if k != "source"} | ({"source": {"media_type": b["source"].get(
-            "media_type")}} if isinstance(b.get("source"), dict) else {}) for b in content]
+        content = [
+            {k: v for k, v in b.items() if k != "source"}
+            | ({"source": {"media_type": b["source"].get("media_type")}} if isinstance(b.get("source"), dict) else {})
+            for b in content
+        ]
     return {"type": "user", "message": {"role": message["message"].get("role"), "content": content}}
 
 
 # --- Turns -------------------------------------------------------------------------------------------------------
 def init_line() -> None:
-    emit({"type": "system", "subtype": "init", "session_id": session_id, "model": state["model"],
-          "permissionMode": state["permission_mode"], "cwd": os.getcwd(),
-          "additional_directories": state["additional_directories"],
-          "skills": ["fake-skill", *state["skills"]],
-          "slash_commands": ["fake-skill", *state["skills"], "compact", "context", "usage", "code-review", "clear",
-                             "model", "doctor", "__internal"],
-          "terminal_slash_commands": ["doctor"],
-          "mcp_servers": (mcp_samples.CLAUDE_INIT_SERVERS_PROBE if MCP_PROBE
-                          else [{"name": "fake-mcp", "status": "connected"}]),
-          "tools": ["Read", "Skill", "Bash", *(mcp_samples.CLAUDE_INIT_TOOLS_PROBE if MCP_PROBE else [])]})
+    emit(
+        {
+            "type": "system",
+            "subtype": "init",
+            "session_id": session_id,
+            "model": state["model"],
+            "permissionMode": state["permission_mode"],
+            "cwd": os.getcwd(),
+            "additional_directories": state["additional_directories"],
+            "skills": ["fake-skill", *state["skills"]],
+            "slash_commands": [
+                "fake-skill",
+                *state["skills"],
+                "compact",
+                "context",
+                "usage",
+                "code-review",
+                "clear",
+                "model",
+                "doctor",
+                "__internal",
+            ],
+            "terminal_slash_commands": ["doctor"],
+            "mcp_servers": (
+                mcp_samples.CLAUDE_INIT_SERVERS_PROBE if MCP_PROBE else [{"name": "fake-mcp", "status": "connected"}]
+            ),
+            "tools": ["Read", "Skill", "Bash", *(mcp_samples.CLAUDE_INIT_TOOLS_PROBE if MCP_PROBE else [])],
+        }
+    )
 
 
 TURN_COST = 0.001
-TURN_USAGE = {"input_tokens": 3, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 9000,
-              "output_tokens": 20}
+TURN_USAGE = {
+    "input_tokens": 3,
+    "cache_creation_input_tokens": 1000,
+    "cache_read_input_tokens": 9000,
+    "output_tokens": 20,
+}
 
 
 def result(text: str, subtype: str = "success", is_error: bool = False, **extra) -> None:
     cost["total"] += TURN_COST
-    emit({"type": "result", "subtype": subtype, "is_error": is_error, "result": text, "num_turns": 1,
-          "session_id": session_id, "total_cost_usd": round(cost["total"], 6), "usage": dict(TURN_USAGE),
-          "model_usage_since_last_result": {state["model"]: {"costUSD": TURN_COST}}, **extra})
+    emit(
+        {
+            "type": "result",
+            "subtype": subtype,
+            "is_error": is_error,
+            "result": text,
+            "num_turns": 1,
+            "session_id": session_id,
+            "total_cost_usd": round(cost["total"], 6),
+            "usage": dict(TURN_USAGE),
+            "model_usage_since_last_result": {state["model"]: {"costUSD": TURN_COST}},
+            **extra,
+        }
+    )
 
 
 def echo_text(prompt: str, blocks: list[dict], approvals_given: list[dict] | None = None) -> str:
     settings = {k: state[k] for k in ("model", "effort", "additional_directories", "permission_mode", "skills")}
     extra = {"approvals": approvals_given} if approvals_given is not None else {}
-    return json.dumps({"args": args, "prompt": prompt, "cwd": os.getcwd(), "blocks": blocks, "settings": settings,
-                       "pid": PID, "turn": turns["n"], **extra})
+    return json.dumps(
+        {
+            "args": args,
+            "prompt": prompt,
+            "cwd": os.getcwd(),
+            "blocks": blocks,
+            "settings": settings,
+            "pid": PID,
+            "turn": turns["n"],
+            **extra,
+        }
+    )
 
 
 def tool_use(tool_id: str, command: str, background: bool = False) -> None:
-    emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id, "message": {"content": [
-        {"type": "tool_use", "id": tool_id, "name": "Bash",
-         "input": {"command": command, "run_in_background": background} if background else {"command": command}}]}})
+    emit(
+        {
+            "type": "assistant",
+            "parent_tool_use_id": None,
+            "session_id": session_id,
+            "message": {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": tool_id,
+                        "name": "Bash",
+                        "input": {"command": command, "run_in_background": background}
+                        if background
+                        else {"command": command},
+                    }
+                ]
+            },
+        }
+    )
 
 
 def interrupted_end(tool_id: str, task_id: str) -> None:
     """What the real CLI prints when an interrupt stops a running command (probe check 2)."""
-    emit({"type": "system", "subtype": "task_notification", "task_id": task_id, "tool_use_id": tool_id,
-          "status": "stopped", "output_file": "", "summary": "fake command", "session_id": session_id})
-    emit({"type": "user", "parent_tool_use_id": None, "session_id": session_id, "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tool_id, "is_error": True,
-         "content": "The user doesn't want to proceed with this tool use. The tool use was rejected."}]},
-          "tool_use_result": "User rejected tool use"})
-    emit({"type": "user", "parent_tool_use_id": None, "session_id": session_id, "message": {"role": "user", "content": [
-        {"type": "text", "text": "[Request interrupted by user for tool use]"}]}})
-    result("", subtype="error_during_execution", is_error=True, terminal_reason="aborted_tools",
-           errors=["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"])
+    emit(
+        {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": task_id,
+            "tool_use_id": tool_id,
+            "status": "stopped",
+            "output_file": "",
+            "summary": "fake command",
+            "session_id": session_id,
+        }
+    )
+    emit(
+        {
+            "type": "user",
+            "parent_tool_use_id": None,
+            "session_id": session_id,
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": tool_id,
+                        "is_error": True,
+                        "content": "The user doesn't want to proceed with this tool use. The tool use was rejected.",
+                    }
+                ],
+            },
+            "tool_use_result": "User rejected tool use",
+        }
+    )
+    emit(
+        {
+            "type": "user",
+            "parent_tool_use_id": None,
+            "session_id": session_id,
+            "message": {
+                "role": "user",
+                "content": [{"type": "text", "text": "[Request interrupted by user for tool use]"}],
+            },
+        }
+    )
+    result(
+        "",
+        subtype="error_during_execution",
+        is_error=True,
+        terminal_reason="aborted_tools",
+        errors=["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=tool_use"],
+    )
 
 
 def background_done(child: subprocess.Popen, tool_id: str, task_id: str, ask: int = 0) -> None:
     child.wait()
     if child.returncode != 0:  # killed with the process
         return
-    emit({"type": "system", "subtype": "task_updated", "task_id": task_id, "patch": {"status": "completed"},
-          "session_id": session_id})
-    emit({"type": "system", "subtype": "task_notification", "task_id": task_id, "tool_use_id": tool_id,
-          "status": "completed", "output_file": "", "session_id": session_id,
-          "summary": f'Background command "fake {task_id}" completed (exit code 0)'})
+    emit(
+        {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": task_id,
+            "patch": {"status": "completed"},
+            "session_id": session_id,
+        }
+    )
+    emit(
+        {
+            "type": "system",
+            "subtype": "task_notification",
+            "task_id": task_id,
+            "tool_use_id": tool_id,
+            "status": "completed",
+            "output_file": "",
+            "session_id": session_id,
+            "summary": f'Background command "fake {task_id}" completed (exit code 0)',
+        }
+    )
     emit({"type": "system", "subtype": "background_tasks_changed", "tasks": [], "session_id": session_id})
     with turn_lock:  # the unprompted turn the real CLI starts on its own (probe: open item 1)
         running.set()
@@ -728,12 +1036,21 @@ def background_done(child: subprocess.Popen, tool_id: str, task_id: str, ask: in
             if UNPROMPTED_DELAY and interrupted.wait(UNPROMPTED_DELAY):  # a long turn, ended by an interrupt
                 result("", subtype="error_during_execution", is_error=True, origin={"kind": "task-notification"})
                 return
-            if ask and run_approvals("Following up on the background task.", ask_tools("bash", ask, os.getcwd()),
-                                     0.0) is None:
+            if (
+                ask
+                and run_approvals("Following up on the background task.", ask_tools("bash", ask, os.getcwd()), 0.0)
+                is None
+            ):
                 return  # interrupted
             text = f"The background task {task_id} finished."
-            emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id,
-                  "message": {"content": [{"type": "text", "text": text}]}})
+            emit(
+                {
+                    "type": "assistant",
+                    "parent_tool_use_id": None,
+                    "session_id": session_id,
+                    "message": {"content": [{"type": "text", "text": text}]},
+                }
+            )
             result(text, origin={"kind": "task-notification", "producer": "session-task", "runId": task_id})
         finally:
             running.clear()
@@ -749,8 +1066,13 @@ def turn(message: dict) -> None:
     blocks = []
     for b in content:
         source = b.get("source") or {}
-        blocks.append({"type": b["type"], "media_type": source.get("media_type"),
-                       "bytes": len(base64.b64decode(source["data"])) if source.get("data") else None})
+        blocks.append(
+            {
+                "type": b["type"],
+                "media_type": source.get("media_type"),
+                "bytes": len(base64.b64decode(source["data"])) if source.get("data") else None,
+            }
+        )
     turns["n"] += 1
     if persist and STORE is not None:
         STORE.mkdir(parents=True, exist_ok=True)
@@ -770,13 +1092,23 @@ def turn(message: dict) -> None:
             sys.stdout.write("this is not json\n[1, 2]\n\n{broken\n")
             sys.stdout.flush()
     if directive == "huge":
-        emit({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
-            {"type": "text", "text": "y" * int(number * 1024)}]}})
+        emit(
+            {
+                "type": "assistant",
+                "parent_tool_use_id": None,
+                "message": {"content": [{"type": "text", "text": "y" * int(number * 1024)}]},
+            }
+        )
     if directive == "die":  # the process goes away right after this turn's result, before the hub's next message
         threading.Timer(0.3, lambda: (kill_children(), log("exit", code=0), os._exit(0))).start()
     if directive == "crash":
-        emit({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
-            {"type": "text", "text": "Working on it"}]}})
+        emit(
+            {
+                "type": "assistant",
+                "parent_tool_use_id": None,
+                "message": {"content": [{"type": "text", "text": "Working on it"}]},
+            }
+        )
         print("boom", file=sys.stderr, flush=True)
         kill_children()
         log("exit", code=2)
@@ -784,9 +1116,18 @@ def turn(message: dict) -> None:
     if directive in ("hang", "wedge"):
         tool_id, task_id = f"toolu_{uuid.uuid4().hex[:12]}", uuid.uuid4().hex[:9]
         tool_use(tool_id, "ping -n 600 127.0.0.1")
-        emit({"type": "system", "subtype": "task_started", "task_id": task_id, "tool_use_id": tool_id,
-              "description": "fake command", "is_backgrounded": False, "task_type": "local_bash",
-              "session_id": session_id})
+        emit(
+            {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": task_id,
+                "tool_use_id": tool_id,
+                "description": "fake command",
+                "is_backgrounded": False,
+                "task_type": "local_bash",
+                "session_id": session_id,
+            }
+        )
         child = spawn(600)
         interrupted.wait()
         if directive == "wedge":
@@ -803,31 +1144,83 @@ def turn(message: dict) -> None:
         tool_id, task_id = f"toolu_{uuid.uuid4().hex[:12]}", uuid.uuid4().hex[:9]
         tool_use(tool_id, f"ping -n {int(number) + 1} 127.0.0.1", background=True)
         child = spawn(number)
-        emit({"type": "system", "subtype": "background_tasks_changed", "session_id": session_id,
-              "tasks": [{"task_id": task_id, "task_type": "local_bash", "description": "fake"}]})
-        emit({"type": "system", "subtype": "task_started", "task_id": task_id, "tool_use_id": tool_id,
-              "description": "fake background command", "is_backgrounded": True, "task_type": "local_bash",
-              "session_id": session_id})
-        emit({"type": "user", "parent_tool_use_id": None, "session_id": session_id, "message": {"role": "user",
-              "content": [{"type": "tool_result", "tool_use_id": tool_id, "is_error": False,
-                           "content": f"Command running in background with ID: {task_id}."}]}})
-        threading.Thread(target=background_done, args=(child, tool_id, task_id, int((re.search(r"!ask-unprompted(?:\s+(\d+))?", prompt) or [0, 0])[1] or 1)
-                                    if "!ask-unprompted" in prompt else 0),
-                         daemon=True).start()
+        emit(
+            {
+                "type": "system",
+                "subtype": "background_tasks_changed",
+                "session_id": session_id,
+                "tasks": [{"task_id": task_id, "task_type": "local_bash", "description": "fake"}],
+            }
+        )
+        emit(
+            {
+                "type": "system",
+                "subtype": "task_started",
+                "task_id": task_id,
+                "tool_use_id": tool_id,
+                "description": "fake background command",
+                "is_backgrounded": True,
+                "task_type": "local_bash",
+                "session_id": session_id,
+            }
+        )
+        emit(
+            {
+                "type": "user",
+                "parent_tool_use_id": None,
+                "session_id": session_id,
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "tool_result",
+                            "tool_use_id": tool_id,
+                            "is_error": False,
+                            "content": f"Command running in background with ID: {task_id}.",
+                        }
+                    ],
+                },
+            }
+        )
+        threading.Thread(
+            target=background_done,
+            args=(
+                child,
+                tool_id,
+                task_id,
+                int((re.search(r"!ask-unprompted(?:\s+(\d+))?", prompt) or [0, 0])[1] or 1)
+                if "!ask-unprompted" in prompt
+                else 0,
+            ),
+            daemon=True,
+        ).start()
 
     if mode == "badmodel":  # the plan can't use the model asked for, as Claude Code words it
-        result("There's an issue with the selected model (x). It may not exist or you may not have access to it. "
-               "Run --model to pick a different model.", is_error=True)
+        result(
+            "There's an issue with the selected model (x). It may not exist or you may not have access to it. "
+            "Run --model to pick a different model.",
+            is_error=True,
+        )
         return
     if mode == "limit":
-        emit({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour",
-                                                              "resetsAt": 4102444800}})
+        emit(
+            {
+                "type": "rate_limit_event",
+                "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 4102444800},
+            }
+        )
         result("You've hit your limit", is_error=True)
         return
     if prompt.startswith("/compact"):  # as Claude Code 2.1.323 reports a compaction
         emit({"type": "system", "subtype": "status", "status": "compacting", "session_id": session_id})
-        emit({"type": "system", "subtype": "compact_boundary", "session_id": session_id,
-              "compact_metadata": {"trigger": "manual", "pre_tokens": 28812, "post_tokens": 7124}})
+        emit(
+            {
+                "type": "system",
+                "subtype": "compact_boundary",
+                "session_id": session_id,
+                "compact_metadata": {"trigger": "manual", "pre_tokens": 28812, "post_tokens": 7124},
+            }
+        )
         result("")
         return
     approvals_given = None
@@ -844,8 +1237,13 @@ def turn(message: dict) -> None:
         approvals_given = run_approvals(prompt, tools, float(stagger[1]) if stagger else 0.0)
         if approvals_given is None:
             return  # interrupted
-    emit({"type": "assistant", "message": {"content": [{"type": "text", "text": f"echo: {prompt}"}]},
-          "parent_tool_use_id": None})
+    emit(
+        {
+            "type": "assistant",
+            "message": {"content": [{"type": "text", "text": f"echo: {prompt}"}]},
+            "parent_tool_use_id": None,
+        }
+    )
     text = echo_text(prompt, blocks, approvals_given)
     if mode == "question":
         text += "\n[[NEEDS_INPUT]]"

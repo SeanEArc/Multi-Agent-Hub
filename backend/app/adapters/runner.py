@@ -139,7 +139,11 @@ class HostProcess(RunningProcess):
             return
         if os.name == "nt":
             killer = await asyncio.create_subprocess_exec(
-                "taskkill", "/PID", str(proc.pid), "/T", "/F",
+                "taskkill",
+                "/PID",
+                str(proc.pid),
+                "/T",
+                "/F",
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
             )

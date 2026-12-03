@@ -112,7 +112,9 @@ class Settings(BaseSettings):
     def _loopback_ollama(cls, value: str) -> str:
         host = urlsplit(value).hostname
         if urlsplit(value).scheme not in ("http", "https") or not host or not is_loopback(host):
-            raise ValueError(f"HUB_OLLAMA_URL must be an http URL on this PC, such as http://127.0.0.1:11434, not {value!r}")
+            raise ValueError(
+                f"HUB_OLLAMA_URL must be an http URL on this PC, such as http://127.0.0.1:11434, not {value!r}"
+            )
         return value.rstrip("/")
 
 

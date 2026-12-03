@@ -67,10 +67,12 @@ def test_every_spelling_of_a_file_inside_is_allowed(folders: dict[str, Path], mo
 
 
 @windows_only
-@pytest.mark.parametrize("which", ["outside", "sibling prefix", "dotdot", "verbatim", "stream", "trailing dot",
-                                   "short name", "junction in"])
-def test_every_spelling_of_a_file_outside_is_refused(folders: dict[str, Path], monkeypatch, tmp_path: Path,
-                                                      which: str) -> None:
+@pytest.mark.parametrize(
+    "which", ["outside", "sibling prefix", "dotdot", "verbatim", "stream", "trailing dot", "short name", "junction in"]
+)
+def test_every_spelling_of_a_file_outside_is_refused(
+    folders: dict[str, Path], monkeypatch, tmp_path: Path, which: str
+) -> None:
     inside, outside = folders["inside"], folders["outside"]
     target = outside / "book.xlsx"
     spelling = {
@@ -97,8 +99,9 @@ def test_every_spelling_of_a_file_outside_is_refused(folders: dict[str, Path], m
 
 
 @windows_only
-def test_roots_given_by_other_spellings_or_through_a_junction(folders: dict[str, Path], monkeypatch,
-                                                              tmp_path: Path) -> None:
+def test_roots_given_by_other_spellings_or_through_a_junction(
+    folders: dict[str, Path], monkeypatch, tmp_path: Path
+) -> None:
     """The hub's roots may themselves be junctions (a user's profile moved to another drive), short names or
     `\\\\?\\` paths: the files really inside are allowed by any spelling, the rest still refused."""
     inside = folders["inside"]
@@ -133,8 +136,7 @@ def test_an_empty_or_malformed_read_limit_reads_nothing(folders: dict[str, Path]
 
 @windows_only
 def test_hub_doc_itself_refuses_with_an_empty_read_limit(hub_doc_exe: str, folders: dict[str, Path]) -> None:
-    reply = HubDoc(hub_doc_exe, None).run("xlsx", "check", folders["outside"] / "book.xlsx",
-                                          env={READ_ROOTS_ENV: ""})
+    reply = HubDoc(hub_doc_exe, None).run("xlsx", "check", folders["outside"] / "book.xlsx", env={READ_ROOTS_ENV: ""})
     assert reply.code == 1 and "outside the folders" in reply.data["error"], reply
 
 
@@ -273,8 +275,9 @@ def test_save_as_through_a_junction_into_attachments_is_refused(tmp_path: Path) 
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     link = elsewhere / "looks-harmless"
-    subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(tmp_path / "attachments")], capture_output=True,
-                   check=True)
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link), str(tmp_path / "attachments")], capture_output=True, check=True
+    )
     try:
         from app.files.attachments import AttachmentError
 

@@ -12,8 +12,18 @@ from alembic.migration import MigrationContext
 from sqlmodel import SQLModel
 
 from app.db import alembic_config, init_db, make_engine
-from app.models import (AgentKind, AgentSession, HubSettings, SessionEvent, SessionStatus, Stint, StintReason,
-                        load_hub_settings, save_hub_settings, session_read)
+from app.models import (
+    AgentKind,
+    AgentSession,
+    HubSettings,
+    SessionEvent,
+    SessionStatus,
+    Stint,
+    StintReason,
+    load_hub_settings,
+    save_hub_settings,
+    session_read,
+)
 
 
 @pytest.fixture
@@ -55,20 +65,29 @@ def test_stints_migration_keeps_existing_history() -> None:
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "eb23da6d5410")
-        connection.execute(text(
-            "INSERT INTO sessions (id, title, project_path, agent, model, status, native_session_id, created_at, updated_at) "
-            "VALUES ('s1', 't', '.', 'codex', 'gpt-6-sol', 'completed', 'thread-1', '2026-10-20 10:00:00', '2026-10-20 10:00:00')"
-        ))
-        connection.execute(text(
-            "INSERT INTO events (session_id, agent, type, payload, created_at) "
-            "VALUES ('s1', 'codex', 'message', '{}', '2026-10-20 10:00:01')"
-        ))
+        connection.execute(
+            text(
+                "INSERT INTO sessions (id, title, project_path, agent, model, status, native_session_id, created_at, updated_at) "
+                "VALUES ('s1', 't', '.', 'codex', 'gpt-6-sol', 'completed', 'thread-1', '2026-10-20 10:00:00', '2026-10-20 10:00:00')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO events (session_id, agent, type, payload, created_at) "
+                "VALUES ('s1', 'codex', 'message', '{}', '2026-10-20 10:00:01')"
+            )
+        )
     init_db(engine)
 
     with Session(engine) as db:
         stint = db.exec(select(Stint)).one()
         assert (stint.session_id, stint.seq, stint.agent, stint.model, stint.native_session_id, stint.reason) == (
-            "s1", 1, AgentKind.CODEX, "gpt-6-sol", "thread-1", StintReason.NEW
+            "s1",
+            1,
+            AgentKind.CODEX,
+            "gpt-6-sol",
+            "thread-1",
+            StintReason.NEW,
         )
         event = db.exec(select(SessionEvent)).one()
         assert event.stint_id == stint.id
@@ -78,7 +97,9 @@ def test_stints_migration_keeps_existing_history() -> None:
         config.attributes["connection"] = connection
         command.downgrade(config, "eb23da6d5410")
         assert connection.execute(text("SELECT agent, model, native_session_id FROM sessions")).one() == (
-            "codex", "gpt-6-sol", "thread-1"
+            "codex",
+            "gpt-6-sol",
+            "thread-1",
         )
         assert connection.execute(text("SELECT count(*) FROM events")).scalar() == 1
 
@@ -87,8 +108,12 @@ def test_hub_settings_default_and_saved(db: Session) -> None:
     defaults = load_hub_settings(db)
     assert [e.agent for e in defaults.default_chain] == ["claude", "codex", "ollama"]
     assert defaults.progress_layout == "panel"
-    save_hub_settings(db, HubSettings.model_validate(
-        {"default_chain": [{"agent": "codex"}], "limit_policy": "ask", "progress_layout": "split"}))
+    save_hub_settings(
+        db,
+        HubSettings.model_validate(
+            {"default_chain": [{"agent": "codex"}], "limit_policy": "ask", "progress_layout": "split"}
+        ),
+    )
     saved = load_hub_settings(db)
     assert ([e.agent for e in saved.default_chain], saved.limit_policy) == (["codex"], "ask")
     assert saved.progress_layout == "split"
@@ -102,12 +127,19 @@ def test_session_lists_running_subagents(db: Session) -> None:
     db.commit()
 
     def add(type: str, **payload: object) -> None:
-        db.add(SessionEvent(session_id=agent_session.id, stint_id=stint.id, agent=AgentKind.CLAUDE, type=type,
-                            payload=payload))
+        db.add(
+            SessionEvent(
+                session_id=agent_session.id, stint_id=stint.id, agent=AgentKind.CLAUDE, type=type, payload=payload
+            )
+        )
 
     def task(tool_use_id: str, description: str) -> None:
-        add("tool_use", tool_use_id=tool_use_id, name="Task",
-            input={"description": description, "subagent_type": "Explore"})
+        add(
+            "tool_use",
+            tool_use_id=tool_use_id,
+            name="Task",
+            input={"description": description, "subagent_type": "Explore"},
+        )
 
     task("old", "from an earlier turn")  # stopped before it reported back
     add("user_message", text="go")
@@ -123,7 +155,8 @@ def test_session_lists_running_subagents(db: Session) -> None:
 
     running = session_read(db, agent_session).running_subagents
     assert [(s.tool_use_id, s.kind, s.description, s.steps) for s in running] == [
-        ("a", "Explore", "Find the refund code", 2), ("b", "Explore", "Read the tests", 1)
+        ("a", "Explore", "Find the refund code", 2),
+        ("b", "Explore", "Read the tests", 1),
     ]
     assert running[0].last_step.payload["text"] == "Found it in ledger.py"
 
@@ -142,14 +175,18 @@ def test_session_shows_current_stints_latest_plan(db: Session) -> None:
 
     def plan(stint: Stint, *statuses: str) -> None:
         items = [{"text": f"step {i + 1}", "status": s} for i, s in enumerate(statuses)]
-        db.add(SessionEvent(session_id=agent_session.id, stint_id=stint.id, agent=stint.agent, type="plan",
-                            payload={"items": items}))
+        db.add(
+            SessionEvent(
+                session_id=agent_session.id, stint_id=stint.id, agent=stint.agent, type="plan", payload={"items": items}
+            )
+        )
         db.commit()
 
     plan(first, "in_progress", "pending")
     plan(first, "completed", "in_progress")
     assert [(i.text, i.status) for i in session_read(db, agent_session).plan] == [
-        ("step 1", "completed"), ("step 2", "in_progress")
+        ("step 1", "completed"),
+        ("step 2", "in_progress"),
     ]
 
     # After a handoff, the new agent has no plan until it writes one.

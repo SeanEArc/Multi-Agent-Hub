@@ -38,7 +38,7 @@ SESSION = str(uuid.uuid4())
 
 async def _chunks(data: bytes, size: int = 1000) -> AsyncIterator[bytes]:
     for start in range(0, len(data), size):
-        yield data[start:start + size]
+        yield data[start : start + size]
 
 
 def save(store: AttachmentStore, name: str, data: bytes, **kwargs) -> Attachment:
@@ -160,12 +160,15 @@ def test_file_refuses_paths_outside_the_session(tmp_path: Path) -> None:
 # --- Text copies -----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name, data, expected", [
-    ("report.pdf", samples.pdf(), samples.PDF_WORD),
-    ("letter.docx", samples.docx(), "# Quarterly report"),
-    ("fruit.xlsx", samples.xlsx(), "pear\t7"),
-    ("table.csv", b"name;qty\napple;3\n", "apple\t3"),
-])
+@pytest.mark.parametrize(
+    "name, data, expected",
+    [
+        ("report.pdf", samples.pdf(), samples.PDF_WORD),
+        ("letter.docx", samples.docx(), "# Quarterly report"),
+        ("fruit.xlsx", samples.xlsx(), "pear\t7"),
+        ("table.csv", b"name;qty\napple;3\n", "apple\t3"),
+    ],
+)
 def test_text_copies_are_written_beside_the_original(tmp_path: Path, name: str, data: bytes, expected: str) -> None:
     attachment = save(AttachmentStore(tmp_path), name, data)
     assert attachment.text_path == str(text_copy_path(Path(attachment.path)))
@@ -216,8 +219,16 @@ def _attachment(tmp_path: Path, name: str, data: bytes | None = None, **extra) -
     folder.mkdir()
     path = folder / name
     path.write_bytes(data if data is not None else b"x")
-    return Attachment(id=folder.name, name=name, mime=mime, size=path.stat().st_size, path=str(path),
-                      text_path=extra.pop("text_path", None), kind=kind, **extra)
+    return Attachment(
+        id=folder.name,
+        name=name,
+        mime=mime,
+        size=path.stat().st_size,
+        path=str(path),
+        text_path=extra.pop("text_path", None),
+        kind=kind,
+        **extra,
+    )
 
 
 def test_with_files_lists_paths_text_copies_and_what_came_attached(tmp_path: Path) -> None:
@@ -261,11 +272,29 @@ def test_claude_block_budget_is_per_request(tmp_path: Path) -> None:
     # 60 + 60 pages is over 100: the second goes by path, a later 30-page one still fits.
     assert claude_blocks([first, second, small, *images]) == [first, small, *images]
     # Sizes add up too (base64); images count at most IMAGE_SENT_BYTES, since Claude Code downsizes them.
-    big = [Attachment(id=f"{i:012x}", name=f"big{i}.png", mime="image/png", size=20 * attachments_module.MB,
-                      path=f"C:/x/big{i}.png", text_path=None, kind="image") for i in range(8)]
+    big = [
+        Attachment(
+            id=f"{i:012x}",
+            name=f"big{i}.png",
+            mime="image/png",
+            size=20 * attachments_module.MB,
+            path=f"C:/x/big{i}.png",
+            text_path=None,
+            kind="image",
+        )
+        for i in range(8)
+    ]
     assert len(claude_blocks(big)) == attachments_module.PDF_BLOCK_BYTES // attachments_module.IMAGE_SENT_BYTES
-    heavy = Attachment(id="f" * 12, name="heavy.pdf", mime="application/pdf", size=20 * attachments_module.MB,
-                       path="C:/x/heavy.pdf", text_path=None, kind="pdf", pages=5)
+    heavy = Attachment(
+        id="f" * 12,
+        name="heavy.pdf",
+        mime="application/pdf",
+        size=20 * attachments_module.MB,
+        path="C:/x/heavy.pdf",
+        text_path=None,
+        kind="pdf",
+        pages=5,
+    )
     assert claude_blocks([heavy, heavy.__class__(**{**heavy.to_json(), "id": "e" * 12})]) == [heavy]
 
 
@@ -273,8 +302,9 @@ def test_claude_block_budget_is_per_request(tmp_path: Path) -> None:
 
 
 def _event(event_id: int, event_type: EventType, payload: dict, stint_id: int = 1) -> SessionEvent:
-    return SessionEvent(id=event_id, session_id=SESSION, stint_id=stint_id, agent=AgentKind.CLAUDE, type=event_type,
-                        payload=payload)
+    return SessionEvent(
+        id=event_id, session_id=SESSION, stint_id=stint_id, agent=AgentKind.CLAUDE, type=event_type, payload=payload
+    )
 
 
 def test_brief_lists_attachments_and_recent_images_go_again(tmp_path: Path) -> None:
@@ -286,13 +316,15 @@ def test_brief_lists_attachments_and_recent_images_go_again(tmp_path: Path) -> N
         _event(1, EventType.USER_MESSAGE, {"text": "first", "attachments": [images[0].to_json(), sheet.to_json()]}),
         _event(2, EventType.USER_MESSAGE, {"text": "no files"}),
         _event(3, EventType.USER_MESSAGE, {"text": "more", "attachments": [i.to_json() for i in images[1:5]]}),
-        _event(4, EventType.USER_MESSAGE, {"text": "last", "attachments": [*(i.to_json() for i in images[5:]),
-                                                                           gone.to_json()]}),
+        _event(
+            4,
+            EventType.USER_MESSAGE,
+            {"text": "last", "attachments": [*(i.to_json() for i in images[5:]), gone.to_json()]},
+        ),
     ]
     assert [a.id for a in session_attachments(events)] == [a.id for a in [images[0], sheet, *images[1:], gone]]
     # The newest five images that are still on disk, oldest first.
-    assert [a.name for a in recent_images(events)] == ["shot2.png", "shot3.png", "shot4.png", "shot5.png",
-                                                       "shot6.png"]
+    assert [a.name for a in recent_images(events)] == ["shot2.png", "shot3.png", "shot4.png", "shot5.png", "shot6.png"]
     assert images[6].id not in [a.id for a in recent_images(events, exclude=[images[6].id])]
 
     brief = build_brief(events, 1, AgentKind.CLAUDE, AgentKind.CODEX, StintReason.LIMIT, None)
@@ -300,8 +332,9 @@ def test_brief_lists_attachments_and_recent_images_go_again(tmp_path: Path) -> N
     assert f"data.xlsx (Excel workbook): `{sheet.path}`; text copy: `C:/x/data.xlsx.txt`" in brief
     assert "Images from the user's last messages come with this message again" in brief
     assert "## Files the user attached" in messages_brief(events, AgentKind.CODEX)
-    assert "Files the user attached" not in build_brief(events[1:2], 1, AgentKind.CLAUDE, AgentKind.CODEX,
-                                                        StintReason.LIMIT, None)
+    assert "Files the user attached" not in build_brief(
+        events[1:2], 1, AgentKind.CLAUDE, AgentKind.CODEX, StintReason.LIMIT, None
+    )
 
 
 # --- The worker's own memory cap, unmocked -------------------------------------------------------------
@@ -327,12 +360,14 @@ def test_worker_cap_holds_in_the_process_that_parses(attempt: int) -> None:
     child could start outside a job assigned from the hub (QA reproduced that with the old hub-only job)."""
     import subprocess
 
-    result = subprocess.run([sys.executable, "-I", "-c", ALLOCATE, str(BACKEND), "cap"], capture_output=True,
-                            text=True, timeout=60)
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", ALLOCATE, str(BACKEND), "cap"], capture_output=True, text=True, timeout=60
+    )
     assert result.stdout.strip() == "MEMORY_ERROR", result.stderr
     if attempt == 0:  # the same allocation without the cap succeeds, so the check means something
-        control = subprocess.run([sys.executable, "-I", "-c", ALLOCATE, str(BACKEND), "nocap"],
-                                 capture_output=True, text=True, timeout=60)
+        control = subprocess.run(
+            [sys.executable, "-I", "-c", ALLOCATE, str(BACKEND), "nocap"], capture_output=True, text=True, timeout=60
+        )
         assert control.stdout.strip() == "ALLOCATED", control.stderr
 
 
@@ -348,8 +383,10 @@ def _docx_bomb(path: Path, megabytes: int = 700) -> None:
                 bomb.writestr(item, source.read(item.filename))
                 continue
             with bomb.open("word/document.xml", "w", force_zip64=True) as xml:
-                xml.write(b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w='
-                          b'"http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>')
+                xml.write(
+                    b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w='
+                    b'"http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'
+                )
                 chunk = b"a" * (1 << 20)
                 for _ in range(megabytes):
                     xml.write(chunk)
@@ -475,4 +512,3 @@ def test_sweep_removes_only_empty_folders_of_deleted_sessions(tmp_path: Path) ->
     store.sweep_unsent(known_sessions={empty_known.name})
     assert not empty_gone.exists() and empty_known.exists()
     assert Path(kept.path).exists()  # a folder with files is never removed this way, known or not
-

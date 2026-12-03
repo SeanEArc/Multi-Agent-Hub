@@ -34,8 +34,11 @@ def test_claude_gets_images_and_pdfs_as_blocks_and_the_rest_by_path(tmp_path: Pa
     claude = ClaudeAdapter(work, command=[sys.executable, str(FAKE_CLAUDE), "ok"], add_dirs=[files])
 
     # Revision 11 part B: both turns on one kept-open process, so one event loop.
-    first, second = run_turns(claude, lambda a: a.start_task("What do these show?", attachments=[image, report, sheet]),
-                              lambda a: a.send_reply("And this one?", attachments=[image]))
+    first, second = run_turns(
+        claude,
+        lambda a: a.start_task("What do these show?", attachments=[image, report, sheet]),
+        lambda a: a.send_reply("And this one?", attachments=[image]),
+    )
     sent = echoed(first)
     assert sent["blocks"] == [
         {"type": "text", "media_type": None, "bytes": None},
@@ -57,10 +60,16 @@ def test_claude_gets_images_and_pdfs_as_blocks_and_the_rest_by_path(tmp_path: Pa
 
 
 def test_claude_every_turn_is_stream_json(tmp_path: Path) -> None:
-    claude = ClaudeAdapter(tmp_path, command=[sys.executable, str(FAKE_CLAUDE), "ok"],
-                           add_dirs=[tmp_path / "not-made-yet"])
-    turns = run_turns(claude, lambda a: a.start_task("hi"), lambda a: a.send_reply("/context"),
-                      lambda a: a.run_command("/usage"), lambda a: a.summarize("Summarize", "Be brief"))
+    claude = ClaudeAdapter(
+        tmp_path, command=[sys.executable, str(FAKE_CLAUDE), "ok"], add_dirs=[tmp_path / "not-made-yet"]
+    )
+    turns = run_turns(
+        claude,
+        lambda a: a.start_task("hi"),
+        lambda a: a.send_reply("/context"),
+        lambda a: a.run_command("/usage"),
+        lambda a: a.summarize("Summarize", "Be brief"),
+    )
     for events in turns:
         sent = echoed(events)
         assert sent["blocks"] == [{"type": "text", "media_type": None, "bytes": None}]
@@ -125,8 +134,10 @@ def test_upload_send_show_and_open(client: TestClient, tmp_path: Path) -> None:
     script = upload(client, session_id, "fix.ps1", b"Write-Output 'hi'\n")
     assert report["pages"] == 1 and report["text_path"].endswith("report.pdf.txt")
 
-    response = client.post(f"/api/sessions/{session_id}/messages",
-                           json={"text": "Check these", "attachments": [image["id"], report["id"], script["id"]]})
+    response = client.post(
+        f"/api/sessions/{session_id}/messages",
+        json={"text": "Check these", "attachments": [image["id"], report["id"], script["id"]]},
+    )
     assert response.status_code == 202, response.text
     wait_until_idle(client, session_id)
     events = client.get(f"/api/sessions/{session_id}/events").json()
@@ -166,10 +177,12 @@ def test_upload_refusals(client: TestClient, tmp_path: Path) -> None:
     assert client.post(url, params={"name": "virus.exe"}, content=b"MZ").status_code == 415
     assert client.post(url, params={"name": "fake.png"}, content=b"not a png").status_code == 415
     assert client.post(url, params={"name": "empty.txt"}, content=b"").status_code == 400
-    big = client.post(url, params={"name": "big.txt"}, content=b"x", headers={"Content-Length": str(50 * 1024 ** 2)})
+    big = client.post(url, params={"name": "big.txt"}, content=b"x", headers={"Content-Length": str(50 * 1024**2)})
     assert big.status_code in (400, 413)
-    assert client.post(f"/api/sessions/{uuid.uuid4()}/attachments", params={"name": "a.txt"},
-                       content=b"x").status_code == 404
+    assert (
+        client.post(f"/api/sessions/{uuid.uuid4()}/attachments", params={"name": "a.txt"}, content=b"x").status_code
+        == 404
+    )
 
 
 def test_messages_with_attachments_only_unknown_ids_and_commands(client: TestClient, tmp_path: Path) -> None:
@@ -191,8 +204,10 @@ def test_images_go_again_with_the_next_agents_first_message(client: TestClient, 
     session_id = create(client, tmp_path, "claude:limit codex:ok")
     image = upload(client, session_id, "shot.png", samples.png())
     sheet = upload(client, session_id, "fruit.xlsx", samples.xlsx())
-    client.post(f"/api/sessions/{session_id}/messages",
-                json={"text": "What is in the picture?", "attachments": [image["id"], sheet["id"]]})
+    client.post(
+        f"/api/sessions/{session_id}/messages",
+        json={"text": "What is in the picture?", "attachments": [image["id"], sheet["id"]]},
+    )
     body = wait_until_idle(client, session_id)
     assert body["agent"] == "codex" and body["status"] == "completed"
     sent = last_echo(client, session_id)
@@ -233,9 +248,17 @@ def test_old_unsent_uploads_are_swept_at_startup(engine, tmp_path: Path) -> None
     (folder / META_FILE).write_text(json.dumps({"sent": False}))
     long_ago = time.time() - 3 * 24 * 3600
     os.utime(folder / META_FILE, (long_ago, long_ago))
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, attachments_dir=tmp_path / "attachments",
-                     chats_dir=tmp_path / "chats", skills_dir=tmp_path / "skills", codex_home=tmp_path / "codex",
-                     claude_home=tmp_path / "claude", discover_native=False)
+    app = create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        attachments_dir=tmp_path / "attachments",
+        chats_dir=tmp_path / "chats",
+        skills_dir=tmp_path / "skills",
+        codex_home=tmp_path / "codex",
+        claude_home=tmp_path / "claude",
+        discover_native=False,
+    )
     with make_client(app):
         assert not folder.exists()
 
@@ -249,9 +272,16 @@ def test_a_failing_cleanup_never_stops_startup(engine, tmp_path: Path, monkeypat
         raise PermissionError(13, "Access is denied")
 
     monkeypatch.setattr(AttachmentStore, "sweep_unsent", broken)
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, attachments_dir=tmp_path / "attachments",
-                     chats_dir=tmp_path / "chats", skills_dir=tmp_path / "skills", codex_home=tmp_path / "codex",
-                     claude_home=tmp_path / "claude", discover_native=False)
+    app = create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        attachments_dir=tmp_path / "attachments",
+        chats_dir=tmp_path / "chats",
+        skills_dir=tmp_path / "skills",
+        codex_home=tmp_path / "codex",
+        claude_home=tmp_path / "claude",
+        discover_native=False,
+    )
     with make_client(app) as client:
         assert client.get("/api/health").status_code == 200
-

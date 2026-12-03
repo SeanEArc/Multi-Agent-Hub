@@ -25,8 +25,12 @@ log = logging.getLogger(__name__)
 
 IMAGE_CAP = 10 * 1024 * 1024  # bytes, decoded
 BASE64_CAP = 4 * math.ceil(IMAGE_CAP / 3)
-MAGIC: list[tuple[bytes, str]] = [(b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"GIF87a", ".gif"),
-                                  (b"GIF89a", ".gif")]
+MAGIC: list[tuple[bytes, str]] = [
+    (b"\x89PNG\r\n\x1a\n", ".png"),
+    (b"\xff\xd8\xff", ".jpg"),
+    (b"GIF87a", ".gif"),
+    (b"GIF89a", ".gif"),
+]
 NAME_PART = re.compile(r"[^A-Za-z0-9_-]+")
 
 
@@ -82,7 +86,7 @@ def _keep(data: Any, tool: str, outputs: Path | None) -> str:
         return _skipped("it is larger than 10 MB")
     try:
         decoded = base64.b64decode(data, validate=True)
-    except (binascii.Error, ValueError):
+    except binascii.Error, ValueError:
         return _skipped("its data isn't valid base64")
     if len(decoded) > IMAGE_CAP:
         return _skipped("it is larger than 10 MB")

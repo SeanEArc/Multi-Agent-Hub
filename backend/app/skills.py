@@ -61,8 +61,17 @@ TOOL_HINTS: dict[AgentKind, re.Pattern[str]] = {
     AgentKind.CODEX: re.compile(r"\b(apply_patch|update_plan|request_user_input)\b"),
 }
 # Frontmatter only Claude Code understands (other agents ignore it, so the skill may behave differently).
-CLAUDE_FRONTMATTER = {"allowed-tools", "model", "context", "agent", "hooks", "disable-model-invocation",
-                      "user-invocable", "argument-hint"}
+CLAUDE_FRONTMATTER = {
+    "allowed-tools",
+    "model",
+    "context",
+    "agent",
+    "hooks",
+    "disable-model-invocation",
+    "user-invocable",
+    "argument-hint",
+}
+
 
 class SkillError(ValueError):
     """A skill or import the user should be told about (shown as a 400)."""
@@ -107,7 +116,7 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
                 meta = yaml.safe_load("".join(lines[1:i])) or {}
             except yaml.YAMLError as exc:
                 raise SkillError(f"its frontmatter isn't valid YAML: {exc}") from exc
-            return (meta if isinstance(meta, dict) else {}), "".join(lines[i + 1:])
+            return (meta if isinstance(meta, dict) else {}), "".join(lines[i + 1 :])
     return {}, text
 
 
@@ -138,17 +147,28 @@ def read_skill(folder: Path) -> SkillInfo:
             others = [a for a in AGENTS if a is not agent]
             for other in others:
                 suggested[other.value] = False
-            warnings.append(f"It names {_agent_name(agent)}'s own tools ({', '.join(found)}), so it may only "
-                            f"partly work for the other agents.")
+            warnings.append(
+                f"It names {_agent_name(agent)}'s own tools ({', '.join(found)}), so it may only "
+                f"partly work for the other agents."
+            )
     claude_keys = sorted(CLAUDE_FRONTMATTER & set(meta))
     if claude_keys:
         warnings.append(f"Its frontmatter uses settings only Claude Code understands ({', '.join(claude_keys)}).")
     if scripts:
         suggested[AgentKind.OLLAMA.value] = False
-        warnings.append(f"It includes {len(scripts)} script{'s' if len(scripts) != 1 else ''}, which an agent "
-                        "may run. Check them before turning it on.")
-    return SkillInfo(name=name, description=description, folder=folder.resolve(), content=text[:MAX_SKILL_TEXT],
-                     scripts=scripts, warnings=warnings, suggested=suggested)
+        warnings.append(
+            f"It includes {len(scripts)} script{'s' if len(scripts) != 1 else ''}, which an agent "
+            "may run. Check them before turning it on."
+        )
+    return SkillInfo(
+        name=name,
+        description=description,
+        folder=folder.resolve(),
+        content=text[:MAX_SKILL_TEXT],
+        scripts=scripts,
+        warnings=warnings,
+        suggested=suggested,
+    )
 
 
 def find_skill_folders(root: Path, max_depth: int = MAX_DEPTH) -> list[Path]:
@@ -215,9 +235,17 @@ class LibrarySkill:
         return bool(self.agents.get(agent.value)) and self.present
 
     def to_json(self) -> dict[str, Any]:
-        return {"name": self.name, "source": self.source, "path": str(self.path), "agents": self.agents,
-                "origin": self.origin, "repo": self.repo, "commit": self.commit, "subpath": self.subpath,
-                "added_at": self.added_at}
+        return {
+            "name": self.name,
+            "source": self.source,
+            "path": str(self.path),
+            "agents": self.agents,
+            "origin": self.origin,
+            "repo": self.repo,
+            "commit": self.commit,
+            "subpath": self.subpath,
+            "added_at": self.added_at,
+        }
 
 
 class SkillLibrary:
@@ -238,18 +266,25 @@ class SkillLibrary:
     def skills(self) -> list[LibrarySkill]:
         try:
             raw = json.loads(self.index_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             return []
         skills = []
         for name, entry in sorted((raw.get("skills") or {}).items()):
             try:
-                skills.append(LibrarySkill(
-                    name=name, source=entry["source"], path=Path(entry["path"]),
-                    agents={a.value: bool((entry.get("agents") or {}).get(a.value)) for a in AGENTS},
-                    origin=entry.get("origin"), repo=entry.get("repo"), commit=entry.get("commit"),
-                    subpath=entry.get("subpath"), added_at=entry.get("added_at"),
-                ))
-            except (KeyError, TypeError):
+                skills.append(
+                    LibrarySkill(
+                        name=name,
+                        source=entry["source"],
+                        path=Path(entry["path"]),
+                        agents={a.value: bool((entry.get("agents") or {}).get(a.value)) for a in AGENTS},
+                        origin=entry.get("origin"),
+                        repo=entry.get("repo"),
+                        commit=entry.get("commit"),
+                        subpath=entry.get("subpath"),
+                        added_at=entry.get("added_at"),
+                    )
+                )
+            except KeyError, TypeError:
                 continue
         return skills
 
@@ -278,12 +313,25 @@ class SkillLibrary:
     def link(self, folder: Path, agents: dict[str, bool]) -> LibrarySkill:
         """Add a skill folder on this PC, read where it lives."""
         info = read_skill(folder)
-        return self._add(LibrarySkill(name=slug(info.name), source="link", path=info.folder,
-                                      agents=_switches(agents), origin=self.origin_of(info.folder),
-                                      added_at=utcnow().isoformat()))
+        return self._add(
+            LibrarySkill(
+                name=slug(info.name),
+                source="link",
+                path=info.folder,
+                agents=_switches(agents),
+                origin=self.origin_of(info.folder),
+                added_at=utcnow().isoformat(),
+            )
+        )
 
-    def copy_in(self, folder: Path, agents: dict[str, bool], repo: str | None = None, commit: str | None = None,
-                subpath: str | None = None) -> LibrarySkill:
+    def copy_in(
+        self,
+        folder: Path,
+        agents: dict[str, bool],
+        repo: str | None = None,
+        commit: str | None = None,
+        subpath: str | None = None,
+    ) -> LibrarySkill:
         """Copy a downloaded skill folder into the library."""
         info = read_skill(folder)
         name = slug(info.name)
@@ -293,8 +341,18 @@ class SkillLibrary:
         if target.exists():
             _remove_tree(target)
         shutil.copytree(folder, target, ignore=shutil.ignore_patterns(*SKIP_DIRS), symlinks=False)
-        return self._add(LibrarySkill(name=name, source="copy", path=target.resolve(), agents=_switches(agents),
-                                      repo=repo, commit=commit, subpath=subpath, added_at=utcnow().isoformat()))
+        return self._add(
+            LibrarySkill(
+                name=name,
+                source="copy",
+                path=target.resolve(),
+                agents=_switches(agents),
+                repo=repo,
+                commit=commit,
+                subpath=subpath,
+                added_at=utcnow().isoformat(),
+            )
+        )
 
     def _add(self, skill: LibrarySkill) -> LibrarySkill:
         skills = self.skills()
@@ -354,9 +412,16 @@ class SkillLibrary:
         links = view / "skills"
         links.mkdir(parents=True, exist_ok=True)
         (view / ".claude-plugin").mkdir(exist_ok=True)
-        (view / ".claude-plugin" / "plugin.json").write_text(json.dumps({
-            "name": CLAUDE_PLUGIN, "version": "1.0.0", "description": "Skills from the Multi-Agent Hub library",
-        }), encoding="utf-8")
+        (view / ".claude-plugin" / "plugin.json").write_text(
+            json.dumps(
+                {
+                    "name": CLAUDE_PLUGIN,
+                    "version": "1.0.0",
+                    "description": "Skills from the Multi-Agent Hub library",
+                }
+            ),
+            encoding="utf-8",
+        )
         for entry in links.iterdir():
             _remove_link(entry)
         for skill in skills:
@@ -440,7 +505,7 @@ def _link_folder(target: Path, link: Path) -> None:
         import _winapi  # Windows only
 
         _winapi.CreateJunction(str(target), str(link))
-    except (ImportError, OSError):
+    except ImportError, OSError:
         try:
             os.symlink(target, link, target_is_directory=True)
         except OSError:
@@ -491,9 +556,22 @@ async def clone(url: str, into: Path) -> str | None:
         raise SkillError("That isn't a repository address.")
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     proc = await asyncio.create_subprocess_exec(
-        "git", "-c", "core.hooksPath=NUL", "-c", "protocol.file.allow=never", "clone", "--depth", "1",
-        "--no-recurse-submodules", "--", url, str(into),
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
+        "git",
+        "-c",
+        "core.hooksPath=NUL",
+        "-c",
+        "protocol.file.allow=never",
+        "clone",
+        "--depth",
+        "1",
+        "--no-recurse-submodules",
+        "--",
+        url,
+        str(into),
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=env,
     )
     try:
         _, stderr = await asyncio.wait_for(proc.communicate(), GIT_TIMEOUT)
@@ -505,7 +583,12 @@ async def clone(url: str, into: Path) -> str | None:
         message = stderr.decode("utf-8", "replace").strip().splitlines()
         raise SkillError(f"The repository couldn't be downloaded: {message[-1] if message else 'git failed'}")
     head = await asyncio.create_subprocess_exec(
-        "git", "-C", str(into), "rev-parse", "HEAD", stdout=asyncio.subprocess.PIPE,
+        "git",
+        "-C",
+        str(into),
+        "rev-parse",
+        "HEAD",
+        stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.DEVNULL,
     )
     out, _ = await head.communicate()
@@ -545,8 +628,9 @@ def diff_skill(old: Path, new: Path) -> dict[str, Any]:
     old_text = before.get(SKILL_FILE, b"").decode("utf-8", "replace").splitlines()
     new_text = after.get(SKILL_FILE, b"").decode("utf-8", "replace").splitlines()
     return {
-        "skill_diff": "\n".join(difflib.unified_diff(old_text, new_text, "SKILL.md (now)", "SKILL.md (new)",
-                                                     lineterm=""))[:MAX_SKILL_TEXT],
+        "skill_diff": "\n".join(
+            difflib.unified_diff(old_text, new_text, "SKILL.md (now)", "SKILL.md (new)", lineterm="")
+        )[:MAX_SKILL_TEXT],
         "added": sorted(set(after) - set(before)),
         "removed": sorted(set(before) - set(after)),
         "changed": sorted(k for k in set(before) & set(after) if before[k] != after[k] and k != SKILL_FILE),
@@ -583,7 +667,8 @@ def claude_capabilities(init: dict[str, Any]) -> dict[str, Any]:
         "terminal_slash_commands": [s for s in init.get("terminal_slash_commands") or [] if isinstance(s, str)],
         "mcp_servers": [
             {"name": m.get("name"), "status": m.get("status")}
-            for m in init.get("mcp_servers") or [] if isinstance(m, dict) and m.get("name")
+            for m in init.get("mcp_servers") or []
+            if isinstance(m, dict) and m.get("name")
         ],
         "tools": [t for t in init.get("tools") or [] if isinstance(t, str)],
     }
@@ -592,9 +677,18 @@ def claude_capabilities(init: dict[str, Any]) -> dict[str, Any]:
 async def probe_claude(command: Sequence[str], cwd: Path, timeout: float = 60.0) -> dict[str, Any] | None:
     """Claude Code's `init` event from a run of `/context`, a local command that makes no model request."""
     proc = await asyncio.create_subprocess_exec(
-        *command, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
-        "--permission-prompts", "none",
-        cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        *command,
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--permission-prompts",
+        "none",
+        cwd=cwd,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     try:
@@ -635,8 +729,13 @@ async def codex_skills(command: Sequence[str], cwd: Path, timeout: float = 20.0)
         return cached[1]
     try:
         proc = await asyncio.create_subprocess_exec(
-            *command, "app-server", cwd=cwd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            *command,
+            "app-server",
+            cwd=cwd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except OSError:
         return None
@@ -658,22 +757,28 @@ async def codex_skills(command: Sequence[str], cwd: Path, timeout: float = 20.0)
 
     try:
         async with asyncio.timeout(timeout):
-            await send({"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "multi-agent-hub",
-                                                                                    "version": "1"}}})
+            await send(
+                {"id": 0, "method": "initialize", "params": {"clientInfo": {"name": "multi-agent-hub", "version": "1"}}}
+            )
             await reply(0)
             await send({"method": "initialized"})
             await send({"id": 1, "method": "skills/list", "params": {"cwds": [str(cwd)]}})
             result = (await reply(1)).get("result") or {}
-    except (TimeoutError, EOFError, OSError):
+    except TimeoutError, EOFError, OSError:
         return None
     finally:
         if proc.returncode is None:
             proc.kill()
         await proc.wait()
     skills = [
-        {"name": s.get("name"), "description": s.get("description") or "", "path": s.get("path"),
-         "scope": s.get("scope")}
-        for entry in result.get("data") or [] for s in entry.get("skills") or []
+        {
+            "name": s.get("name"),
+            "description": s.get("description") or "",
+            "path": s.get("path"),
+            "scope": s.get("scope"),
+        }
+        for entry in result.get("data") or []
+        for s in entry.get("skills") or []
         if s.get("name") and s.get("enabled", True)
     ]
     _codex_cache[key] = (time.monotonic(), skills)
@@ -699,15 +804,16 @@ def claude_native(capabilities: dict[str, Any] | None, claude_home: Path) -> lis
         except SkillError:
             continue
         descriptions.setdefault(info.name, info.description)
-    return [{"name": name, "description": descriptions.get(name.split(":")[-1], "")}
-            for name in capabilities.get("skills") or []]
+    return [
+        {"name": name, "description": descriptions.get(name.split(":")[-1], "")}
+        for name in capabilities.get("skills") or []
+    ]
 
 
 COMMAND_PATTERN = re.compile(r"^/([A-Za-z0-9][\w.:-]*)(?:\s+(.*))?$", re.DOTALL)
 
 
-def expand_command(agent: AgentKind, text: str, library: SkillLibrary,
-                   codex_names: Iterable[str] = ()) -> str:
+def expand_command(agent: AgentKind, text: str, library: SkillLibrary, codex_names: Iterable[str] = ()) -> str:
     """The prompt the agent gets for a message that starts with `/name` (the message shown stays as typed).
 
     A library skill on for the agent: Claude gets `/hub:name`; Codex and the local model get the skill's
@@ -729,8 +835,8 @@ def expand_command(agent: AgentKind, text: str, library: SkillLibrary,
         _, body = parse_frontmatter(info.content)
         request = rest or "Run this skill."
         return (
-            f"Use the skill \"{name}\" for this request. Its instructions follow; files it mentions are in "
-            f"{skill.path}.\n\n<skill name=\"{name}\">\n{body.strip()}\n</skill>\n\n## The request\n\n{request}"
+            f'Use the skill "{name}" for this request. Its instructions follow; files it mentions are in '
+            f'{skill.path}.\n\n<skill name="{name}">\n{body.strip()}\n</skill>\n\n## The request\n\n{request}'
         )
     if agent is AgentKind.CODEX and name in set(codex_names):
         return f"${name}" + (f" {rest}" if rest else "")
@@ -747,12 +853,26 @@ def shareable(library: SkillLibrary, codex_list: Sequence[dict[str, Any]] | None
             info = read_skill(folder)
         except SkillError:
             continue
-        out.append({"name": info.name, "description": info.description, "path": str(info.folder),
-                    "agent": AgentKind.CLAUDE.value, "linked": str(info.folder).lower() in linked})
+        out.append(
+            {
+                "name": info.name,
+                "description": info.description,
+                "path": str(info.folder),
+                "agent": AgentKind.CLAUDE.value,
+                "linked": str(info.folder).lower() in linked,
+            }
+        )
     for skill in codex_list or []:
         if skill.get("scope") not in ("user", "repo") or not skill.get("path"):
             continue
         folder = Path(skill["path"]).parent
-        out.append({"name": skill["name"], "description": skill.get("description") or "", "path": str(folder),
-                    "agent": AgentKind.CODEX.value, "linked": str(folder.resolve()).lower() in linked})
+        out.append(
+            {
+                "name": skill["name"],
+                "description": skill.get("description") or "",
+                "path": str(folder),
+                "agent": AgentKind.CODEX.value,
+                "linked": str(folder.resolve()).lower() in linked,
+            }
+        )
     return out

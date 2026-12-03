@@ -20,8 +20,9 @@ from app.doctool.wordxml import body_paragraphs, blockers, paragraph_text
 
 # Run children the replace may rewrite; anything else in a matched run (a drawing, a footnote reference, a symbol)
 # would be lost by setting its text.
-TEXT_PARTS = {qn(f"w:{tag}") for tag in ("rPr", "t", "tab", "br", "cr", "noBreakHyphen", "softHyphen",
-                                          "lastRenderedPageBreak")}
+TEXT_PARTS = {
+    qn(f"w:{tag}") for tag in ("rPr", "t", "tab", "br", "cr", "noBreakHyphen", "softHyphen", "lastRenderedPageBreak")
+}
 CHANGES_LIMIT = 300
 
 
@@ -48,10 +49,12 @@ def replace(path: str, output: str | None, pairs: list[list[str]]) -> dict[str, 
         for index in hits:
             reasons = blockers(paragraphs[index])
             if reasons:
-                raise Refused(f"paragraph {index} ({_preview(paragraph_text(paragraphs[index]))}) has "
-                              f"{' and '.join(reasons)}; hub-doc won't rewrite it, because that would break "
-                              f"{'them' if len(reasons) > 1 else 'it'}. Nothing was written. Edit another "
-                              "paragraph, or change this one in Word.")
+                raise Refused(
+                    f"paragraph {index} ({_preview(paragraph_text(paragraphs[index]))}) has "
+                    f"{' and '.join(reasons)}; hub-doc won't rewrite it, because that would break "
+                    f"{'them' if len(reasons) > 1 else 'it'}. Nothing was written. Edit another "
+                    "paragraph, or change this one in Word."
+                )
         count = 0
         for index in hits:
             paragraph = Paragraph(paragraphs[index], document._body)
@@ -66,8 +69,10 @@ def _replace_in_runs(paragraph, old: str, new: str, index: int) -> int:
     texts = [run.text for run in runs]
     joined = "".join(texts)
     if old not in joined:
-        raise Refused(f"paragraph {index}: {old!r} sits partly in content hub-doc can't edit safely (such as a "
-                      "content control); nothing was written.")
+        raise Refused(
+            f"paragraph {index}: {old!r} sits partly in content hub-doc can't edit safely (such as a "
+            "content control); nothing was written."
+        )
     starts, position = [], 0
     for value in texts:
         starts.append(position)
@@ -82,10 +87,11 @@ def _replace_in_runs(paragraph, old: str, new: str, index: int) -> int:
         for i in range(first, last + 1):
             extra = [child.tag for child in runs[i]._r if child.tag not in TEXT_PARTS]
             if extra:
-                raise Refused(f"paragraph {index}: {old!r} runs through a picture, footnote or comment mark; "
-                              "nothing was written.")
+                raise Refused(
+                    f"paragraph {index}: {old!r} runs through a picture, footnote or comment mark; nothing was written."
+                )
         head = texts[first][: begin - starts[first]]
-        tail = texts[last][end - starts[last]:]
+        tail = texts[last][end - starts[last] :]
         if first == last:
             texts[first] = head + new + tail
         else:
@@ -117,11 +123,21 @@ def diff(original: str, edited: str) -> dict[str, Any]:
             old = before[a1 + k] if a1 + k < a2 else None
             new = after[b1 + k] if b1 + k < b2 else None
             kind = "changed" if old is not None and new is not None else "removed" if new is None else "added"
-            changes.append({"kind": kind, "before_index": a1 + k if old is not None else None,
-                            "after_index": b1 + k if new is not None else None,
-                            "before": old or "", "after": new or "", "words": _words(old or "", new or "")})
-    return {"changed": changes[:CHANGES_LIMIT], "count": len(changes),
-            "paragraphs": {"before": len(before), "after": len(after)}}
+            changes.append(
+                {
+                    "kind": kind,
+                    "before_index": a1 + k if old is not None else None,
+                    "after_index": b1 + k if new is not None else None,
+                    "before": old or "",
+                    "after": new or "",
+                    "words": _words(old or "", new or ""),
+                }
+            )
+    return {
+        "changed": changes[:CHANGES_LIMIT],
+        "count": len(changes),
+        "paragraphs": {"before": len(before), "after": len(after)},
+    }
 
 
 def _words(old: str, new: str) -> str:

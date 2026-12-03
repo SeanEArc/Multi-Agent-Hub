@@ -133,9 +133,7 @@ class AgentSession(SQLModel, table=True):
     project_path: str
     # Created without a project folder: the agents run in a folder of the hub's own, deleted with the session.
     chat: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
-    status: SessionStatus = Field(
-        default=SessionStatus.READY, sa_column=enum_column(SessionStatus, nullable=False)
-    )
+    status: SessionStatus = Field(default=SessionStatus.READY, sa_column=enum_column(SessionStatus, nullable=False))
     # Handoff order and policy for this session; None means the global default.
     chain: list[dict[str, Any]] | None = Field(default=None, sa_column=Column(JSON))
     limit_policy: LimitPolicy | None = Field(default=None, sa_column=enum_column(LimitPolicy, nullable=True))
@@ -184,9 +182,7 @@ class Worktree(SQLModel, table=True):
     subdir: str = ""
     branch: str
     base_commit: str  # where the branch started; the handoff diff and summaries compare against it
-    status: WorktreeStatus = Field(
-        default=WorktreeStatus.ACTIVE, sa_column=enum_column(WorktreeStatus, nullable=False)
-    )
+    status: WorktreeStatus = Field(default=WorktreeStatus.ACTIVE, sa_column=enum_column(WorktreeStatus, nullable=False))
     created_at: datetime = Field(default_factory=utcnow)
     removed_at: datetime | None = None
 
@@ -412,8 +408,17 @@ class SubagentRead(SQLModel):
 
 # Event types that say what a session is doing. Usage, rate limits and subagent steps don't, and the
 # turn's last message says more than its `completed` event.
-ACTIVITY_TYPES = ("user_message", "message", "tool_use", "question", "error", "handoff", "handoff_offer",
-                  "limit_reached", "approval_request")
+ACTIVITY_TYPES = (
+    "user_message",
+    "message",
+    "tool_use",
+    "question",
+    "error",
+    "handoff",
+    "handoff_offer",
+    "limit_reached",
+    "approval_request",
+)
 
 
 def last_activity(db: Session, session_id: str) -> "SessionEvent | None":
@@ -437,25 +442,39 @@ def payload_field(name: str) -> Any:
 
 def running_subagents(db: Session, stint_id: int) -> list[SubagentRead]:
     """The stint's subagents started since the user's last message that have no result yet."""
-    turn_start = db.exec(
-        select(func.max(SessionEvent.id)).where(SessionEvent.stint_id == stint_id, SessionEvent.type == "user_message")
-    ).one() or 0
+    turn_start = (
+        db.exec(
+            select(func.max(SessionEvent.id)).where(
+                SessionEvent.stint_id == stint_id, SessionEvent.type == "user_message"
+            )
+        ).one()
+        or 0
+    )
     started = [
-        e for e in db.exec(
+        e
+        for e in db.exec(
             select(SessionEvent)
-            .where(SessionEvent.stint_id == stint_id, SessionEvent.type == "tool_use", col(SessionEvent.id) > turn_start,
-                   payload_field("name").in_(SUBAGENT_TOOLS))
+            .where(
+                SessionEvent.stint_id == stint_id,
+                SessionEvent.type == "tool_use",
+                col(SessionEvent.id) > turn_start,
+                payload_field("name").in_(SUBAGENT_TOOLS),
+            )
             .order_by(col(SessionEvent.id))
         )
         if not e.payload.get("parent_tool_use_id")
     ]
     if not started:
         return []
-    finished = set(db.exec(
-        select(payload_field("tool_use_id")).where(
-            SessionEvent.stint_id == stint_id, SessionEvent.type == "tool_result",
-            payload_field("tool_use_id").in_([e.payload["tool_use_id"] for e in started]))
-    ))
+    finished = set(
+        db.exec(
+            select(payload_field("tool_use_id")).where(
+                SessionEvent.stint_id == stint_id,
+                SessionEvent.type == "tool_result",
+                payload_field("tool_use_id").in_([e.payload["tool_use_id"] for e in started]),
+            )
+        )
+    )
     running = []
     for event in started:
         tool_use_id = event.payload["tool_use_id"]
@@ -463,19 +482,24 @@ def running_subagents(db: Session, stint_id: int) -> list[SubagentRead]:
             continue
         steps = db.exec(
             select(SessionEvent)
-            .where(SessionEvent.stint_id == stint_id, col(SessionEvent.type).in_(["tool_use", "message"]),
-                   payload_field("parent_tool_use_id") == tool_use_id)
+            .where(
+                SessionEvent.stint_id == stint_id,
+                col(SessionEvent.type).in_(["tool_use", "message"]),
+                payload_field("parent_tool_use_id") == tool_use_id,
+            )
             .order_by(col(SessionEvent.id).desc())
         ).all()
         tool_input = event.payload.get("input") or {}
-        running.append(SubagentRead(
-            tool_use_id=tool_use_id,
-            kind=tool_input.get("subagent_type") or "Subagent",
-            description=tool_input.get("description") or "",
-            started_at=event.created_at,
-            steps=len(steps),
-            last_step=steps[0] if steps else None,
-        ))
+        running.append(
+            SubagentRead(
+                tool_use_id=tool_use_id,
+                kind=tool_input.get("subagent_type") or "Subagent",
+                description=tool_input.get("description") or "",
+                started_at=event.created_at,
+                steps=len(steps),
+                last_step=steps[0] if steps else None,
+            )
+        )
     return running
 
 
@@ -547,16 +571,15 @@ def session_read(db: Session, agent_session: AgentSession, default_level: Access
         agent=current.agent,
         model=current.model,
         effort=current.effort,
-        effective_access_level=effective_access_level(agent_session.access_level, current.agent,
-                                                      default_level or default_access_level(db)),
+        effective_access_level=effective_access_level(
+            agent_session.access_level, current.agent, default_level or default_access_level(db)
+        ),
         native_session_id=current.native_session_id,
         reported_model=(reported.payload or {}).get("model") if reported else None,
         stints=[StintRead.model_validate(s) for s in stints],
         worktree=session_worktree(db, agent_session.id),
         last_event=last_activity(db, agent_session.id),
-        running_subagents=(
-            running_subagents(db, current.id) if agent_session.status == SessionStatus.WORKING else []
-        ),
+        running_subagents=(running_subagents(db, current.id) if agent_session.status == SessionStatus.WORKING else []),
         plan=current_plan(db, current.id),
         task=session_task(db, agent_session.id),
         summary=latest_summary(db, agent_session.id),
@@ -575,7 +598,11 @@ class Setting(SQLModel, table=True):
     value: Any = Field(sa_column=Column(JSON))
 
 
-DEFAULT_CHAIN = [ChainEntry(agent=AgentKind.CLAUDE), ChainEntry(agent=AgentKind.CODEX), ChainEntry(agent=AgentKind.OLLAMA)]
+DEFAULT_CHAIN = [
+    ChainEntry(agent=AgentKind.CLAUDE),
+    ChainEntry(agent=AgentKind.CODEX),
+    ChainEntry(agent=AgentKind.OLLAMA),
+]
 
 # Revision 7 PR 3: MCP server and tool names go onto a command line (`--allowedTools mcp__<server>__<tool>`, Codex's
 # `-c mcp_servers.<server>.tools.<tool>...`), so only these can be allowed; others are listed but can't be.
@@ -712,10 +739,17 @@ def _usable_allow_list(value: Any) -> dict[str, list[dict[str, str]]]:
     """A stored allow list without any entry the API would refuse (an older or edited database): never a 500, and
     such a name never reaches a command line."""
     value = value if isinstance(value, dict) else {}
-    return {agent.value: [{"server": e["server"], "tool": e["tool"]} for e in value.get(agent.value) or []
-                          if isinstance(e, dict) and mcp_name_ok(e.get("server")) and mcp_name_ok(e.get("tool"))
-                          and not (agent is AgentKind.CODEX and e.get("server") in CODEX_BUILT_IN)][:MCP_ALLOW_LIMIT]
-            for agent in MCP_AGENTS}
+    return {
+        agent.value: [
+            {"server": e["server"], "tool": e["tool"]}
+            for e in value.get(agent.value) or []
+            if isinstance(e, dict)
+            and mcp_name_ok(e.get("server"))
+            and mcp_name_ok(e.get("tool"))
+            and not (agent is AgentKind.CODEX and e.get("server") in CODEX_BUILT_IN)
+        ][:MCP_ALLOW_LIMIT]
+        for agent in MCP_AGENTS
+    }
 
 
 def allowed_mcp_tools(db: Session, agent: AgentKind) -> list[tuple[str, str]]:

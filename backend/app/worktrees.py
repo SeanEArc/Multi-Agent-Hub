@@ -46,7 +46,10 @@ async def run_git(cwd: Path, *args: str) -> str:
     """Output of a git command; raises WorktreeError with git's message if it fails."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            "git", "-c", "core.quotepath=false", *args,
+            "git",
+            "-c",
+            "core.quotepath=false",
+            *args,
             cwd=cwd,
             env={**os.environ, **HEADLESS_GIT_ENV},
             stdin=asyncio.subprocess.DEVNULL,
@@ -90,8 +93,10 @@ async def repo_info(folder: Path) -> RepoInfo | None:
 async def create_worktree(worktrees_dir: Path, repo: RepoInfo, session_id: str, title: str) -> CreatedWorktree:
     """A new worktree for a session, branched from the repository's current HEAD."""
     if repo.head is None:
-        raise WorktreeError("The repository has no commits yet, so there is nothing to branch from. "
-                            "Make a first commit, or run the session without a worktree.")
+        raise WorktreeError(
+            "The repository has no commits yet, so there is nothing to branch from. "
+            "Make a first commit, or run the session without a worktree."
+        )
     short_id = session_id[:8]
     path = Path(worktrees_dir) / f"{_slug(repo.root.name, 40)}-{short_id}"
     branch = f"{BRANCH_PREFIX}{_slug(title, 40)}-{short_id}"

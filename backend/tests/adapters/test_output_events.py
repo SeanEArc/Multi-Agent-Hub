@@ -72,11 +72,19 @@ def test_events_name_the_output_files_written(engine: Engine, tmp_path_factory) 
     def factory(session: AgentSession, stint: Stint, cwd: Path) -> AgentAdapter:
         return Writer()
 
-    app = create_app(engine, factory, token=TEST_TOKEN, chats_dir=tmp_path_factory.mktemp("chats"),
-                     worktrees_dir=tmp_path_factory.mktemp("worktrees"),
-                     codex_home=tmp_path_factory.mktemp("codex"), skills_dir=tmp_path_factory.mktemp("skills"),
-                     claude_home=tmp_path_factory.mktemp("claude"), discover_native=False,
-                     attachments_dir=tmp_path_factory.mktemp("attachments"), **pr2_seams(tmp_path_factory))
+    app = create_app(
+        engine,
+        factory,
+        token=TEST_TOKEN,
+        chats_dir=tmp_path_factory.mktemp("chats"),
+        worktrees_dir=tmp_path_factory.mktemp("worktrees"),
+        codex_home=tmp_path_factory.mktemp("codex"),
+        skills_dir=tmp_path_factory.mktemp("skills"),
+        claude_home=tmp_path_factory.mktemp("claude"),
+        discover_native=False,
+        attachments_dir=tmp_path_factory.mktemp("attachments"),
+        **pr2_seams(tmp_path_factory),
+    )
     with make_client(app) as client:
         session_id = client.post("/api/sessions", json={"title": "t", "agent": "claude"}).json()["id"]
         events = run_turn(client, session_id, "go")

@@ -19,38 +19,40 @@ import sqlmodel
 from alembic import op
 
 
-revision: str = 'a3c5d1f0b7e2'
-down_revision: str | None = 'eb23da6d5410'
+revision: str = "a3c5d1f0b7e2"
+down_revision: str | None = "eb23da6d5410"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-AGENT = sa.Enum('claude', 'codex', 'ollama', name='agentkind', native_enum=False, length=32)
-REASON = sa.Enum('new', 'limit', 'manual', 'delegation', name='stintreason', native_enum=False, length=32)
+AGENT = sa.Enum("claude", "codex", "ollama", name="agentkind", native_enum=False, length=32)
+REASON = sa.Enum("new", "limit", "manual", "delegation", name="stintreason", native_enum=False, length=32)
 
 
 def upgrade() -> None:
-    op.create_table('stints',
-    sa.Column('id', sa.Integer(), nullable=False),
-    sa.Column('session_id', sqlmodel.sql.sqltypes.AutoString(), nullable=False),
-    sa.Column('seq', sa.Integer(), nullable=False),
-    sa.Column('agent', AGENT, nullable=False),
-    sa.Column('model', sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-    sa.Column('native_session_id', sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-    sa.Column('reason', REASON, nullable=False),
-    sa.Column('parent_stint_id', sa.Integer(), nullable=True),
-    sa.Column('brief', sqlmodel.sql.sqltypes.AutoString(), nullable=True),
-    sa.Column('started_at', sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
-    sa.Column('ended_at', sqlmodel.sql.sqltypes.UTCDateTime(), nullable=True),
-    sa.ForeignKeyConstraint(['session_id'], ['sessions.id'], ondelete='CASCADE'),
-    sa.ForeignKeyConstraint(['parent_stint_id'], ['stints.id'], ondelete='SET NULL'),
-    sa.PrimaryKeyConstraint('id'),
-    sa.UniqueConstraint('session_id', 'seq'),
+    op.create_table(
+        "stints",
+        sa.Column("id", sa.Integer(), nullable=False),
+        sa.Column("session_id", sqlmodel.sql.sqltypes.AutoString(), nullable=False),
+        sa.Column("seq", sa.Integer(), nullable=False),
+        sa.Column("agent", AGENT, nullable=False),
+        sa.Column("model", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
+        sa.Column("native_session_id", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
+        sa.Column("reason", REASON, nullable=False),
+        sa.Column("parent_stint_id", sa.Integer(), nullable=True),
+        sa.Column("brief", sqlmodel.sql.sqltypes.AutoString(), nullable=True),
+        sa.Column("started_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=False),
+        sa.Column("ended_at", sqlmodel.sql.sqltypes.UTCDateTime(), nullable=True),
+        sa.ForeignKeyConstraint(["session_id"], ["sessions.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["parent_stint_id"], ["stints.id"], ondelete="SET NULL"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("session_id", "seq"),
     )
-    op.create_index('ix_stints_session_id', 'stints', ['session_id'], unique=False)
-    op.create_table('settings',
-    sa.Column('key', sqlmodel.sql.sqltypes.AutoString(), nullable=False),
-    sa.Column('value', sa.JSON(), nullable=True),
-    sa.PrimaryKeyConstraint('key'),
+    op.create_index("ix_stints_session_id", "stints", ["session_id"], unique=False)
+    op.create_table(
+        "settings",
+        sa.Column("key", sqlmodel.sql.sqltypes.AutoString(), nullable=False),
+        sa.Column("value", sa.JSON(), nullable=True),
+        sa.PrimaryKeyConstraint("key"),
     )
 
     op.execute(
@@ -59,12 +61,12 @@ def upgrade() -> None:
     )
 
     op.execute("ALTER TABLE events ADD COLUMN stint_id INTEGER REFERENCES stints (id) ON DELETE CASCADE")
-    op.create_index('ix_events_stint_id', 'events', ['stint_id'], unique=False)
+    op.create_index("ix_events_stint_id", "events", ["stint_id"], unique=False)
     op.execute("UPDATE events SET stint_id = (SELECT id FROM stints WHERE stints.session_id = events.session_id)")
 
     op.execute("ALTER TABLE sessions ADD COLUMN chain JSON")
     op.execute("ALTER TABLE sessions ADD COLUMN limit_policy VARCHAR(32)")
-    for column in ('agent', 'model', 'native_session_id'):
+    for column in ("agent", "model", "native_session_id"):
         op.execute(f"ALTER TABLE sessions DROP COLUMN {column}")
 
 
@@ -73,7 +75,7 @@ def downgrade() -> None:
     op.execute("ALTER TABLE sessions ADD COLUMN model VARCHAR")
     op.execute("ALTER TABLE sessions ADD COLUMN native_session_id VARCHAR")
     # Keep the latest stint's agent, which is the one the session was on.
-    for column in ('agent', 'model', 'native_session_id'):
+    for column in ("agent", "model", "native_session_id"):
         op.execute(
             f"UPDATE sessions SET {column} = (SELECT {column} FROM stints WHERE stints.session_id = sessions.id "
             "ORDER BY seq DESC LIMIT 1) WHERE EXISTS (SELECT 1 FROM stints WHERE stints.session_id = sessions.id)"
@@ -82,10 +84,10 @@ def downgrade() -> None:
     op.execute("ALTER TABLE sessions DROP COLUMN limit_policy")
 
     # SQLite can't drop a foreign-key column in place. Rebuilding `events` is safe: no table references it.
-    op.drop_index('ix_events_stint_id', table_name='events')
-    with op.batch_alter_table('events', schema=None) as batch_op:
-        batch_op.drop_column('stint_id')
+    op.drop_index("ix_events_stint_id", table_name="events")
+    with op.batch_alter_table("events", schema=None) as batch_op:
+        batch_op.drop_column("stint_id")
 
-    op.drop_table('settings')
-    op.drop_index('ix_stints_session_id', table_name='stints')
-    op.drop_table('stints')
+    op.drop_table("settings")
+    op.drop_index("ix_stints_session_id", table_name="stints")
+    op.drop_table("stints")

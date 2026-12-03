@@ -99,7 +99,7 @@ def _codex_entries(codex_home: Path) -> list[dict[str, Any]] | None:
             (m for m in entries if isinstance(m, dict) and m.get("slug") and m.get("visibility", "list") == "list"),
             key=lambda m: m.get("priority", 1_000),
         )
-    except (OSError, ValueError, KeyError, TypeError):
+    except OSError, ValueError, KeyError, TypeError:
         return None
     return listed or None
 
@@ -122,13 +122,14 @@ def read_codex_efforts(codex_home: Path) -> dict[str, tuple[list[str], str | Non
                 str(level["effort"] if isinstance(level, dict) else level)
                 for level in m.get("supported_reasoning_levels") or []
             }
-        except (KeyError, TypeError):
+        except KeyError, TypeError:
             continue
         if not listed:
             continue
         default = m.get("default_reasoning_level")
         efforts[str(m["slug"])] = (
-            [e for e in CODEX_EFFORTS if e in listed], default if default in CODEX_EFFORTS else None
+            [e for e in CODEX_EFFORTS if e in listed],
+            default if default in CODEX_EFFORTS else None,
         )
     return efforts
 
@@ -186,9 +187,12 @@ def catalog(db: Session, codex_home: Path) -> ModelCatalog:
         known = stored.get(agent.value) or {}
         result = []
         for model, label in entries:
-            option = ModelOption(id=model, label=label, group=group, **{
-                k: (known.get(model) or {}).get(k) for k in ("available", "note", "checked_at")
-            })
+            option = ModelOption(
+                id=model,
+                label=label,
+                group=group,
+                **{k: (known.get(model) or {}).get(k) for k in ("available", "note", "checked_at")},
+            )
             # Claude Code takes every level for any model; Codex lists them per model in its cache, and
             # without a cache entry gets the four the hub offers it.
             if agent is AgentKind.CODEX:
@@ -199,7 +203,9 @@ def catalog(db: Session, codex_home: Path) -> ModelCatalog:
     account = read_codex_models(codex_home)
     return ModelCatalog(
         claude=options(AgentKind.CLAUDE, CLAUDE_VERSIONS, "version"),
-        codex=options(AgentKind.CODEX, account, "account") if account else options(AgentKind.CODEX, CODEX_FALLBACK, "version"),
+        codex=options(AgentKind.CODEX, account, "account")
+        if account
+        else options(AgentKind.CODEX, CODEX_FALLBACK, "version"),
         codex_source="account" if account else "builtin",
         checked_at={agent.value: checks.get(agent.value) for agent in (AgentKind.CLAUDE, AgentKind.CODEX)},
     )

@@ -25,8 +25,16 @@ def stored(folder: Path, name: str, data: bytes, **extra) -> Attachment:
     path = folder / attachment_id / name
     path.parent.mkdir(parents=True)
     path.write_bytes(data)
-    return Attachment(id=attachment_id, name=name, mime=mime, size=len(data), path=str(path),
-                      text_path=extra.pop("text_path", None), kind=kind, **extra)
+    return Attachment(
+        id=attachment_id,
+        name=name,
+        mime=mime,
+        size=len(data),
+        path=str(path),
+        text_path=extra.pop("text_path", None),
+        kind=kind,
+        **extra,
+    )
 
 
 def last_echo(client: TestClient, session_id: str) -> dict:

@@ -32,7 +32,7 @@ CLAUDE_LOCAL = {"context", "usage", "cost"}
 # session's. Names starting with `__` are Claude Code's internals.
 CLAUDE_HIDDEN: dict[str, str] = {
     "clear": "There's no /clear in the hub: start a new chat for a fresh conversation, or use /compact to shorten "
-             "this one.",
+    "this one.",
     "model": "Change the model with the model picker beside Send.",
     "effort": "Change the reasoning effort with the model picker beside Send.",
     "fast": "Change the model or effort with the model picker beside Send.",
@@ -103,8 +103,10 @@ INIT_PROMPT = (
 # The local model's commands, all the hub's own. `adapter`: `OllamaAdapter.run_command`; `review`: a turn with the
 # session's git diff (`review_prompt`, built by the orchestrator).
 LOCAL_COMMANDS: dict[str, tuple[str, str]] = {
-    "compact": ("adapter", "Have the local model summarize the conversation to free up context; add text to keep "
-                           "something in focus"),
+    "compact": (
+        "adapter",
+        "Have the local model summarize the conversation to free up context; add text to keep something in focus",
+    ),
     "context": ("adapter", "Show how full the local model's context is"),
     "usage": ("adapter", "Show usage limits (the local model has none)"),
     "code-review": ("review", "Review the session's changes with the local model; add text to focus it"),
@@ -169,9 +171,14 @@ def claude_commands(capabilities: dict[str, Any] | None) -> list[str]:
     if not capabilities or not capabilities.get("slash_commands"):
         return list(CLAUDE_FALLBACK)
     terminal = set(capabilities.get("terminal_slash_commands") or [])
-    return [name for name in capabilities["slash_commands"]
-            if name not in terminal and name not in CLAUDE_HIDDEN and not name.startswith("__")
-            and not name.startswith(f"{CLAUDE_PLUGIN}:")]
+    return [
+        name
+        for name in capabilities["slash_commands"]
+        if name not in terminal
+        and name not in CLAUDE_HIDDEN
+        and not name.startswith("__")
+        and not name.startswith(f"{CLAUDE_PLUGIN}:")
+    ]
 
 
 def route(agent: AgentKind, text: str, capabilities: dict[str, Any] | None = None) -> Route | None:
@@ -220,9 +227,15 @@ def _local_route(name: str, rest: str) -> Route | None:
 
 def review_prompt(rest: str, git: GitState, since: str) -> str:
     """The local model's `/code-review` request: review instructions, the focus text, and the session's changes."""
-    diff = git.diff if len(git.diff) <= REVIEW_DIFF_LIMIT else (
-        git.diff[:REVIEW_DIFF_LIMIT] + f"\n... (cut at {REVIEW_DIFF_LIMIT // 1000}k characters; read the files for the "
-                                       "rest)")
+    diff = (
+        git.diff
+        if len(git.diff) <= REVIEW_DIFF_LIMIT
+        else (
+            git.diff[:REVIEW_DIFF_LIMIT]
+            + f"\n... (cut at {REVIEW_DIFF_LIMIT // 1000}k characters; read the files for the "
+            "rest)"
+        )
+    )
     parts = [LOCAL_REVIEW_PROMPT]
     if rest:
         parts.append(f"Focus on: {rest}")
@@ -235,8 +248,13 @@ def review_prompt(rest: str, git: GitState, since: str) -> str:
     return "\n\n".join(parts)
 
 
-def menu(agent: AgentKind, library: SkillLibrary, native: Sequence[dict[str, Any]] | None,
-         hub: bool = True, capabilities: dict[str, Any] | None = None) -> list[Command]:
+def menu(
+    agent: AgentKind,
+    library: SkillLibrary,
+    native: Sequence[dict[str, Any]] | None,
+    hub: bool = True,
+    capabilities: dict[str, Any] | None = None,
+) -> list[Command]:
     """The `/` menu for `agent`, each name once: the commands every agent has first, then the agent's own skills (`native`, names and descriptions), library skills switched on for it, and the rest of its
     commands (Claude's from its recorded `init` event, `capabilities`). `hub` is false for a new chat, which has
     nothing to compact yet."""

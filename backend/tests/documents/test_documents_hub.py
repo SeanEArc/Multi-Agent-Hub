@@ -20,7 +20,6 @@ from app.files.office import OfficeDetector
 from app.files.outputs import OutputsStore
 
 
-
 def access(tmp_path: Path, office_found: bool = False, toolkit: bool = True) -> DocumentAccess:
     outputs = tmp_path / "attachments" / uuid.uuid4().hex / "outputs"
     outputs.mkdir(parents=True)
@@ -71,7 +70,7 @@ def test_claude_pre_approves_hub_doc_only_when_it_is_installed(tmp_path: Path) -
         assert (args.count("--allowedTools") == 1) is toolkit
         if toolkit:
             start = args.index("--allowedTools") + 1
-            assert tuple(args[start:start + 2]) == CLAUDE_RULES
+            assert tuple(args[start : start + 2]) == CLAUDE_RULES
         # The outputs folder is readable and writable even without the attachments folder as an --add-dir.
         assert str(adapter.documents.outputs) in args
         # Revision 9: Claude is told to draw SVG and HTML into the outputs folder, and to suggest Codex for photos.
@@ -98,8 +97,9 @@ def test_local_tools_write_root(tmp_path: Path) -> None:
     with pytest.raises(ToolError):
         tools.resolve(str(elsewhere / "x.txt"), writing=True)
     if os.name == "nt":  # a junction inside outputs leads elsewhere: refused
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(outputs / "link"), str(elsewhere)], capture_output=True,
-                       check=True)
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(outputs / "link"), str(elsewhere)], capture_output=True, check=True
+        )
         try:
             with pytest.raises(ToolError):
                 tools.resolve(str(outputs / "link" / "x.txt"), writing=True)

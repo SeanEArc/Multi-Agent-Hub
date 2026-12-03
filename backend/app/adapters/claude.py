@@ -70,8 +70,7 @@ IDLE_TIMEOUT = 900.0  # HUB_CLAUDE_IDLE_TIMEOUT
 BACKGROUND_WAIT = 3600.0  # a background task keeps an idle process open up to this long after the last turn ended
 STOP_GRACE = 3.0  # how long a stop waits for the interrupted turn's result before killing the process tree
 # Left out of what arrived between turns when it is shown at the next turn's start: what would start or end a turn.
-HELD_LEFT_OUT = {EventType.STARTED, EventType.COMPLETED, EventType.QUESTION, EventType.ERROR,
-                 EventType.LIMIT_REACHED}
+HELD_LEFT_OUT = {EventType.STARTED, EventType.COMPLETED, EventType.QUESTION, EventType.ERROR, EventType.LIMIT_REACHED}
 # Ask and Auto: what needs approval comes to the hub as a `can_use_tool` request (revision 7).
 HOST_PROMPTS = ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
 DENIED = {"behavior": "deny", "message": "The user denied this"}
@@ -99,7 +98,8 @@ SAFE_GIT = set("add commit status restore switch branch mv rm".split())
 FOLDER_CHAR = r"[A-Za-z0-9._:/\\~-]"
 GIT_COMMAND = re.compile(
     rf"""(?P<git>(?i:git(?:\.exe)?))[ \t]+-C[ \t]+(?P<folder>"(?:{FOLDER_CHAR}|[ ])+"|'(?:{FOLDER_CHAR}|[ ])+'"""
-    rf"""|{FOLDER_CHAR}+)[ \t]+(?P<sub>[a-z]+)(?=[ \t]|$)""")
+    rf"""|{FOLDER_CHAR}+)[ \t]+(?P<sub>[a-z]+)(?=[ \t]|$)"""
+)
 # An absolute folder on a drive (`C:\...`, `C:/...`): not relative to the shell's folder, `~`, or drive-relative `C:x`.
 ABSOLUTE = re.compile(r"[A-Za-z]:[\\/].*")
 FILE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
@@ -204,20 +204,27 @@ class ClaudeAdapter(CliAdapter):
     def run_command(self, command: str) -> AsyncGenerator[AgentEvent]:
         # Before a conversation only (with one, a command is a user line on the session's process, `send_reply`).
         # Not saved, so no empty conversation is left behind; the parser drops the throwaway session id.
-        return self._stream(self._args(["--no-session-persistence"], AccessLevel.PROJECT), user_line(command),
-                            TurnParser(save_session=False))
+        return self._stream(
+            self._args(["--no-session-persistence"], AccessLevel.PROJECT),
+            user_line(command),
+            TurnParser(save_session=False),
+        )
 
     def summarize(self, prompt: str, instructions: str) -> AsyncGenerator[AgentEvent]:
         # A short-lived process of its own: no tools, not saved, and a short system prompt in place of Claude Code's
         # own (fewer tokens). The session's process is never touched.
         args = [
             "-p",
-            "--input-format", "stream-json",
-            "--output-format", "stream-json",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
             "--verbose",
             "--no-session-persistence",
-            "--tools", "",
-            "--system-prompt", instructions,
+            "--tools",
+            "",
+            "--system-prompt",
+            instructions,
         ]
         if self.model:
             args += ["--model", self.model]
@@ -227,8 +234,13 @@ class ClaudeAdapter(CliAdapter):
         """`initialize`, then `control_request mcp_status` (no user line, so no model turn) on a process of its own at
         Project, not saved, killed when done. Only names and statuses are kept (`claude_status_list`): the answer also
         holds each server's launch config."""
-        process = ClaudeProcess([*self._command, *self._args(["--no-session-persistence"], AccessLevel.PROJECT)],
-                                self.cwd, self.runner, self._env(), timeout)
+        process = ClaudeProcess(
+            [*self._command, *self._args(["--no-session-persistence"], AccessLevel.PROJECT)],
+            self.cwd,
+            self.runner,
+            self._env(),
+            timeout,
+        )
         try:
             async with asyncio.timeout(timeout):
                 await process.start()
@@ -282,8 +294,9 @@ class ClaudeAdapter(CliAdapter):
 
     # --- A turn on the session's process ----------------------------------------------------------------
 
-    async def _turn(self, text: str, attachments: Sequence[Attachment], new: bool = False
-                    ) -> AsyncGenerator[AgentEvent]:
+    async def _turn(
+        self, text: str, attachments: Sequence[Attachment], new: bool = False
+    ) -> AsyncGenerator[AgentEvent]:
         self._begin()  # before the try: a refused second turn must not end the running one
         try:
             retry = True
@@ -294,8 +307,11 @@ class ClaudeAdapter(CliAdapter):
                     process, fresh, held = await self._prepare(line, new)
                 except (ClaudeProcessError, OSError) as exc:
                     await self._discard(kill=True)
-                    yield stopped_event() if self._stopping else AgentEvent(
-                        EventType.ERROR, {"message": f"Claude couldn't start the turn: {exc}"})
+                    yield (
+                        stopped_event()
+                        if self._stopping
+                        else AgentEvent(EventType.ERROR, {"message": f"Claude couldn't start the turn: {exc}"})
+                    )
                     return
                 new = False
                 for event in held:
@@ -304,8 +320,9 @@ class ClaudeAdapter(CliAdapter):
                     yield stopped_event()
                     return
                 gone: list[bool] = []
-                async for event in self._follow(process, TurnParser(outputs=self._outputs()),
-                                                gone if retry and not fresh else None):
+                async for event in self._follow(
+                    process, TurnParser(outputs=self._outputs()), gone if retry and not fresh else None
+                ):
                     yield event
                 if not gone:
                     return
@@ -331,7 +348,7 @@ class ClaudeAdapter(CliAdapter):
                     await process.send_user(line)
                     self._unsaved = False
                     return process, fresh, held
-                except (OSError, RuntimeError):
+                except OSError, RuntimeError:
                     if fresh:  # it exited at once: `_follow` reports its exit code and stderr
                         return process, fresh, held
             await self._discard(kill=True)
@@ -355,8 +372,14 @@ class ClaudeAdapter(CliAdapter):
                 await self._discard(kill=not process.alive)
         assert self._session_id is not None
         session = ["--session-id" if new or self._unsaved else "--resume", self._session_id]
-        process = ClaudeProcess([*self._command, *self._args(session, mcp=True)], self.cwd, self.runner, self._env(),
-                                self.request_timeout, approvals=self.access_level in (AccessLevel.ASK, AccessLevel.AUTO))
+        process = ClaudeProcess(
+            [*self._command, *self._args(session, mcp=True)],
+            self.cwd,
+            self.runner,
+            self._env(),
+            self.request_timeout,
+            approvals=self.access_level in (AccessLevel.ASK, AccessLevel.AUTO),
+        )
         # Kept before it starts, so a stop can kill a start that hangs.
         self._process, self._launched, self._applied = process, launch, current
         try:
@@ -379,8 +402,14 @@ class ClaudeAdapter(CliAdapter):
         """What only a new process can change: the access level's permission flags, the appended instructions, hub-doc's
         and the allowed MCP tools, the plugin folders and the environment (the outputs folder, hub-doc on PATH)."""
         toolkit = self.documents is not None and bool(self.documents.toolkit)
-        return (tuple(self._permission_args(self.access_level)), self._instructions("Claude"), toolkit, tuple(map(str, self._refresh_plugins())),
-                tuple(sorted(self._env().items())), tuple(self._mcp_rules()))
+        return (
+            tuple(self._permission_args(self.access_level)),
+            self._instructions("Claude"),
+            toolkit,
+            tuple(map(str, self._refresh_plugins())),
+            tuple(sorted(self._env().items())),
+            tuple(self._mcp_rules()),
+        )
 
     def _mcp_rules(self) -> list[str]:
         """The allowed MCP tools' `--allowedTools` rules (revision 7 PR 3); none at Full access, which asks nothing."""
@@ -392,17 +421,23 @@ class ClaudeAdapter(CliAdapter):
 
     def _settings(self) -> dict[str, Any]:
         """What the open process can change by control requests."""
-        return {"model": self.model, "effort": self.effort, "folders": [str(f) for f in self._readable_folders()],
-                "plugins": _plugin_state(self.plugin_dirs)}
+        return {
+            "model": self.model,
+            "effort": self.effort,
+            "folders": [str(f) for f in self._readable_folders()],
+            "plugins": _plugin_state(self.plugin_dirs),
+        }
 
     def _restart_for(self, current: dict[str, Any]) -> bool:
         """A change no control request makes: back to Claude Code's default model or effort, an effort to or from
         `max` (2.1.332 drops `effortLevel: "max"`), or a folder no longer readable."""
         applied = self._applied
-        return ((applied["model"] is not None and current["model"] is None)
-                or (applied["effort"] is not None and current["effort"] is None)
-                or (applied["effort"] != current["effort"] and "max" in (applied["effort"], current["effort"]))
-                or not set(applied["folders"]) <= set(current["folders"]))
+        return (
+            (applied["model"] is not None and current["model"] is None)
+            or (applied["effort"] is not None and current["effort"] is None)
+            or (applied["effort"] != current["effort"] and "max" in (applied["effort"], current["effort"]))
+            or not set(applied["folders"]) <= set(current["folders"])
+        )
 
     async def _apply(self, process: ClaudeProcess, current: dict[str, Any]) -> None:
         """Bring the open process up to the current settings before the user line (no model call)."""
@@ -452,8 +487,9 @@ class ClaudeAdapter(CliAdapter):
                 ended = True
         return events, ended
 
-    async def _follow(self, process: ClaudeProcess, parser: "TurnParser", gone: list[bool] | None
-                      ) -> AsyncGenerator[AgentEvent]:
+    async def _follow(
+        self, process: ClaudeProcess, parser: "TurnParser", gone: list[bool] | None
+    ) -> AsyncGenerator[AgentEvent]:
         """The turn's events until its `result`. A stopped turn ends as a stop, also when Claude ends it with an
         error result; a process that exits first ends it with an error and is dropped (the next message resumes).
         With `gone`, a process that exits before printing anything only marks it, for the caller to try again."""
@@ -486,8 +522,10 @@ class ClaudeAdapter(CliAdapter):
         if self._stopping:
             yield stopped_event()
         else:
-            yield AgentEvent(EventType.ERROR, {"message": f"{self.cli_name} exited with code {code} before finishing",
-                                               "stderr": stderr})
+            yield AgentEvent(
+                EventType.ERROR,
+                {"message": f"{self.cli_name} exited with code {code} before finishing", "stderr": stderr},
+            )
 
     @staticmethod
     def _take(process: ClaudeProcess, parser: "TurnParser", line: Line) -> list[AgentEvent]:
@@ -575,18 +613,23 @@ class ClaudeAdapter(CliAdapter):
         a request there), after the command itself. `mcp`: with the allowed MCP tools (the session's chat turns only)."""
         args = [
             "-p",
-            "--input-format", "stream-json",
-            "--output-format", "stream-json",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
             "--verbose",
             *session_args,
             *self._permission_args(level or self.access_level),
-            "--append-system-prompt", self._instructions("Claude"),
+            "--append-system-prompt",
+            self._instructions("Claude"),
         ]
         # The only program Claude's shell may run under the hub's settings, by its bare name (decided with the user;
         # hub-doc itself refuses to write outside the outputs folder), and the MCP tools the user allowed in Settings.
         # One variadic flag holds them all.
-        rules = [*(CLAUDE_RULES if self.documents is not None and self.documents.toolkit else ()),
-                 *(self._mcp_rules() if mcp else ())]
+        rules = [
+            *(CLAUDE_RULES if self.documents is not None and self.documents.toolkit else ()),
+            *(self._mcp_rules() if mcp else ()),
+        ]
         if rules:
             args += ["--allowedTools", *rules]
         if self.model:
@@ -604,8 +647,11 @@ class ClaudeAdapter(CliAdapter):
         inside one (it is, under the attachments folder; Claude writes there through the same --add-dir)."""
         folders = [Path(folder) for folder in self.add_dirs if Path(folder).is_dir()]
         outputs = self.documents.outputs if self.documents is not None else None
-        if outputs is not None and outputs.is_dir() and not any(
-                outputs.resolve().is_relative_to(folder.resolve()) for folder in folders):
+        if (
+            outputs is not None
+            and outputs.is_dir()
+            and not any(outputs.resolve().is_relative_to(folder.resolve()) for folder in folders)
+        ):
             folders.append(outputs)
         return folders
 
@@ -655,8 +701,9 @@ def approval_card(request: dict[str, Any]) -> AgentEvent:
     else:
         kind, title = "tool", f"Use {name}"
     reasons = [r for r in (request.get("description"), request.get("decision_reason")) if isinstance(r, str) and r]
-    return approval_request(AgentKind.CLAUDE, kind, title, detail, "\n\n".join(reasons) or None,
-                            bool(session_suggestions(request)))
+    return approval_request(
+        AgentKind.CLAUDE, kind, title, detail, "\n\n".join(reasons) or None, bool(session_suggestions(request))
+    )
 
 
 def approval_answer(request: dict[str, Any], decision: Decision) -> dict[str, Any]:
@@ -666,8 +713,9 @@ def approval_answer(request: dict[str, Any], decision: Decision) -> dict[str, An
         return dict(DENIED)
     body: dict[str, Any] = {"behavior": "allow", "updatedInput": request.get("input") or {}}
     if decision == "allow_session":
-        body["updatedPermissions"] = [{**suggestion, "destination": "session"}
-                                      for suggestion in session_suggestions(request)]
+        body["updatedPermissions"] = [
+            {**suggestion, "destination": "session"} for suggestion in session_suggestions(request)
+        ]
     return body
 
 
@@ -675,8 +723,11 @@ def session_suggestions(request: dict[str, Any]) -> list[dict[str, Any]]:
     """The rules "allow for this session" sends back: the request's own suggestions (`SESSION_SUGGESTIONS` types only),
     or the hub's own rule for a shell command (`hub_rule`) when Claude suggested no rule, or only rules for this exact
     command (they never match again: `git -C <repo> add one.txt`); a folder suggestion beside those is kept."""
-    suggestions = [s for s in request.get("permission_suggestions") or []
-                   if isinstance(s, dict) and s.get("type") in SESSION_SUGGESTIONS]
+    suggestions = [
+        s
+        for s in request.get("permission_suggestions") or []
+        if isinstance(s, dict) and s.get("type") in SESSION_SUGGESTIONS
+    ]
     rules = [s for s in suggestions if s.get("type") == "addRules"]
     hub = hub_rule(request)
     # Claude's own broader rules are its judgment; a folder alone has nothing exact to replace.
@@ -689,13 +740,21 @@ def hub_rule(request: dict[str, Any]) -> dict[str, Any] | None:
     """The hub's rule for a shell request, or None: not a shell tool, auto mode's block-limit request (its reviewer
     judged the command dangerous), or a command `command_rule` builds nothing for."""
     tool, tool_input = request.get("tool_name"), request.get("input")
-    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict) or request.get("decision_reason_type") == "classifier":
+    if (
+        tool not in SHELL_TOOLS
+        or not isinstance(tool_input, dict)
+        or request.get("decision_reason_type") == "classifier"
+    ):
         return None
     rule = command_rule(tool_input.get("command"), tool)
     if rule is None:
         return None
-    return {"type": "addRules", "rules": [{"toolName": tool, "ruleContent": rule}], "behavior": "allow",
-            "destination": "session"}
+    return {
+        "type": "addRules",
+        "rules": [{"toolName": tool, "ruleContent": rule}],
+        "behavior": "allow",
+        "destination": "session",
+    }
 
 
 def _exact_rule(suggestion: dict[str, Any], request: dict[str, Any]) -> bool:
@@ -704,8 +763,13 @@ def _exact_rule(suggestion: dict[str, Any], request: dict[str, Any]) -> bool:
     if not isinstance(rules, list) or len(rules) != 1 or not isinstance(rules[0], dict):
         return False
     content, command = rules[0].get("ruleContent"), (request.get("input") or {}).get("command")
-    return (rules[0].get("toolName") == request.get("tool_name") and isinstance(content, str)
-            and isinstance(command, str) and "*" not in content and content.strip() == command.strip())
+    return (
+        rules[0].get("toolName") == request.get("tool_name")
+        and isinstance(content, str)
+        and isinstance(command, str)
+        and "*" not in content
+        and content.strip() == command.strip()
+    )
 
 
 def command_rule(command: Any, tool: str) -> str | None:
@@ -746,7 +810,7 @@ def is_repository(folder: Path) -> bool:
             return True
         with open(folder / ".git", encoding="utf-8") as file:
             line = file.read(4096).splitlines()[0]
-    except (OSError, ValueError, IndexError):
+    except OSError, ValueError, IndexError:
         return False
     if not line.startswith("gitdir:"):
         return False
@@ -842,8 +906,9 @@ class TurnParser:
                             # out before saving the event (the raw line keeps it).
                             "capabilities": claude_capabilities(raw),
                             # Its MCP servers and tools, for Settings' allow list (taken out before saving, too).
-                            "mcp_tools": (tools.model_dump(mode="json")
-                                          if (tools := claude_init_list(raw)) is not None else None),
+                            "mcp_tools": (
+                                tools.model_dump(mode="json") if (tools := claude_init_list(raw)) is not None else None
+                            ),
                         },
                     )
                 ]
@@ -908,17 +973,25 @@ class TurnParser:
         return events
 
     def _tool_results(self, raw: dict[str, Any]) -> list[AgentEvent]:
-        blocks = [block for block in _content_blocks(raw)
-                  if block.get("type") == "tool_result" and block.get("tool_use_id") not in self._hidden]
+        blocks = [
+            block
+            for block in _content_blocks(raw)
+            if block.get("type") == "tool_result" and block.get("tool_use_id") not in self._hidden
+        ]
         events, mcp = [], []
         for block in blocks:
             tool = self._tools.get(block.get("tool_use_id") or "", "")
-            events.append(AgentEvent(EventType.TOOL_RESULT, {
-                "tool_use_id": block.get("tool_use_id"),
-                "is_error": bool(block.get("is_error")),
-                "content": _text_of(block.get("content")),
-                "parent_tool_use_id": raw.get("parent_tool_use_id"),
-            }))
+            events.append(
+                AgentEvent(
+                    EventType.TOOL_RESULT,
+                    {
+                        "tool_use_id": block.get("tool_use_id"),
+                        "is_error": bool(block.get("is_error")),
+                        "content": _text_of(block.get("content")),
+                        "parent_tool_use_id": raw.get("parent_tool_use_id"),
+                    },
+                )
+            )
             if tool.startswith("mcp__"):
                 mcp.append((events[-1], block, tool.split("__")[-1]))
         if mcp:
@@ -1003,8 +1076,10 @@ def compacted_notice(meta: dict[str, Any]) -> AgentEvent:
     message = "Conversation compacted" if trigger == "manual" else "Claude compacted the conversation on its own"
     if isinstance(before, int) and isinstance(after, int):
         message += f" · {_tokens(before)} → {_tokens(after)} tokens"
-    return AgentEvent(EventType.NOTICE, {"message": message, "reason": "compacted", "trigger": trigger,
-                                         "pre_tokens": before, "post_tokens": after})
+    return AgentEvent(
+        EventType.NOTICE,
+        {"message": message, "reason": "compacted", "trigger": trigger, "pre_tokens": before, "post_tokens": after},
+    )
 
 
 def _tokens(count: int) -> str:
@@ -1023,4 +1098,3 @@ def _text_of(content: Any) -> str:
     if isinstance(content, list):
         return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
     return ""
-

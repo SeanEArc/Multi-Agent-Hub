@@ -53,9 +53,7 @@ def test_claude_launches_go_through_the_runner(tmp_path: Path) -> None:
 
 def test_codex_launches_go_through_the_runner(tmp_path: Path) -> None:
     runner = RecordingRunner()
-    adapter = CodexAdapter(
-        tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], runner=runner
-    )
+    adapter = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], runner=runner)
 
     turns = run_turns(adapter, "hello")
 

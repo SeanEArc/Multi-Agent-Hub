@@ -71,9 +71,14 @@ async def _compact(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentE
     path = history_path(adapter.history_dir, adapter.native_session_id)
     try:
         history = load_history(path)
-    except (OSError, ValueError):
-        yield AgentEvent(EventType.ERROR, {"message": f"This conversation's history ({path}) is missing or "
-                                                      "unreadable, so there is nothing to compact."})
+    except OSError, ValueError:
+        yield AgentEvent(
+            EventType.ERROR,
+            {
+                "message": f"This conversation's history ({path}) is missing or "
+                "unreadable, so there is nothing to compact."
+            },
+        )
         return
     if not any(m.get("role") == "assistant" for m in history):
         for event in _report("Not enough messages to compact."):
@@ -93,15 +98,25 @@ async def _compact(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentE
     if not summary:
         problem = problem or "it returned an empty summary"
         if adapter.compact_fallback is None:
-            yield AgentEvent(EventType.ERROR, {"message": f"The local model couldn't write the summary ({problem}), "
-                                                          "so the conversation wasn't compacted."})
+            yield AgentEvent(
+                EventType.ERROR,
+                {
+                    "message": f"The local model couldn't write the summary ({problem}), "
+                    "so the conversation wasn't compacted."
+                },
+            )
             return
         # The hub's brief is a complete first message of its own (it ends with the focus text).
         try:
             summary, by = await adapter.compact_fallback(), "hub"
         except Exception as exc:  # noqa: BLE001 - reported in the chat instead of failing the turn
-            yield AgentEvent(EventType.ERROR, {"message": f"The local model couldn't write the summary ({problem}), "
-                                                          f"and neither could the hub ({exc})."})
+            yield AgentEvent(
+                EventType.ERROR,
+                {
+                    "message": f"The local model couldn't write the summary ({problem}), "
+                    f"and neither could the hub ({exc})."
+                },
+            )
             return
         content = summary
     else:
@@ -113,8 +128,18 @@ async def _compact(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentE
     message = f"Conversation compacted · {_tokens(before)} → {_tokens(after)} tokens"
     if by == "hub":
         message += f" (the local model couldn't write the summary: {problem}; the hub's summary was used)"
-    yield AgentEvent(EventType.NOTICE, {"message": message, "reason": "compacted", "trigger": "manual",
-                                        "pre_tokens": before, "post_tokens": after, "summary": summary, "by": by})
+    yield AgentEvent(
+        EventType.NOTICE,
+        {
+            "message": message,
+            "reason": "compacted",
+            "trigger": "manual",
+            "pre_tokens": before,
+            "post_tokens": after,
+            "summary": summary,
+            "by": by,
+        },
+    )
     yield AgentEvent(EventType.COMPLETED, {"text": ""})
 
 
@@ -145,19 +170,25 @@ async def _context(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentE
     ]
     text = "\n".join(rows) + "\n\n"
     if system_tokens + conversation > budget:
-        text += ("The conversation no longer fits, so the hub shortens what it sends (old tool outputs first, then "
-                 "earlier turns). Use /compact to have the model summarize it instead.\n\n")
+        text += (
+            "The conversation no longer fits, so the hub shortens what it sends (old tool outputs first, then "
+            "earlier turns). Use /compact to have the model summarize it instead.\n\n"
+        )
     elif system_tokens + conversation > 0.8 * budget:
         text += "The context is nearly full. Use /compact to have the model summarize the conversation.\n\n"
-    text += (f"Estimated from the text (about {CHARS_PER_TOKEN:g} characters per token), so the real count is "
-             "usually a little lower. The context size is set by `HUB_OLLAMA_NUM_CTX`.")
+    text += (
+        f"Estimated from the text (about {CHARS_PER_TOKEN:g} characters per token), so the real count is "
+        "usually a little lower. The context size is set by `HUB_OLLAMA_NUM_CTX`."
+    )
     for event in _report(text):
         yield event
 
 
 async def _usage(adapter: "OllamaAdapter", rest: str) -> AsyncGenerator[AgentEvent]:
-    text = (f"## Local model usage\n\nThe local model ({adapter.model}) runs on this PC through Ollama, so it has no "
-            "usage limits and costs nothing per message. How fast it answers depends on your hardware.")
+    text = (
+        f"## Local model usage\n\nThe local model ({adapter.model}) runs on this PC through Ollama, so it has no "
+        "usage limits and costs nothing per message. How fast it answers depends on your hardware."
+    )
     for event in _report(text):
         yield event
 
@@ -168,8 +199,7 @@ _COMMANDS = {"compact": _compact, "context": _context, "usage": _usage}
 # --- Helpers -------------------------------------------------------------------------------------
 
 
-async def _write_summary(adapter: "OllamaAdapter", history: list[dict[str, Any]], rest: str
-                         ) -> tuple[str, AgentEvent]:
+async def _write_summary(adapter: "OllamaAdapter", history: list[dict[str, Any]], rest: str) -> tuple[str, AgentEvent]:
     """The model's summary of `history` and the request's usage. Raises OllamaError or _Stopped."""
     from app.adapters.ollama import _usage
 
@@ -178,8 +208,10 @@ async def _write_summary(adapter: "OllamaAdapter", history: list[dict[str, Any]]
     transcript = render(history)
     if len(transcript) > room:
         transcript = _keep_ends(transcript, max(2000, room))
-    messages = [{"role": "system", "content": COMPACT_SYSTEM},
-                {"role": "user", "content": f"{transcript}\n\n---\n\n{request}"}]
+    messages = [
+        {"role": "system", "content": COMPACT_SYSTEM},
+        {"role": "user", "content": f"{transcript}\n\n---\n\n{request}"},
+    ]
     parts: list[str] = []
     final: dict[str, Any] = {}
     async for chunk in adapter._chat(messages):
@@ -224,14 +256,16 @@ def _saved_history(adapter: "OllamaAdapter") -> list[dict[str, Any]]:
         return []
     try:
         return load_history(history_path(adapter.history_dir, adapter.native_session_id))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return []
 
 
 def _report(text: str) -> list[AgentEvent]:
     """A command's answer: a message row, then the end of the turn."""
-    return [AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
-            AgentEvent(EventType.COMPLETED, {"text": text})]
+    return [
+        AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
+        AgentEvent(EventType.COMPLETED, {"text": text}),
+    ]
 
 
 def _clip(text: str, limit: int) -> str:

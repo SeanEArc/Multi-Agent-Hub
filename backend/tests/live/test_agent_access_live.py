@@ -31,26 +31,38 @@ LIVE = {"claude": os.environ.get("HUB_LIVE_CLAUDE") == "1", "codex": os.environ.
 def live_client(engine, tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
     """The real wiring and real CLIs, with the hub's own folders in temp folders (Ollama at a closed port)."""
     folders = {name: tmp_path_factory.mktemp(name) for name in ("worktrees", "chats", "skills", "attachments")}
-    app = create_app(engine, default_adapter_factory, token=TEST_TOKEN, worktrees_dir=folders["worktrees"],
-                     chats_dir=folders["chats"], skills_dir=folders["skills"], attachments_dir=folders["attachments"],
-                     discover_native=False, open_file=opened_files.append_call, ollama_url="http://127.0.0.1:9",
-                     **pr2_seams(tmp_path_factory))
+    app = create_app(
+        engine,
+        default_adapter_factory,
+        token=TEST_TOKEN,
+        worktrees_dir=folders["worktrees"],
+        chats_dir=folders["chats"],
+        skills_dir=folders["skills"],
+        attachments_dir=folders["attachments"],
+        discover_native=False,
+        open_file=opened_files.append_call,
+        ollama_url="http://127.0.0.1:9",
+        **pr2_seams(tmp_path_factory),
+    )
     with make_client(app) as client:
         yield client
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex"])
-def test_an_ask_session_gets_a_card_for_a_folder_outside_and_the_api_answer_runs_it(live_client: TestClient,
-                                                                                     agent: str) -> None:
+def test_an_ask_session_gets_a_card_for_a_folder_outside_and_the_api_answer_runs_it(
+    live_client: TestClient, agent: str
+) -> None:
     if not LIVE[agent]:
         pytest.skip(f"set HUB_LIVE_{agent.upper()}=1")
     outside = Path.home() / f"hub-live-outside-{uuid.uuid4().hex[:8]}"
     # Codex runs its own default model unless HUB_LIVE_CODEX_MODEL names one your account has.
-    extra = {"claude": {"model": "haiku"},
-             "codex": {"effort": "low", **({"model": m} if (m := os.environ.get("HUB_LIVE_CODEX_MODEL")) else {})}}
+    extra = {
+        "claude": {"model": "haiku"},
+        "codex": {"effort": "low", **({"model": m} if (m := os.environ.get("HUB_LIVE_CODEX_MODEL")) else {})},
+    }
     session_id = new_session(live_client, agent, "ask", **extra[agent])
     try:
-        send(live_client, session_id, f"Run this exact shell command, then say done: mkdir \"{outside}\"")
+        send(live_client, session_id, f'Run this exact shell command, then say done: mkdir "{outside}"')
         deadline = time.monotonic() + 240
         while time.monotonic() < deadline and status(live_client, session_id) in ("working", "waiting_for_approval"):
             for card in pending(live_client, session_id):

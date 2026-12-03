@@ -49,12 +49,17 @@ class WithTestServer(HostRunner):
 def live_client(engine, tmp_path_factory: pytest.TempPathFactory) -> Iterator[TestClient]:
     folders = {name: tmp_path_factory.mktemp(name) for name in ("worktrees", "chats", "skills", "attachments", "mcp")}
     config = folders["mcp"] / "mcp.json"
-    config.write_text(json.dumps({"mcpServers": {"img": {"command": sys.executable, "args": ["-I", str(SERVER)]}}}),
-                      encoding="utf-8")
+    config.write_text(
+        json.dumps({"mcpServers": {"img": {"command": sys.executable, "args": ["-I", str(SERVER)]}}}), encoding="utf-8"
+    )
     extras = {
         "claude": ["--strict-mcp-config", "--mcp-config", str(config)],
-        "codex": ["-c", f"mcp_servers.img.command={json.dumps(sys.executable)}",
-                  "-c", f"mcp_servers.img.args={json.dumps(['-I', str(SERVER)])}"],
+        "codex": [
+            "-c",
+            f"mcp_servers.img.command={json.dumps(sys.executable)}",
+            "-c",
+            f"mcp_servers.img.args={json.dumps(['-I', str(SERVER)])}",
+        ],
     }
 
     def factory(*args, **kwargs):
@@ -64,9 +69,19 @@ def live_client(engine, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Te
             adapter.runner = WithTestServer(extras[name])
         return adapter
 
-    app = create_app(engine, factory, token=TEST_TOKEN, worktrees_dir=folders["worktrees"], chats_dir=folders["chats"],
-                     skills_dir=folders["skills"], attachments_dir=folders["attachments"], discover_native=False,
-                     open_file=opened_files.append_call, ollama_url="http://127.0.0.1:9", **pr2_seams(tmp_path_factory))
+    app = create_app(
+        engine,
+        factory,
+        token=TEST_TOKEN,
+        worktrees_dir=folders["worktrees"],
+        chats_dir=folders["chats"],
+        skills_dir=folders["skills"],
+        attachments_dir=folders["attachments"],
+        discover_native=False,
+        open_file=opened_files.append_call,
+        ollama_url="http://127.0.0.1:9",
+        **pr2_seams(tmp_path_factory),
+    )
     with make_client(app) as client:
         yield client
 
@@ -83,12 +98,15 @@ def run_turn(client: TestClient, session_id: str, text: str, deny: bool = False,
 
 
 @pytest.mark.parametrize("agent", ["claude", "codex"])
-def test_a_listed_mcp_tool_runs_unasked_and_an_unlisted_one_asks_or_is_refused(live_client: TestClient,
-                                                                               agent: str) -> None:
+def test_a_listed_mcp_tool_runs_unasked_and_an_unlisted_one_asks_or_is_refused(
+    live_client: TestClient, agent: str
+) -> None:
     if not LIVE[agent]:
         pytest.skip(f"set HUB_LIVE_{agent.upper()}=1")
-    extra = {"claude": {"model": "haiku"},
-             "codex": {"effort": "low", **({"model": m} if (m := os.environ.get("HUB_LIVE_CODEX_MODEL")) else {})}}
+    extra = {
+        "claude": {"model": "haiku"},
+        "codex": {"effort": "low", **({"model": m} if (m := os.environ.get("HUB_LIVE_CODEX_MODEL")) else {})},
+    }
     allow(live_client, **{agent: [("img", "make_image")]})
     asking = new_session(live_client, agent, "ask", **extra[agent])
     run_turn(live_client, asking, "Call the make_image tool of the img MCP server with subject cat, then say done.")
@@ -112,8 +130,10 @@ def test_a_listed_mcp_tool_runs_unasked_at_project_and_auto(live_client: TestCli
     reviewer) must run it too, with its image saved."""
     if not LIVE[agent]:
         pytest.skip(f"set HUB_LIVE_{agent.upper()}=1")
-    extra = {"claude": {"model": "haiku"},
-             "codex": {"effort": "low", **({"model": m} if (m := os.environ.get("HUB_LIVE_CODEX_MODEL")) else {})}}
+    extra = {
+        "claude": {"model": "haiku"},
+        "codex": {"effort": "low", **({"model": m} if (m := os.environ.get("HUB_LIVE_CODEX_MODEL")) else {})},
+    }
     allow(live_client, **{agent: [("img", "make_image")]})
     session = new_session(live_client, agent, level, **extra[agent])
     run_turn(live_client, session, "Call the make_image tool of the img MCP server with subject cat, then say done.")

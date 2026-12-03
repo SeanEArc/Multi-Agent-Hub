@@ -156,7 +156,7 @@ def default_adapter_factory(session: AgentSession, stint: Stint, cwd: Path) -> A
     # sandbox already lets it read anywhere, so it only gets the paths.
     try:
         attachments_dir: Path | None = AttachmentStore(settings.attachments_dir).session_dir(session.id)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         attachments_dir = None
     try:
         match stint.agent:
@@ -234,8 +234,10 @@ class Orchestrator:
         # HUB_SIMULATE_LIMIT: these agents' turns end in a usage limit (development only).
         self.simulate_limit = set(simulate_limit or ())
         if self.simulate_limit:
-            log.warning("HUB_SIMULATE_LIMIT is on: turns by %s end as if the usage limit was reached",
-                        ", ".join(sorted(self.simulate_limit)))
+            log.warning(
+                "HUB_SIMULATE_LIMIT is on: turns by %s end as if the usage limit was reached",
+                ", ".join(sorted(self.simulate_limit)),
+            )
         # The adapter of each session's current stint; replaced on handoff.
         self._adapters: dict[str, AgentAdapter] = {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
@@ -260,12 +262,16 @@ class Orchestrator:
         ends paused instead, its requests timed out."""
         with Session(self._engine) as db:
             stuck = db.exec(
-                select(AgentSession).where(col(AgentSession.status).in_(
-                    [SessionStatus.WORKING, SessionStatus.HANDING_OFF, SessionStatus.WAITING_FOR_APPROVAL]))
+                select(AgentSession).where(
+                    col(AgentSession.status).in_(
+                        [SessionStatus.WORKING, SessionStatus.HANDING_OFF, SessionStatus.WAITING_FOR_APPROVAL]
+                    )
+                )
             ).all()
             stints = {s.id: current_stint(db, s.id) for s in stuck}
-            waiting = {s.id: _unanswered(_events(db, s.id)) for s in stuck
-                       if s.status is SessionStatus.WAITING_FOR_APPROVAL}
+            waiting = {
+                s.id: _unanswered(_events(db, s.id)) for s in stuck if s.status is SessionStatus.WAITING_FOR_APPROVAL
+            }
         for session_id, stint in stints.items():
             if waiting.get(session_id):
                 cards = waiting[session_id]
@@ -300,8 +306,11 @@ class Orchestrator:
             if files and command is not None and not _takes_attachments(command):
                 raise AttachmentError(f"Files can't be attached to /{command.name}; send them in a normal message.")
             # A new agent that waited after a handoff gets the images from the user's last messages again.
-            carried = (recent_images(_events(db, session_id), exclude=[f.id for f in files])
-                       if stint.brief and not stint.native_session_id else [])
+            carried = (
+                recent_images(_events(db, session_id), exclude=[f.id for f in files])
+                if stint.brief and not stint.native_session_id
+                else []
+            )
             # A command answered without a model request still runs once the limit is reached (/usage then).
             limit_known = _limit_already_reached(db, stint) and not (command is not None and command.local)
             worktree = session_worktree(db, session_id)
@@ -338,9 +347,16 @@ class Orchestrator:
         self.attachments.mark_sent(session_id, files)
         if limit_known:
             # Codex reports a reached limit only after a turn; don't spend a turn finding out again.
-            self._save_event(session_id, stint, AgentEvent(EventType.LIMIT_REACHED, {
-                "message": "The usage limit was already reached, so this message was not sent to this agent.",
-            }))
+            self._save_event(
+                session_id,
+                stint,
+                AgentEvent(
+                    EventType.LIMIT_REACHED,
+                    {
+                        "message": "The usage limit was already reached, so this message was not sent to this agent.",
+                    },
+                ),
+            )
             await self._after_limit(session_id)
             return
 
@@ -350,20 +366,29 @@ class Orchestrator:
         else:
             # A message starting with /name may name a skill; the agent gets it in a form it can run. A command
             # with the hub's own request (Codex's /init) is sent as that request.
-            prompt = command.prompt if command is not None and command.prompt else (
-                expand_command(stint.agent, text, self.skills, cached_codex_names()))
+            prompt = (
+                command.prompt
+                if command is not None and command.prompt
+                else (expand_command(stint.agent, text, self.skills, cached_codex_names()))
+            )
             if adapter.native_session_id is None:
                 # An agent that waited after a handoff (or whose first turn never started) gets its brief first.
-                events = adapter.start_task(with_brief(stint.brief, prompt) if stint.brief else prompt,
-                                            attachments=[*carried, *files])
+                events = adapter.start_task(
+                    with_brief(stint.brief, prompt) if stint.brief else prompt, attachments=[*carried, *files]
+                )
             else:
                 events = adapter.send_reply(prompt, attachments=files)
         self._start_turn(session_id, stint, adapter, events)
 
     @staticmethod
-    def _command_events(adapter: AgentAdapter, stint: Stint, command: Route, text: str,
-                        files: Sequence[Attachment] = (), carried: Sequence[Attachment] = ()
-                        ) -> AsyncGenerator[AgentEvent]:
+    def _command_events(
+        adapter: AgentAdapter,
+        stint: Stint,
+        command: Route,
+        text: str,
+        files: Sequence[Attachment] = (),
+        carried: Sequence[Attachment] = (),
+    ) -> AsyncGenerator[AgentEvent]:
         """One of the agent's own commands. Codex's run through its app server (`run_command`). Claude's are sent as
         typed: a command must start the prompt, so it never goes behind a brief. Before the conversation starts, a
         command with no model request runs as a one-off, and any other gets the waiting brief after it, as its
@@ -399,12 +424,19 @@ class Orchestrator:
             reply = "No changes: the working tree is clean."
         else:
             since = "the branch's starting point" if worktree else "the last commit"
-            diff = git.diff if len(git.diff) <= DIFF_REPLY_LIMIT else (
-                git.diff[:DIFF_REPLY_LIMIT] + f"\n... (cut at {DIFF_REPLY_LIMIT // 1000}k characters)")
-            reply = (f"## Changes since {since}\n\n```\n{git.status.rstrip()}\n```\n\n"
-                     + (f"```diff\n{diff.rstrip()}\n```" if diff.strip() else "No changes to tracked files."))
-        self._save_event(session_id, stint, AgentEvent(EventType.MESSAGE, {"text": reply, "parent_tool_use_id": None,
-                                                                          "command": command.name}))
+            diff = (
+                git.diff
+                if len(git.diff) <= DIFF_REPLY_LIMIT
+                else (git.diff[:DIFF_REPLY_LIMIT] + f"\n... (cut at {DIFF_REPLY_LIMIT // 1000}k characters)")
+            )
+            reply = f"## Changes since {since}\n\n```\n{git.status.rstrip()}\n```\n\n" + (
+                f"```diff\n{diff.rstrip()}\n```" if diff.strip() else "No changes to tracked files."
+            )
+        self._save_event(
+            session_id,
+            stint,
+            AgentEvent(EventType.MESSAGE, {"text": reply, "parent_tool_use_id": None, "command": command.name}),
+        )
 
     def _notice(self, session_id: str, stint: Stint, message: str, reason: str) -> None:
         self._save_event(session_id, stint, AgentEvent(EventType.NOTICE, {"message": message, "reason": reason}))
@@ -438,8 +470,9 @@ class Orchestrator:
             workdir = session_workdir(db, agent_session)
             worktree = session_worktree(db, session_id)
         git = await git_state(workdir, base=worktree.base_commit if worktree else None)
-        return build_brief(events, stint.id, stint.agent, stint.agent, StintReason.MANUAL, git, focus or None,
-                           compact=True)
+        return build_brief(
+            events, stint.id, stint.agent, stint.agent, StintReason.MANUAL, git, focus or None, compact=True
+        )
 
     async def handoff(
         self,
@@ -463,8 +496,15 @@ class Orchestrator:
         with Session(self._engine) as db:
             if db.get(AgentSession, session_id) is None:
                 raise SessionNotFound(session_id)
-        await self._handoff(session_id, ChainEntry(agent=agent, model=model, effort=effort), StintReason.MANUAL,
-                            note, brief=brief, wait=wait, messages=messages)
+        await self._handoff(
+            session_id,
+            ChainEntry(agent=agent, model=model, effort=effort),
+            StintReason.MANUAL,
+            note,
+            brief=brief,
+            wait=wait,
+            messages=messages,
+        )
 
     def set_effort(self, session_id: str, effort: str | None) -> None:
         """Use `effort` from the session's next turn on (the stint is saved by the caller); a running turn keeps its own."""
@@ -510,24 +550,31 @@ class Orchestrator:
             prompt = build_summary_prompt(agent_session.title, events, stints, plan, git)
 
             first = ChainEntry(agent=current.agent, model=current.model)
-            candidates = [e for e in [first, *next_in_chain(chain, current.agent)]
-                          if not (e.agent == current.agent and limit_known)]
+            candidates = [
+                e
+                for e in [first, *next_in_chain(chain, current.agent)]
+                if not (e.agent == current.agent and limit_known)
+            ]
             tried: set[AgentKind] = set()
             for entry in candidates:
                 if entry.agent in tried:
                     continue
                 tried.add(entry.agent)
                 entry = self._with_default_model(entry)
-                stint = Stint(session_id=session_id, seq=0, agent=entry.agent, model=entry.model,
-                              reason=StintReason.MANUAL)
+                stint = Stint(
+                    session_id=session_id, seq=0, agent=entry.agent, model=entry.model, reason=StintReason.MANUAL
+                )
                 try:
                     adapter = self._adapter_factory(agent_session, stint, workdir)
                     text, usage = await self._run_summary(adapter, prompt)
-                except (AgentUnavailable, NotImplementedError, _SummaryLimit):
+                except AgentUnavailable, NotImplementedError, _SummaryLimit:
                     continue
                 with Session(self._engine) as db:
                     summary = AgentSummary(
-                        session_id=session_id, agent=entry.agent, model=entry.model, text=text,
+                        session_id=session_id,
+                        agent=entry.agent,
+                        model=entry.model,
+                        text=text,
                         tokens=total_tokens(usage),
                         fallback_from=first.agent if entry.agent != first.agent else None,
                         last_event_id=events[-1].id if events else 0,
@@ -536,7 +583,9 @@ class Orchestrator:
                     db.commit()
                     db.refresh(summary)
                 return summary
-            raise AgentUnavailable("No agent in the handoff chain can write the summary: each is out of usage or unavailable.")
+            raise AgentUnavailable(
+                "No agent in the handoff chain can write the summary: each is out of usage or unavailable."
+            )
         finally:
             self._summarizing.discard(session_id)
 
@@ -576,15 +625,18 @@ class Orchestrator:
         if approval is None:
             with Session(self._engine) as db:
                 known = any(card.get("approval_id") == approval_id for card in _cards(_events(db, session_id)))
-            raise (ApprovalNotPending("This request is no longer waiting for an answer") if known
-                   else ApprovalNotFound(approval_id))
+            raise (
+                ApprovalNotPending("This request is no longer waiting for an answer")
+                if known
+                else ApprovalNotFound(approval_id)
+            )
         if decision not in approval.card.get("choices", ()):
             raise ValueError(f"This request can't be answered {decision}")
         del pending[approval_id]
         _cancel(approval.timer)
         try:
             await self._adapters[session_id].answer_approval(approval_id, decision)
-        except (KeyError, OSError, RuntimeError):
+        except KeyError, OSError, RuntimeError:
             self._resolved(session_id, approval.stint, approval_id, "deny", "stop")
             if not pending and session_id in self._tasks:  # nothing else waits: the turn is just running
                 self._set_status(session_id, SessionStatus.WORKING)
@@ -637,8 +689,11 @@ class Orchestrator:
             self._resolved(session_id, approval.stint, approval_id, "deny", by)
 
     def _resolved(self, session_id: str, stint: Stint, approval_id: str, decision: str, by: str) -> None:
-        self._save_event(session_id, stint, AgentEvent(EventType.APPROVAL_RESOLVED, {
-            "approval_id": approval_id, "decision": decision, "by": by}))
+        self._save_event(
+            session_id,
+            stint,
+            AgentEvent(EventType.APPROVAL_RESOLVED, {"approval_id": approval_id, "decision": decision, "by": by}),
+        )
 
     async def stop(self, session_id: str) -> bool:
         """Stop the running turn and wait until its final status is saved. False if none was running. Pending approval
@@ -724,7 +779,7 @@ class Orchestrator:
             adapter.mcp_list_stamp = mcp_list_stamp(db, getattr(adapter, "kind", None))
         try:
             outputs = self.outputs.folder(session_id, create=True)
-        except (OSError, ValueError):
+        except OSError, ValueError:
             log.exception("Couldn't make the outputs folder for session %s", session_id)
             return
         # hub-doc reads only the session's attachments (outputs' parent), its outputs and its working folder.
@@ -753,7 +808,7 @@ class Orchestrator:
     def _output_files(self, session_id: str) -> dict[str, OutputFile]:
         try:
             return {file.name: file for file in self.outputs.list(session_id)}
-        except (OSError, ValueError):
+        except OSError, ValueError:
             log.exception("Couldn't list the outputs folder for session %s", session_id)
             return {}
 
@@ -968,11 +1023,18 @@ class Orchestrator:
 
         if not hub.chaining_enabled:
             # No other agent takes over; the session waits for the limit to reset or for the user to switch.
-            self._save_event(session_id, stint, AgentEvent(EventType.NOTICE, {
-                "message": "Usage limit reached. Chaining is off in Settings, so no other agent takes over. "
-                           "Wait for the limit to reset, or switch to another model below.",
-                "reason": "chaining_off",
-            }))
+            self._save_event(
+                session_id,
+                stint,
+                AgentEvent(
+                    EventType.NOTICE,
+                    {
+                        "message": "Usage limit reached. Chaining is off in Settings, so no other agent takes over. "
+                        "Wait for the limit to reset, or switch to another model below.",
+                        "reason": "chaining_off",
+                    },
+                ),
+            )
             self._set_status(session_id, SessionStatus.WAITING_FOR_INPUT)
             return
 
@@ -981,14 +1043,25 @@ class Orchestrator:
             if agent_session is None:
                 return
             candidate = next(
-                (e for e in next_in_chain(chain, stint.agent) if e.agent not in limited and self._can_run(agent_session, e)),
+                (
+                    e
+                    for e in next_in_chain(chain, stint.agent)
+                    if e.agent not in limited and self._can_run(agent_session, e)
+                ),
                 None,
             )
 
         if candidate is None:
-            self._save_event(session_id, stint, AgentEvent(EventType.ERROR, {
-                "message": "Usage limit reached and no other agent in the handoff chain is available.",
-            }))
+            self._save_event(
+                session_id,
+                stint,
+                AgentEvent(
+                    EventType.ERROR,
+                    {
+                        "message": "Usage limit reached and no other agent in the handoff chain is available.",
+                    },
+                ),
+            )
             self._set_status(session_id, SessionStatus.FAILED)
         elif policy is LimitPolicy.ASK:
             self._save_event(session_id, stint, AgentEvent(EventType.HANDOFF_OFFER, candidate.to_json()))
@@ -1017,8 +1090,9 @@ class Orchestrator:
     def _can_run(self, agent_session: AgentSession, entry: ChainEntry) -> bool:
         entry = self._with_default_model(entry)
         try:
-            stint = Stint(session_id=agent_session.id, seq=0, agent=entry.agent, model=entry.model,
-                          reason=StintReason.LIMIT)
+            stint = Stint(
+                session_id=agent_session.id, seq=0, agent=entry.agent, model=entry.model, reason=StintReason.LIMIT
+            )
             self._adapter_factory(agent_session, stint, Path(agent_session.project_path))
         except AgentUnavailable:
             return False
@@ -1061,16 +1135,23 @@ class Orchestrator:
                 source = next((s for s in stints if s.id in ran), previous)
             # Nothing to brief before the first message.
             brief = brief and any(e.type == EventType.USER_MESSAGE for e in events)
-            stint = Stint(session_id=session_id, seq=previous.seq + 1, agent=target.agent, model=target.model,
-                          effort=agent_effort(target.agent, target.effort), reason=reason)
+            stint = Stint(
+                session_id=session_id,
+                seq=previous.seq + 1,
+                agent=target.agent,
+                model=target.model,
+                effort=agent_effort(target.agent, target.effort),
+                reason=reason,
+            )
             adapter = self._adapter_factory(agent_session, stint, workdir)  # AgentUnavailable before anything changes
 
             self._set_status(session_id, SessionStatus.HANDING_OFF)
             try:
                 if brief:
                     git = await git_state(workdir, base=worktree.base_commit if worktree else None)
-                    stint.brief = build_brief(events, source.id, source.agent, target.agent, reason, git, note,
-                                              wait=wait)
+                    stint.brief = build_brief(
+                        events, source.id, source.agent, target.agent, reason, git, note, wait=wait
+                    )
                 elif messages:
                     stint.brief = messages_brief(events, target.agent)
                 with Session(self._engine) as db:
@@ -1082,16 +1163,23 @@ class Orchestrator:
                 replaced, self._adapters[session_id] = self._adapters.get(session_id), adapter
                 if replaced is not adapter:
                     await _close(replaced)  # the previous agent's process (Codex's app server) ends with its stint
-                self._save_event(session_id, stint, AgentEvent(EventType.HANDOFF, {
-                    "from_agent": previous.agent,
-                    "to_agent": target.agent,
-                    "model": target.model,
-                    "reason": reason,
-                    "from_stint_id": previous.id,
-                    "brief": brief,
-                    "messages": not brief and stint.brief is not None,
-                    "waiting": wait,
-                }))
+                self._save_event(
+                    session_id,
+                    stint,
+                    AgentEvent(
+                        EventType.HANDOFF,
+                        {
+                            "from_agent": previous.agent,
+                            "to_agent": target.agent,
+                            "model": target.model,
+                            "reason": reason,
+                            "from_stint_id": previous.id,
+                            "brief": brief,
+                            "messages": not brief and stint.brief is not None,
+                            "waiting": wait,
+                        },
+                    ),
+                )
                 if wait:
                     self._set_status(session_id, SessionStatus.READY)
                     return
@@ -1104,7 +1192,9 @@ class Orchestrator:
                 self._start_turn(session_id, stint, adapter, adapter.start_task(first, attachments=images))
             except Exception as exc:
                 log.exception("Handoff failed for session %s", session_id)
-                self._save_event(session_id, previous, AgentEvent(EventType.ERROR, {"message": f"Handoff failed: {exc}"}))
+                self._save_event(
+                    session_id, previous, AgentEvent(EventType.ERROR, {"message": f"Handoff failed: {exc}"})
+                )
                 self._set_status(session_id, SessionStatus.FAILED)
                 raise
         finally:
@@ -1113,8 +1203,14 @@ class Orchestrator:
     # SQLite writes are small and fast in WAL mode, so they run inline on the event loop.
     def _save_event(self, session_id: str, stint: Stint, event: AgentEvent) -> None:
         with Session(self._engine) as db:
-            row = SessionEvent(session_id=session_id, stint_id=stint.id, agent=stint.agent, type=event.type,
-                               payload=event.data, raw=event.raw)
+            row = SessionEvent(
+                session_id=session_id,
+                stint_id=stint.id,
+                agent=stint.agent,
+                type=event.type,
+                payload=event.data,
+                raw=event.raw,
+            )
             db.add(row)
             db.commit()
             db.refresh(row)
@@ -1164,16 +1260,21 @@ def _cancel(timer: asyncio.Task[None] | None) -> None:
 def _ends_turn(event: AgentEvent) -> bool:
     """How a turn ends on its own or when stopped (a pause replaces these with its question)."""
     return event.type in (EventType.COMPLETED, EventType.QUESTION) or (
-        event.type is EventType.ERROR and bool(event.data.get("stopped")))
+        event.type is EventType.ERROR and bool(event.data.get("stopped"))
+    )
 
 
 def _pause_question(card: dict[str, Any]) -> AgentEvent:
     """The question a paused turn ends with: what was waiting, from the first request's card."""
     agent = str(card.get("agent") or "the agent").title()
     title = card.get("title") or "do something that needs approval"
-    return AgentEvent(EventType.QUESTION, {
-        "text": f"Paused: {agent} asked to {title[:1].lower()}{title[1:]}. Send a message to continue.",
-        "paused": True})
+    return AgentEvent(
+        EventType.QUESTION,
+        {
+            "text": f"Paused: {agent} asked to {title[:1].lower()}{title[1:]}. Send a message to continue.",
+            "paused": True,
+        },
+    )
 
 
 def _cards(events: Sequence[SessionEvent]) -> list[dict[str, Any]]:
@@ -1187,9 +1288,9 @@ def _unanswered(events: Sequence[SessionEvent]) -> list[dict[str, Any]]:
 
 
 def _events(db: Session, session_id: str) -> list[SessionEvent]:
-    return list(db.exec(
-        select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
-    ).all())
+    return list(
+        db.exec(select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))).all()
+    )
 
 
 def _sha256(path: Path) -> str:
@@ -1200,8 +1301,9 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _mark_image_copies(changed: list[dict[str, Any]], files: dict[str, OutputFile],
-                       generated: dict[tuple[int, str], str]) -> None:
+def _mark_image_copies(
+    changed: list[dict[str, Any]], files: dict[str, OutputFile], generated: dict[tuple[int, str], str]
+) -> None:
     """Mark an output the agent created as a copy of an image it generated this turn (`image`: the attachment id), so
     the transcript shows the picture once. Only files of a generated image's size are read."""
     sizes = {size for size, _ in generated}
@@ -1251,10 +1353,13 @@ async def _simulated_limit(events: AsyncGenerator[AgentEvent]) -> AsyncGenerator
     async with aclosing(events):
         async for event in events:
             if event.type in (EventType.COMPLETED, EventType.QUESTION):
-                yield AgentEvent(EventType.LIMIT_REACHED, {
-                    "message": "Simulated usage limit (HUB_SIMULATE_LIMIT is set).",
-                    "simulated": True,
-                })
+                yield AgentEvent(
+                    EventType.LIMIT_REACHED,
+                    {
+                        "message": "Simulated usage limit (HUB_SIMULATE_LIMIT is set).",
+                        "simulated": True,
+                    },
+                )
             else:
                 yield event
 

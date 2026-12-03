@@ -39,8 +39,20 @@ from app.models import AgentKind, SessionEvent
 
 from support import attachment_samples as samples
 from support.attachments import stored, upload
-from support.codex import (ALLOWED_METHODS, FAKE_DEFAULT_MODEL, FAKE_REROUTED_MODEL, FAKE_TURN_TOKENS, CodexLog,
-                           alive, collect_turn, echo, run_turns, types, ui_turn_tokens, wait_dead)
+from support.codex import (
+    ALLOWED_METHODS,
+    FAKE_DEFAULT_MODEL,
+    FAKE_REROUTED_MODEL,
+    FAKE_TURN_TOKENS,
+    CodexLog,
+    alive,
+    collect_turn,
+    echo,
+    run_turns,
+    types,
+    ui_turn_tokens,
+    wait_dead,
+)
 from support.codex import codex_adapter as codex  # a CodexAdapter on fake Codex in `mode`
 from support.hub import TEST_TOKEN, fake_adapter_factory, fake_mode, make_client, opened_files, pr2_seams
 from support.paths import BACKEND, FAKE_CODEX
@@ -69,9 +81,14 @@ def outputs_folder(tmp_path: Path) -> Path:
 
 def turn_ids(log: CodexLog) -> list[str]:
     """The turn ids fake Codex gave in its `turn/start` replies, in order."""
-    return [e["msg"]["result"]["turn"]["id"] for e in log.entries()
-            if e["kind"] == "send" and isinstance((e["msg"].get("result") or {}).get("turn"), dict)
-            and e["msg"]["result"]["turn"].get("status") == "inProgress" and "reviewThreadId" not in e["msg"]["result"]]
+    return [
+        e["msg"]["result"]["turn"]["id"]
+        for e in log.entries()
+        if e["kind"] == "send"
+        and isinstance((e["msg"].get("result") or {}).get("turn"), dict)
+        and e["msg"]["result"]["turn"].get("status") == "inProgress"
+        and "reviewThreadId" not in e["msg"]["result"]
+    ]
 
 
 def reported_models(events: list[AgentEvent]) -> list[str]:
@@ -79,8 +96,13 @@ def reported_models(events: list[AgentEvent]) -> list[str]:
 
 
 def sandbox_policy(outputs: Path) -> dict:
-    return {"type": "workspaceWrite", "writableRoots": [str(outputs)], "networkAccess": False,
-            "excludeTmpdirEnvVar": False, "excludeSlashTmp": False}
+    return {
+        "type": "workspaceWrite",
+        "writableRoots": [str(outputs)],
+        "networkAccess": False,
+        "excludeTmpdirEnvVar": False,
+        "excludeSlashTmp": False,
+    }
 
 
 # === What the CLI receives ===========================================================================================
@@ -134,9 +156,12 @@ def test_reply_is_turn_start_on_the_same_thread_with_this_turns_settings(codex_l
         a.model, a.effort = model, effort
         return a.send_reply(text)
 
-    turns = run_turns(adapter, lambda a: a.start_task("hello"),
-                      lambda a: change(a, "gpt-6-luna", "low", 'blue & "quotes" ü 😀'),
-                      lambda a: change(a, "gpt-6-luna", None, "third"))
+    turns = run_turns(
+        adapter,
+        lambda a: a.start_task("hello"),
+        lambda a: change(a, "gpt-6-luna", "low", 'blue & "quotes" ü 😀'),
+        lambda a: change(a, "gpt-6-luna", None, "third"),
+    )
     assert echo(turns[1])["prompt"] == 'blue & "quotes" ü 😀'
     assert codex_log.methods().count("thread/start") == 1 and "thread/resume" not in codex_log.methods()
     first, second, third = codex_log.params("turn/start")
@@ -157,8 +182,11 @@ def test_images_go_as_local_image_items_and_other_files_by_path(codex_log: Codex
     gone = stored(files, "gone.png", samples.png((0, 255, 0)))
     Path(gone.path).unlink()
     adapter = codex("ok", tmp_path)
-    first, again = run_turns(adapter, lambda a: a.start_task("Look", attachments=[image, doc, second, gone]),
-                             lambda a: a.send_reply("Again", attachments=[image]))
+    first, again = run_turns(
+        adapter,
+        lambda a: a.start_task("Look", attachments=[image, doc, second, gone]),
+        lambda a: a.send_reply("Again", attachments=[image]),
+    )
 
     sent = echo(first)
     assert sent["images"] == [image.path, second.path] and sent["image_errors"] == []
@@ -179,9 +207,14 @@ def test_skills_block_is_a_leading_text_item_sent_only_when_it_changes(codex_log
         a.skill_instructions = block
         return a.send_reply(text)
 
-    turns = run_turns(adapter, lambda a: a.start_task("one"), lambda a: a.send_reply("two"),
-                      lambda a: with_skills(a, SKILLS_B, "three"), lambda a: with_skills(a, None, "four"),
-                      lambda a: a.send_reply("five"))
+    turns = run_turns(
+        adapter,
+        lambda a: a.start_task("one"),
+        lambda a: a.send_reply("two"),
+        lambda a: with_skills(a, SKILLS_B, "three"),
+        lambda a: with_skills(a, None, "four"),
+        lambda a: a.send_reply("five"),
+    )
     texts = [echo(t)["texts"] for t in turns]
     assert len(texts[0]) == 2 and "greet" in texts[0][0] and texts[0][1] == "one"
     assert texts[1] == ["two"]
@@ -195,8 +228,9 @@ def test_skills_block_is_a_leading_text_item_sent_only_when_it_changes(codex_log
 
 
 @pytest.mark.parametrize("block", [SKILLS_A, None])
-def test_a_new_adapter_sends_the_current_skills_block_once(codex_log: CodexLog, tmp_path: Path,
-                                                           block: str | None) -> None:
+def test_a_new_adapter_sends_the_current_skills_block_once(
+    codex_log: CodexLog, tmp_path: Path, block: str | None
+) -> None:
     """Spec: a new adapter (backend restart, handoff back) sends the current block once on its first turn if it
     isn't empty; it resumes the saved thread with `thread/resume`."""
     adapter = codex("ok", tmp_path, native_session_id="01a17487-aaaa-7000-8000-000000000001", skill_instructions=block)
@@ -250,23 +284,30 @@ def test_commands_run_on_the_sessions_own_server(codex_log: CodexLog, tmp_path: 
     instead of starting their own."""
     adapter = codex("ok", tmp_path)
     commands = ["/compact", "/context", "/usage", "/status", "/mcp", "/review"]
-    turns = run_turns(adapter, lambda a: a.start_task("build it"),
-                      *[(lambda a, c=c: a.run_command(c)) for c in commands], lambda a: a.send_reply("more"))
+    turns = run_turns(
+        adapter,
+        lambda a: a.start_task("build it"),
+        *[(lambda a, c=c: a.run_command(c)) for c in commands],
+        lambda a: a.send_reply("more"),
+    )
     for command, events in zip(commands, turns[1:-1]):
         assert events[-1].type is EventType.COMPLETED, (command, [(e.type, e.data) for e in events])
     assert len(codex_log.pids()) == 1, codex_log.launches()
     assert codex_log.methods().count("thread/start") == 1
     assert {"thread/compact/start", "review/start", "account/rateLimits/read", "mcpServerStatus/list"} <= set(
-        codex_log.methods())
+        codex_log.methods()
+    )
 
 
-def test_a_command_before_the_first_turn_starts_the_server_the_turn_then_uses(codex_log: CodexLog,
-                                                                              tmp_path: Path) -> None:
+def test_a_command_before_the_first_turn_starts_the_server_the_turn_then_uses(
+    codex_log: CodexLog, tmp_path: Path
+) -> None:
     """Spec, Lifetime: the server starts on the session's first turn *or command*; `/review` before a thread uses a
     throwaway (ephemeral) thread, so the conversation's own thread is still started by the first message."""
     adapter = codex("ok", tmp_path)
-    usage, review, first = run_turns(adapter, lambda a: a.run_command("/usage"), lambda a: a.run_command("/review"),
-                                     lambda a: a.start_task("hi"))
+    usage, review, first = run_turns(
+        adapter, lambda a: a.run_command("/usage"), lambda a: a.run_command("/review"), lambda a: a.start_task("hi")
+    )
     assert usage[-1].type is EventType.COMPLETED and review[-1].type is EventType.COMPLETED
     assert first[-1].type is EventType.COMPLETED
     assert len(codex_log.pids()) == 1
@@ -336,25 +377,34 @@ def test_plan_checklist_on_the_final_answer_is_a_plan(codex_log: CodexLog, tmp_p
     """Spec: `[[PLAN]]` keeps working on the final message (PLAN event, marker taken out of the text)."""
     [events] = run_turns(codex("checklist", tmp_path), lambda a: a.start_task("hi"))
     [plan] = [e.data for e in events if e.type is EventType.PLAN]
-    assert plan["items"] == [{"text": "Read the code", "status": "completed"},
-                             {"text": "Write the fix", "status": "in_progress"}]
+    assert plan["items"] == [
+        {"text": "Read the code", "status": "completed"},
+        {"text": "Write the fix", "status": "in_progress"},
+    ]
     # The marker line itself is gone. (The fake's echo quotes the developer instructions, whose prose names the
     # marker, so a substring check would match the echo, not a leftover marker; coordinator's ruling, round 1.)
-    assert all(line.strip() != "[[PLAN]]" for e in events if e.type in (EventType.MESSAGE, EventType.COMPLETED)
-               for line in e.data.get("text", "").splitlines())
+    assert all(
+        line.strip() != "[[PLAN]]"
+        for e in events
+        if e.type in (EventType.MESSAGE, EventType.COMPLETED)
+        for line in e.data.get("text", "").splitlines()
+    )
 
 
 def test_plan_notification_is_a_plan(codex_log: CodexLog, tmp_path: Path) -> None:
     """Spec: `turn/plan/updated` (or a `plan` item) -> PLAN, in the hub's shape (`in_progress`, not `inProgress`)."""
     [events] = run_turns(codex("plan", tmp_path), lambda a: a.start_task("hi"))
     plans = [e.data["items"] for e in events if e.type is EventType.PLAN]
-    assert plans and plans[0] == [{"text": "Read the code", "status": "completed"},
-                                  {"text": "Write the fix", "status": "in_progress"},
-                                  {"text": "Run the tests", "status": "pending"}]
+    assert plans and plans[0] == [
+        {"text": "Read the code", "status": "completed"},
+        {"text": "Write the fix", "status": "in_progress"},
+        {"text": "Run the tests", "status": "pending"},
+    ]
 
 
-def test_rate_limits_and_model_come_from_the_protocol(codex_log: CodexLog, tmp_path: Path,
-                                                      never_the_real_codex_home: Path) -> None:
+def test_rate_limits_and_model_come_from_the_protocol(
+    codex_log: CodexLog, tmp_path: Path, never_the_real_codex_home: Path
+) -> None:
     """Spec, Usage, limits and model from the protocol only: `account/rateLimits/updated` -> RATE_LIMIT in the same
     shape as Claude's; the model from the `thread/start` reply. CODEX_HOME has no session files at all."""
     [events] = run_turns(codex("ok", tmp_path), lambda a: a.start_task("hi"))
@@ -375,12 +425,16 @@ def test_a_rerouted_model_is_reported(codex_log: CodexLog, tmp_path: Path) -> No
     assert reported_models(events)[-1] == FAKE_REROUTED_MODEL
 
 
-@pytest.mark.parametrize(("mode", "expected", "never"), [
-    ("limit", EventType.LIMIT_REACHED, EventType.ERROR),  # codexErrorInfo == "usageLimitExceeded"
-    ("textlimit", EventType.ERROR, EventType.LIMIT_REACHED),  # says "usage limit", code "other": no handoff
-])
-def test_a_limit_is_known_by_its_code_not_its_text(codex_log: CodexLog, tmp_path: Path, mode: str,
-                                                   expected: EventType, never: EventType) -> None:
+@pytest.mark.parametrize(
+    ("mode", "expected", "never"),
+    [
+        ("limit", EventType.LIMIT_REACHED, EventType.ERROR),  # codexErrorInfo == "usageLimitExceeded"
+        ("textlimit", EventType.ERROR, EventType.LIMIT_REACHED),  # says "usage limit", code "other": no handoff
+    ],
+)
+def test_a_limit_is_known_by_its_code_not_its_text(
+    codex_log: CodexLog, tmp_path: Path, mode: str, expected: EventType, never: EventType
+) -> None:
     """Spec: a limit is detected from `codexErrorInfo == "usageLimitExceeded"` on the `error` notification or
     `turn.error`; no regex on error text. Reported once although both carry it."""
     [events] = run_turns(codex(mode, tmp_path), lambda a: a.start_task("hi"))
@@ -394,8 +448,9 @@ def test_a_limit_is_known_by_its_code_not_its_text(codex_log: CodexLog, tmp_path
 
 
 @pytest.mark.parametrize("mode", ["slow", "hang"])
-def test_stop_interrupts_closes_the_open_tool_and_leaves_no_process(codex_log: CodexLog, tmp_path: Path,
-                                                                    mode: str) -> None:
+def test_stop_interrupts_closes_the_open_tool_and_leaves_no_process(
+    codex_log: CodexLog, tmp_path: Path, mode: str
+) -> None:
     """Spec, Stop: `turn/interrupt {threadId, turnId}`, then kill the server's process tree if the turn hasn't ended
     within a few seconds; the hub closes open tool cards itself (TOOL_RESULT marked error) and the command's process
     doesn't outlive the stop. `slow` is what the probe saw (the turn ends at once, the command keeps running);
@@ -432,8 +487,9 @@ def test_stop_interrupts_closes_the_open_tool_and_leaves_no_process(codex_log: C
         assert wait_dead(codex_log.pids(), 10) == [], "the server wasn't killed though its turn never ended"
 
 
-def test_a_server_exiting_mid_turn_is_an_error_and_the_next_message_resumes(codex_log: CodexLog,
-                                                                            tmp_path: Path) -> None:
+def test_a_server_exiting_mid_turn_is_an_error_and_the_next_message_resumes(
+    codex_log: CodexLog, tmp_path: Path
+) -> None:
     """Spec, Failures: a server exiting mid-turn -> ERROR and the turn ends; a later message starts a new server and
     `thread/resume`s the thread."""
     adapter = codex("crash", tmp_path)
@@ -489,9 +545,11 @@ def test_every_server_request_is_answered_and_refused(codex_log: CodexLog, tmp_p
 
 
 @pytest.mark.parametrize("method", ["account/read", "thread/fork", "config/read", "account/logout", "thread/delete"])
-def test_methods_outside_the_allowlist_raise_before_they_are_sent(codex_log: CodexLog, tmp_path: Path,
-                                                                  method: str) -> None:
+def test_methods_outside_the_allowlist_raise_before_they_are_sent(
+    codex_log: CodexLog, tmp_path: Path, method: str
+) -> None:
     """Spec, Safety: the client sends only the allowlisted methods; anything else raises before it is sent."""
+
     async def run() -> None:
         async with AppServer([sys.executable, str(FAKE_CODEX), "ok"], tmp_path, HostRunner()) as server:
             with pytest.raises(Exception):
@@ -552,7 +610,9 @@ def test_each_turn_reports_its_own_tokens_across_server_restarts(codex_log: Code
     assert len(codex_log.pids()) == 2
 
 
-def test_the_idle_timeout_is_a_hub_setting(codex_log: CodexLog, wired: WiredHub, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_idle_timeout_is_a_hub_setting(
+    codex_log: CodexLog, wired: WiredHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Spec: idle close after about 15 minutes, a new `HUB_*` setting, used by the real wiring."""
     settings = get_settings()
     field = type(settings).model_fields.get(IDLE_SETTING)
@@ -571,20 +631,36 @@ def codex_hub(engine: Engine, tmp_path_factory: pytest.TempPathFactory, codex_lo
 
     def factory(session, stint, cwd):
         if stint.agent is AgentKind.CODEX:
-            return CodexAdapter(cwd, model=stint.model, native_session_id=stint.native_session_id, effort=stint.effort,
-                                command=[sys.executable, str(FAKE_CODEX), fake_mode(session.title, stint.agent)])
+            return CodexAdapter(
+                cwd,
+                model=stint.model,
+                native_session_id=stint.native_session_id,
+                effort=stint.effort,
+                command=[sys.executable, str(FAKE_CODEX), fake_mode(session.title, stint.agent)],
+            )
         return fake_adapter_factory(session, stint, cwd)
 
-    folders = {name: tmp_path_factory.mktemp(name) for name in
-               ("worktrees", "chats", "codex-home", "skills", "claude-home", "attachments")}
+    folders = {
+        name: tmp_path_factory.mktemp(name)
+        for name in ("worktrees", "chats", "codex-home", "skills", "claude-home", "attachments")
+    }
 
     @contextmanager
     def running() -> Iterator[TestClient]:
-        app = create_app(engine, factory, token=TEST_TOKEN, worktrees_dir=folders["worktrees"],
-                         chats_dir=folders["chats"], codex_home=folders["codex-home"], skills_dir=folders["skills"],
-                         claude_home=folders["claude-home"], discover_native=False,
-                         attachments_dir=folders["attachments"], open_file=opened_files.append_call,
-                         **pr2_seams(tmp_path_factory))
+        app = create_app(
+            engine,
+            factory,
+            token=TEST_TOKEN,
+            worktrees_dir=folders["worktrees"],
+            chats_dir=folders["chats"],
+            codex_home=folders["codex-home"],
+            skills_dir=folders["skills"],
+            claude_home=folders["claude-home"],
+            discover_native=False,
+            attachments_dir=folders["attachments"],
+            open_file=opened_files.append_call,
+            **pr2_seams(tmp_path_factory),
+        )
         with make_client(app) as client:
             yield client
 
@@ -640,8 +716,9 @@ def test_backend_shutdown_ends_every_server(codex_hub, codex_log: CodexLog, tmp_
     assert wait_dead(pids, 10) == []
 
 
-def test_after_a_backend_restart_the_next_message_resumes_on_a_new_server(codex_hub, codex_log: CodexLog,
-                                                                          tmp_path: Path) -> None:
+def test_after_a_backend_restart_the_next_message_resumes_on_a_new_server(
+    codex_hub, codex_log: CodexLog, tmp_path: Path
+) -> None:
     """Spec, Failures: after a backend restart the next message starts a new server and resumes."""
     with codex_hub() as client:
         session_id = create(client, tmp_path, "ok", agent="codex")
@@ -655,8 +732,9 @@ def test_after_a_backend_restart_the_next_message_resumes_on_a_new_server(codex_
     assert codex_log.params("turn/start", pid=new)[0]["threadId"] == thread
 
 
-def test_a_usage_limit_message_without_the_code_does_not_hand_off(codex_hub, codex_log: CodexLog,
-                                                                  tmp_path: Path) -> None:
+def test_a_usage_limit_message_without_the_code_does_not_hand_off(
+    codex_hub, codex_log: CodexLog, tmp_path: Path
+) -> None:
     """Spec: no regex on error text. A failure that only *says* "usage limit" is an error, not a handoff. (The real
     limit handing off along the chain is `test_codex_limit_hands_off_along_session_chain`.)"""
     with codex_hub() as client:
@@ -681,7 +759,8 @@ def test_usage_meter_and_reported_model_come_from_the_protocol(codex_hub, codex_
 
 
 def test_a_whole_session_sends_only_allowlisted_methods_and_keeps_no_account_id(
-        codex_hub, codex_log: CodexLog, engine: Engine, tmp_path: Path) -> None:
+    codex_hub, codex_log: CodexLog, engine: Engine, tmp_path: Path
+) -> None:
     """Spec, Safety: the allowlist holds across a whole session's flows (turns, a reply, an effort change, an image,
     every command, a summary, deletion); `accountId` is never kept."""
     with codex_hub() as client:
@@ -721,7 +800,7 @@ def test_the_hub_never_launches_exec_or_reads_codex_session_files() -> None:
             problems.append(f"{name}: an 'exec' argument")
         if "rollout" in text:
             problems.append(f"{name}: reads rollout files")
-        if "auth.json" in text and "never" not in text[max(0, text.find("auth.json") - 80):text.find("auth.json")]:
+        if "auth.json" in text and "never" not in text[max(0, text.find("auth.json") - 80) : text.find("auth.json")]:
             problems.append(f"{name}: mentions auth.json")
     for path in sorted((app / "adapters").glob("codex*.py")):
         text = path.read_text(encoding="utf-8")

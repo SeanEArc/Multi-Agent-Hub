@@ -23,8 +23,16 @@ def tools(tmp_path: Path) -> LocalTools:
 
 
 def test_the_definitions_cover_every_tool() -> None:
-    assert TOOL_NAMES == ["read_file", "list_files", "search", "write_file", "edit_file", "run_command",
-                          "update_plan", "ask_user"]
+    assert TOOL_NAMES == [
+        "read_file",
+        "list_files",
+        "search",
+        "write_file",
+        "edit_file",
+        "run_command",
+        "update_plan",
+        "ask_user",
+    ]
 
 
 # --- Paths ----------------------------------------------------------------------------------------
@@ -161,7 +169,9 @@ def test_unknown_tool_lists_the_real_ones(tools: LocalTools) -> None:
 
 
 def test_display_matches_the_ui_tool_names(tools: LocalTools, tmp_path: Path) -> None:
-    assert tools.display("write_file", {"path": "a.txt", "content": "x"}).input == {"file_path": str(tmp_path / "a.txt")}
+    assert tools.display("write_file", {"path": "a.txt", "content": "x"}).input == {
+        "file_path": str(tmp_path / "a.txt")
+    }
     assert tools.display("run_command", {"command": "dir"}).name == "PowerShell"
     assert tools.display("edit_file", {"path": "a.txt", "old_text": "x", "new_text": "y"}).name == "Edit"
 

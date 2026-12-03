@@ -30,8 +30,11 @@ def real(path: str | Path) -> Path:
 def within(path: str | Path, root: str | Path) -> bool:
     """Whether `path` is `root` or inside it, by any spelling (see the module docstring)."""
     target, folder = real(path), real(root)
-    if target == folder or target.is_relative_to(folder) or \
-            os.path.normcase(str(target)).startswith(os.path.normcase(str(folder)).rstrip("\\/") + os.sep):
+    if (
+        target == folder
+        or target.is_relative_to(folder)
+        or os.path.normcase(str(target)).startswith(os.path.normcase(str(folder)).rstrip("\\/") + os.sep)
+    ):
         return True
     if not folder.is_dir():
         return False

@@ -126,17 +126,19 @@ def models_from_tags(body: Any) -> list[dict[str, Any]]:
             continue
         details = raw.get("details") or {}
         capabilities = raw.get("capabilities")
-        models.append({
-            "name": raw["name"],
-            "size": raw.get("size"),
-            "parameter_size": details.get("parameter_size"),
-            "quantization": details.get("quantization_level"),
-            "context_length": details.get("context_length"),
-            # None when this Ollama version doesn't report capabilities.
-            "tools": "tools" in capabilities if isinstance(capabilities, list) else None,
-            "thinking": "thinking" in capabilities if isinstance(capabilities, list) else None,
-            "vision": "vision" in capabilities if isinstance(capabilities, list) else None,
-        })
+        models.append(
+            {
+                "name": raw["name"],
+                "size": raw.get("size"),
+                "parameter_size": details.get("parameter_size"),
+                "quantization": details.get("quantization_level"),
+                "context_length": details.get("context_length"),
+                # None when this Ollama version doesn't report capabilities.
+                "tools": "tools" in capabilities if isinstance(capabilities, list) else None,
+                "thinking": "thinking" in capabilities if isinstance(capabilities, list) else None,
+                "vision": "vision" in capabilities if isinstance(capabilities, list) else None,
+            }
+        )
     return models
 
 
@@ -156,8 +158,9 @@ async def list_models(
 ) -> list[dict[str, Any]]:
     """Installed models. Raises OllamaUnavailable."""
     try:
-        async with httpx.AsyncClient(base_url=base_url, timeout=LIST_TIMEOUT, transport=transport,
-                                     trust_env=False) as client:
+        async with httpx.AsyncClient(
+            base_url=base_url, timeout=LIST_TIMEOUT, transport=transport, trust_env=False
+        ) as client:
             response = await client.get("/api/tags")
             response.raise_for_status()
             return models_from_tags(response.json())
@@ -179,7 +182,9 @@ def pick_model(models: list[dict[str, Any]], requested: str | None, default: str
         if name:
             if found := _find(models, name):
                 return found
-            raise OllamaUnavailable(f"The model {name} isn't installed in Ollama. Install it with `ollama pull {name}`.")
+            raise OllamaUnavailable(
+                f"The model {name} isn't installed in Ollama. Install it with `ollama pull {name}`."
+            )
     if not models:
         raise OllamaUnavailable("No models are installed in Ollama. Install one with `ollama pull <model>`.")
     with_tools = [m for m in models if m["tools"]]
@@ -314,8 +319,10 @@ class OllamaAdapter(AgentAdapter):
         if self.use_tools and self.skill_instructions:
             prompt += "\n" + self.skill_instructions + "\n"
         if self.use_tools and self._documents is not None:
-            prompt += (f"\n{self._documents.instructions(self.model)}\nwrite_file and edit_file can write in the "
-                       "outputs folder too: give them its full path. Run hub-doc with run_command.\n")
+            prompt += (
+                f"\n{self._documents.instructions(self.model)}\nwrite_file and edit_file can write in the "
+                "outputs folder too: give them its full path. Run hub-doc with run_command.\n"
+            )
         return prompt
 
     async def _turn(self, text: str, new: bool, attachments: Sequence[Attachment] = ()) -> AsyncGenerator[AgentEvent]:
@@ -326,29 +333,38 @@ class OllamaAdapter(AgentAdapter):
         else:
             try:
                 history = load_history(path)
-            except (OSError, ValueError):
-                yield AgentEvent(EventType.ERROR, {
-                    "message": f"This conversation's history ({path}) is missing or unreadable, so the local "
-                               "model can't continue it. Hand the session off to start again from a brief.",
-                })
+            except OSError, ValueError:
+                yield AgentEvent(
+                    EventType.ERROR,
+                    {
+                        "message": f"This conversation's history ({path}) is missing or unreadable, so the local "
+                        "model can't continue it. Hand the session off to start again from a brief.",
+                    },
+                )
                 return
 
         self._stopping = False
-        yield AgentEvent(EventType.STARTED, {"session_id": self._conversation_id, "model": self.model,
-                                             "cwd": str(self.cwd)})
+        yield AgentEvent(
+            EventType.STARTED, {"session_id": self._conversation_id, "model": self.model, "cwd": str(self.cwd)}
+        )
         system = {"role": "system", "content": self._system_prompt()}
         images = [a for a in attachments if a.is_image]
         seen = images if self.vision else []
         if images and not self.vision:
             names = ", ".join(a.name for a in images)
-            yield AgentEvent(EventType.NOTICE, {
-                "message": f"{self.model} can't see images, so it was only told where {names} "
-                           f"{'is' if len(images) == 1 else 'are'} saved. Pick a local model with vision, or "
-                           "switch to Claude or Codex, to have the image looked at.",
-                "reason": "no_vision",
-            })
-        user: dict[str, Any] = {"role": "user", "content": with_files(
-            text, attachments, attached={a.id for a in seen}, inline_text=True)}
+            yield AgentEvent(
+                EventType.NOTICE,
+                {
+                    "message": f"{self.model} can't see images, so it was only told where {names} "
+                    f"{'is' if len(images) == 1 else 'are'} saved. Pick a local model with vision, or "
+                    "switch to Claude or Codex, to have the image looked at.",
+                    "reason": "no_vision",
+                },
+            )
+        user: dict[str, Any] = {
+            "role": "user",
+            "content": with_files(text, attachments, attached={a.id for a in seen}, inline_text=True),
+        }
         if seen:
             user["hub_images"] = [a.path for a in seen]
         # The current message's images, base64 for Ollama, read once per turn.
@@ -381,12 +397,20 @@ class OllamaAdapter(AgentAdapter):
             fitted = fit([system, *history, *added], budget)
             if fitted.changed and not context_noted:
                 context_noted = True
-                yield AgentEvent(EventType.NOTICE, {"message": _context_note(fitted, self.num_ctx), "reason": "context",
-                                                    "shortened": fitted.shortened, "dropped": fitted.dropped,
-                                                    "cut_prompt": fitted.cut_prompt})
+                yield AgentEvent(
+                    EventType.NOTICE,
+                    {
+                        "message": _context_note(fitted, self.num_ctx),
+                        "reason": "context",
+                        "shortened": fitted.shortened,
+                        "dropped": fitted.dropped,
+                        "cut_prompt": fitted.cut_prompt,
+                    },
+                )
             try:
                 reply, tool_calls, final = await self._ask(
-                    [*_with_images(fitted.messages, encoded), *([nudge] if nudge else [])])
+                    [*_with_images(fitted.messages, encoded), *([nudge] if nudge else [])]
+                )
             except _Stopped as stopped:
                 if stopped.partial:
                     # Keep what the user saw, so the next message follows on from it.
@@ -436,13 +460,18 @@ class OllamaAdapter(AgentAdapter):
                     added.append(_tool_message(call, "Not run: the turn ended first."))
                     continue
                 if isinstance(args, str):
-                    added.append(_tool_message(call, f"Error: the arguments for {name} weren't valid JSON. "
-                                                     "Call it again with a JSON object."))
+                    added.append(
+                        _tool_message(
+                            call,
+                            f"Error: the arguments for {name} weren't valid JSON. Call it again with a JSON object.",
+                        )
+                    )
                     continue
                 if name == "ask_user":
                     question = str(args.get("question") or "").strip() or "The model asked for your input."
-                    added.append(_tool_message(call, "The question was shown to the user. "
-                                                     "Their answer is the next message."))
+                    added.append(
+                        _tool_message(call, "The question was shown to the user. Their answer is the next message.")
+                    )
                     continue
                 if name == "update_plan":
                     try:
@@ -462,20 +491,34 @@ class OllamaAdapter(AgentAdapter):
                     added.append(_tool_message(call, "Not run: the same call again."))
                     continue
                 if repeats == REPEAT_NUDGE:
-                    added.append(_tool_message(call, "Not run: you already made this exact call twice in a row and "
-                                                     "got the result above. Use that result, try something else, "
-                                                     "or give your answer."))
+                    added.append(
+                        _tool_message(
+                            call,
+                            "Not run: you already made this exact call twice in a row and "
+                            "got the result above. Use that result, try something else, "
+                            "or give your answer.",
+                        )
+                    )
                     continue
 
                 calls_made += 1
                 tool_use_id = f"{turn}-{calls_made}"
                 shown = self.tools.display(name, args)
-                yield AgentEvent(EventType.TOOL_USE, {"tool_use_id": tool_use_id, "name": shown.name,
-                                                      "input": shown.input, "parent_tool_use_id": None})
+                yield AgentEvent(
+                    EventType.TOOL_USE,
+                    {"tool_use_id": tool_use_id, "name": shown.name, "input": shown.input, "parent_tool_use_id": None},
+                )
                 result = await self.tools.run(name, args)
-                yield AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": tool_use_id, "is_error": result.is_error,
-                                                         "content": result.content, "parent_tool_use_id": None,
-                                                         **result.extra})
+                yield AgentEvent(
+                    EventType.TOOL_RESULT,
+                    {
+                        "tool_use_id": tool_use_id,
+                        "is_error": result.is_error,
+                        "content": result.content,
+                        "parent_tool_use_id": None,
+                        **result.extra,
+                    },
+                )
                 added.append(_tool_message(call, result.content))
 
             if self._stopping:
@@ -492,13 +535,17 @@ class OllamaAdapter(AgentAdapter):
             if looping:
                 for event in end_early(
                     "The local model kept repeating the same step, so the hub stopped the turn. Send a message "
-                    "to steer it (for example, what to try instead), or hand the session off.", "loop"):
+                    "to steer it (for example, what to try instead), or hand the session off.",
+                    "loop",
+                ):
                     yield event
                 return
 
         for event in end_early(
             f"The local model took {self.max_rounds} steps without finishing, so the hub paused the turn. "
-            "Send a message (such as \"continue\") to let it go on, or hand the session off.", "round_cap"):
+            'Send a message (such as "continue") to let it go on, or hand the session off.',
+            "round_cap",
+        ):
             yield event
 
     async def _ask(self, messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
@@ -578,8 +625,9 @@ class OllamaAdapter(AgentAdapter):
     async def _read(self, payload: dict[str, Any], queue: asyncio.Queue[Any]) -> None:
         try:
             async with (
-                httpx.AsyncClient(base_url=self.base_url, timeout=TIMEOUT, transport=self._transport,
-                                  trust_env=False) as client,
+                httpx.AsyncClient(
+                    base_url=self.base_url, timeout=TIMEOUT, transport=self._transport, trust_env=False
+                ) as client,
                 client.stream("POST", "/api/chat", json=payload) as response,
             ):
                 if response.status_code >= 400:
@@ -631,7 +679,7 @@ def _with_images(messages: list[dict[str, Any]], images: list[str]) -> list[dict
 def _error_text(status: int, body: bytes, model: str) -> str:
     try:
         message = json.loads(body).get("error") or ""
-    except (ValueError, AttributeError):
+    except ValueError, AttributeError:
         message = body.decode("utf-8", "replace")[:500]
     if status == 404:
         return f"The model {model} isn't installed in Ollama ({message or 'not found'}). Install it with `ollama pull {model}`."
@@ -646,9 +694,11 @@ def _context_note(fitted: Any, num_ctx: int) -> str:
         parts.append(f"left out {fitted.dropped} earlier message{'s' if fitted.dropped != 1 else ''}")
     if fitted.cut_prompt:
         parts.append("cut the middle of the latest message")
-    return (f"The conversation is longer than the local model's context ({num_ctx:,} tokens), so the hub "
-            f"{', '.join(parts[:-1]) + ' and ' + parts[-1] if len(parts) > 1 else parts[0]} for this turn. "
-            "The model may have forgotten details from earlier; the saved conversation is complete.")
+    return (
+        f"The conversation is longer than the local model's context ({num_ctx:,} tokens), so the hub "
+        f"{', '.join(parts[:-1]) + ' and ' + parts[-1] if len(parts) > 1 else parts[0]} for this turn. "
+        "The model may have forgotten details from earlier; the saved conversation is complete."
+    )
 
 
 def _normalize_call(raw: Any) -> dict[str, Any] | None:
@@ -696,11 +746,14 @@ class _Usage:
         self.duration_ns += duration if isinstance(duration, int | float) else 0
 
     def event(self) -> AgentEvent:
-        return AgentEvent(EventType.USAGE, {
-            "usage": {"input_tokens": self.input, "output_tokens": self.output},
-            "duration_ms": round(self.duration_ns / 1_000_000) if self.duration_ns else None,
-            "num_turns": self.requests,
-        })
+        return AgentEvent(
+            EventType.USAGE,
+            {
+                "usage": {"input_tokens": self.input, "output_tokens": self.output},
+                "duration_ms": round(self.duration_ns / 1_000_000) if self.duration_ns else None,
+                "num_turns": self.requests,
+            },
+        )
 
 
 def _usage(final: dict[str, Any]) -> AgentEvent:
@@ -708,8 +761,10 @@ def _usage(final: dict[str, Any]) -> AgentEvent:
     return AgentEvent(
         EventType.USAGE,
         {
-            "usage": {"input_tokens": final.get("prompt_eval_count") or 0,
-                      "output_tokens": final.get("eval_count") or 0},
+            "usage": {
+                "input_tokens": final.get("prompt_eval_count") or 0,
+                "output_tokens": final.get("eval_count") or 0,
+            },
             "duration_ms": round(duration / 1_000_000) if isinstance(duration, int | float) else None,
         },
         raw=final or None,

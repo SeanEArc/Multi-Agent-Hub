@@ -38,10 +38,20 @@ from app.adapters.cli import HEADLESS_GIT_ENV
 from app.adapters.runner import Runner
 from app.adapters.stdio import STDERR_KEPT, StdioProcess  # noqa: F401 (STDERR_KEPT: where callers look for it)
 
-ALLOWED_METHODS = frozenset({
-    "initialize", "thread/start", "thread/resume", "turn/start", "turn/interrupt", "thread/compact/start",
-    "review/start", "account/rateLimits/read", "mcpServerStatus/list", "skills/list",
-})
+ALLOWED_METHODS = frozenset(
+    {
+        "initialize",
+        "thread/start",
+        "thread/resume",
+        "turn/start",
+        "turn/interrupt",
+        "thread/compact/start",
+        "review/start",
+        "account/rateLimits/read",
+        "mcpServerStatus/list",
+        "skills/list",
+    }
+)
 REQUEST_TIMEOUT = 60.0
 STARTUP_EXIT_WAIT = 1.0  # after a failed start, how long to wait for the server to exit before reading its stderr
 # The "no" answer to each approval Codex can ask for (its `*ApprovalResponse` schema). The two older ones take a
@@ -54,9 +64,13 @@ DECLINES: dict[str, dict[str, Any]] = {
     "mcpServer/elicitation/request": {"action": "decline"},
 }
 # Approvals an Ask or Auto turn shows as cards (the adapter answers them).
-APPROVAL_METHODS = frozenset({
-    "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "mcpServer/elicitation/request",
-})
+APPROVAL_METHODS = frozenset(
+    {
+        "item/commandExecution/requestApproval",
+        "item/fileChange/requestApproval",
+        "mcpServer/elicitation/request",
+    }
+)
 REFUSALS = {
     "account/chatgptAuthTokens/refresh": "Multi-Agent Hub never handles login tokens",
     "item/permissions/requestApproval": "Multi-Agent Hub grants no extra permissions",
@@ -71,8 +85,15 @@ class AppServer(StdioProcess):
     """One `codex app-server` process: `async with AppServer(...) as server` (or `start`/`close`), then `request`
     and `notifications`."""
 
-    def __init__(self, command: Sequence[str], cwd: Path, runner: Runner, env: Mapping[str, str] | None = None,
-                 request_timeout: float = REQUEST_TIMEOUT, args: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        command: Sequence[str],
+        cwd: Path,
+        runner: Runner,
+        env: Mapping[str, str] | None = None,
+        request_timeout: float = REQUEST_TIMEOUT,
+        args: Sequence[str] = (),
+    ) -> None:
         # Added to the environment: headless git, plus what the adapter gives (hub-doc on PATH, the outputs folder).
         # `args` follow `app-server`: config overrides (`-c key=value`, the allowed MCP tools).
         super().__init__([*command, "app-server", *args], cwd, runner, env if env is not None else HEADLESS_GIT_ENV)
@@ -118,8 +139,9 @@ class AppServer(StdioProcess):
         server itself exited)."""
         await self.kill()
 
-    async def request(self, method: str, params: dict[str, Any] | None = None,
-                      timeout: float | None = None) -> dict[str, Any]:
+    async def request(
+        self, method: str, params: dict[str, Any] | None = None, timeout: float | None = None
+    ) -> dict[str, Any]:
         """Send a request and return its `result`; raises AppServerError on an error reply or no reply in time."""
         if method not in ALLOWED_METHODS:
             raise ValueError(f"The hub never calls {method}")

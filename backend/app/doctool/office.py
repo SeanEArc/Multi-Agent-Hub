@@ -49,8 +49,17 @@ def _automation_line(pid: int) -> bool:
 
 
 def script_command(action: str, **params: str) -> list[str]:
-    command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-               str(SCRIPT), "-Action", action]
+    command = [
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(SCRIPT),
+        "-Action",
+        action,
+    ]
     for name, value in params.items():
         if value:
             command += [f"-{name}", value]
@@ -81,10 +90,17 @@ class OfficeRun:
             if self._cancelled.is_set():
                 return {"ok": False, "error": "the Office check was stopped"}
             if not lock.usable:
-                return {"ok": False, "lock_folder": True, "error": f"Office wasn't started: its lock folder {lock.path.parent} can't be "
-                                              "used (set HUB_OFFICE_REGISTRY to a writable folder)"}
-            return {"ok": False, "busy": True,
-                    "error": f"Office stayed busy with another document for {self.timeout:g} seconds; try again"}
+                return {
+                    "ok": False,
+                    "lock_folder": True,
+                    "error": f"Office wasn't started: its lock folder {lock.path.parent} can't be "
+                    "used (set HUB_OFFICE_REGISTRY to a writable folder)",
+                }
+            return {
+                "ok": False,
+                "busy": True,
+                "error": f"Office stayed busy with another document for {self.timeout:g} seconds; try again",
+            }
         try:
             self.reaped = reap(is_automation=is_automation)
             return self._run_locked(deadline)
@@ -97,9 +113,13 @@ class OfficeRun:
         if self._cancelled.is_set():  # stopped before the script started (the hub shut down at once)
             return {"ok": False, "error": "the Office check was stopped"}
         try:
-            self._proc = subprocess.Popen(self.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                          stderr=subprocess.PIPE,
-                                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self._proc = subprocess.Popen(
+                self.command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
         except OSError as exc:
             return {"ok": False, "error": f"the Office check couldn't start ({exc})"}
         timed_out = False
@@ -126,8 +146,11 @@ class OfficeRun:
         if self._cancelled.is_set():
             return {"ok": False, "error": "the Office check was stopped"}
         if timed_out:
-            return {"ok": False, "error": f"Office didn't answer within {self.timeout:g} seconds (it may be "
-                                          "showing a dialog, or isn't activated)"}
+            return {
+                "ok": False,
+                "error": f"Office didn't answer within {self.timeout:g} seconds (it may be "
+                "showing a dialog, or isn't activated)",
+            }
         return parse_answer(stdout, stderr)
 
     def cancel(self) -> None:
@@ -139,8 +162,11 @@ class OfficeRun:
         if proc is None or proc.poll() is not None:
             return
         if sys.platform == "win32":
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
         if proc.poll() is None:
             proc.kill()
 
@@ -148,7 +174,7 @@ class OfficeRun:
 def _drain(proc: subprocess.Popen) -> tuple[bytes, bytes]:
     try:
         return proc.communicate(timeout=5)
-    except (subprocess.TimeoutExpired, ValueError):
+    except subprocess.TimeoutExpired, ValueError:
         return b"", b""
 
 
@@ -198,8 +224,9 @@ def run_action(command: Any, target: Path, outputs: Any, staging: Any) -> dict[s
         return reply
     staged = staging.file(".docx")
     author = (command.author or "Agent").strip()[:60] or "Agent"
-    answer = OfficeRun(script_command("compare", In=files[0], Revised=files[1], Out=str(staged), Author=author),
-                       ACTION_TIMEOUT).run()
+    answer = OfficeRun(
+        script_command("compare", In=files[0], Revised=files[1], Out=str(staged), Author=author), ACTION_TIMEOUT
+    ).run()
     _require(answer, staged)
     return {"output": str(staging.commit(staged, target)), "revisions": answer.get("revisions"), "author": author}
 

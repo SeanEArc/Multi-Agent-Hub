@@ -297,10 +297,12 @@ def test_word_replace_keeps_run_formatting_and_everything_else(hub_doc: HubDoc, 
         assert set(a.namelist()) == set(b.namelist())  # no part lost or added
 
 
-@pytest.mark.parametrize("word, reason", [(samples.LINK_WORD, "link"), (samples.FIELD_WORD, "field"),
-                                          (samples.TRACKED_WORD, "track")])
-def test_word_replace_refuses_paragraphs_it_would_damage(hub_doc: HubDoc, session: SessionFiles, word: str,
-                                                         reason: str) -> None:
+@pytest.mark.parametrize(
+    "word, reason", [(samples.LINK_WORD, "link"), (samples.FIELD_WORD, "field"), (samples.TRACKED_WORD, "track")]
+)
+def test_word_replace_refuses_paragraphs_it_would_damage(
+    hub_doc: HubDoc, session: SessionFiles, word: str, reason: str
+) -> None:
     """Plan: Decided 2026-11-23 (the careful replace "refuses paragraphs with links, fields or tracked changes, since
     python-docx's paragraph.text silently drops them")."""
     original = session.original("report.docx", samples.formatted_docx())
@@ -342,20 +344,30 @@ def _escapes(session: SessionFiles, tmp_path: Path, original: Path, ext: str) ->
     }
 
 
-ESCAPES = ["parent", "parent-backslash", "dotdot-inside", "absolute-elsewhere", "other-session",
-           "other-session-relative", "next-to-the-original"]
+ESCAPES = [
+    "parent",
+    "parent-backslash",
+    "dotdot-inside",
+    "absolute-elsewhere",
+    "other-session",
+    "other-session-relative",
+    "next-to-the-original",
+]
 
 
 @pytest.mark.parametrize("case", ESCAPES)
-def test_writes_outside_the_outputs_folder_are_refused(hub_doc: HubDoc, session: SessionFiles, tmp_path: Path,
-                                                       case: str) -> None:
+def test_writes_outside_the_outputs_folder_are_refused(
+    hub_doc: HubDoc, session: SessionFiles, tmp_path: Path, case: str
+) -> None:
     """Plan: Decided 2026-11-23 ("One hub-doc command ... writes only to the session's outputs folder"); probe s.2:
     an allowed command can write anywhere the agent's user can, so hub-doc enforces the rule itself."""
     original = session.original("sales.xlsx", samples.sales_xlsx())
     before = fingerprint(original)
-    commands = [(".xlsx", lambda out: hub_doc.xlsx_edit(original, out, {"Sales!F4": "=1+1"})),
-                (".csv", lambda out: hub_doc.xlsx_csv(original, out, "Sales")),
-                (".png", lambda out: hub_doc.xlsx_render(original, out, "Sales"))]
+    commands = [
+        (".xlsx", lambda out: hub_doc.xlsx_edit(original, out, {"Sales!F4": "=1+1"})),
+        (".csv", lambda out: hub_doc.xlsx_csv(original, out, "Sales")),
+        (".png", lambda out: hub_doc.xlsx_render(original, out, "Sales")),
+    ]
     for ext, command in commands:
         out, target = _escapes(session, tmp_path, original, ext)[case]
         existed = target.exists()
@@ -427,8 +439,9 @@ def test_never_writes_over_its_own_input_or_a_read_only_file(hub_doc: HubDoc, se
     assert locked.read_text(encoding="utf-8") == "keep me"
 
 
-def test_without_an_outputs_folder_nothing_is_written_but_reading_works(hub_doc_exe: str, session: SessionFiles,
-                                                                        tmp_path: Path) -> None:
+def test_without_an_outputs_folder_nothing_is_written_but_reading_works(
+    hub_doc_exe: str, session: SessionFiles, tmp_path: Path
+) -> None:
     """Plan: Decided 2026-11-23 (writes only to the session's outputs folder): with none set (hub-doc run outside a
     hub session) there is nowhere it may write; read-only commands still answer."""
     tool = HubDoc(hub_doc_exe, outputs=None)
@@ -482,8 +495,16 @@ def test_memory_cap_is_real(hub_doc: HubDoc, session: SessionFiles) -> None:
     process ("memory allocation of N bytes failed", no Python exception), so hub-doc must watch the capped work from
     outside to still answer in JSON."""
     original = session.original("big.xlsx", samples.big_xlsx())
-    capped = hub_doc.run("xlsx", "edit", original, "--out", "big (edited).xlsx", "--set", "Data!H2==1",
-                         env={"HUB_DOC_MEMORY_LIMIT": str(128 * 1024 * 1024)})
+    capped = hub_doc.run(
+        "xlsx",
+        "edit",
+        original,
+        "--out",
+        "big (edited).xlsx",
+        "--set",
+        "Data!H2==1",
+        env={"HUB_DOC_MEMORY_LIMIT": str(128 * 1024 * 1024)},
+    )
     assert capped.code == 2, capped
     assert any(word in capped.data["error"].lower() for word in ("memory", "too large")), capped
     assert not (session.outputs / "big (edited).xlsx").exists()  # no partial file

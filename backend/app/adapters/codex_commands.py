@@ -23,7 +23,9 @@ if TYPE_CHECKING:
 COMMANDS = {"compact", "context", "usage", "review", "code-review", "status", "mcp"}
 TURN_TIMEOUT = 1800.0  # a review of a large change can take a while
 USAGE_WAIT = 2.0  # how long to wait for the token usage Codex sends after a resume
-REVIEW_PROMPT = "Review the current code changes (staged, unstaged and untracked files) and provide prioritized findings."
+REVIEW_PROMPT = (
+    "Review the current code changes (staged, unstaged and untracked files) and provide prioritized findings."
+)
 WINDOW_LABELS = {300: "5-hour window", 10080: "Weekly window"}
 
 
@@ -69,8 +71,10 @@ async def _compact(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asy
     message = "Conversation compacted" + (f" · was {_tokens(pre)} tokens" if isinstance(pre, int) else "")
     if rest:
         message += " (Codex's compaction takes no focus text; it was ignored)"
-    yield AgentEvent(EventType.NOTICE, {"message": message, "reason": "compacted", "trigger": "manual",
-                                        "pre_tokens": pre, "post_tokens": None})
+    yield AgentEvent(
+        EventType.NOTICE,
+        {"message": message, "reason": "compacted", "trigger": "manual", "pre_tokens": pre, "post_tokens": None},
+    )
     yield AgentEvent(EventType.COMPLETED, {"text": ""})
 
 
@@ -95,7 +99,9 @@ async def _status(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asyn
         f"- **Reasoning effort:** {_effort_name(adapter.effort)}",
         f"- **Sandbox:** {adapter.sandbox}",
         f"- **Folder:** `{adapter.cwd}`",
-        f"- **Thread:** `{adapter.native_session_id}`" if adapter.native_session_id else "- **Thread:** not started yet",
+        f"- **Thread:** `{adapter.native_session_id}`"
+        if adapter.native_session_id
+        else "- **Thread:** not started yet",
         f"- {await _context_line(adapter, server)}",
     ]
     from app.adapters.codex import rate_limit_event
@@ -147,10 +153,16 @@ async def _review(adapter: "CodexAdapter", server: AppServer, rest: str) -> Asyn
         yield event
 
 
-_COMMANDS = {"compact": _compact, "context": _context, "usage": _usage, "status": _status, "mcp": _mcp,
-             "review": _review, "code-review": _review}
-AUTH_NAMES = {"unsupported": "not needed", "notLoggedIn": "not signed in", "bearerToken": "token",
-              "oAuth": "signed in"}
+_COMMANDS = {
+    "compact": _compact,
+    "context": _context,
+    "usage": _usage,
+    "status": _status,
+    "mcp": _mcp,
+    "review": _review,
+    "code-review": _review,
+}
+AUTH_NAMES = {"unsupported": "not needed", "notLoggedIn": "not signed in", "bearerToken": "token", "oAuth": "signed in"}
 
 
 # --- Helpers -------------------------------------------------------------------------------------
@@ -164,8 +176,10 @@ def _thread(adapter: "CodexAdapter") -> str:
 
 def _report(text: str) -> list[AgentEvent]:
     """A command's answer: a message row, then the end of the turn."""
-    return [AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
-            AgentEvent(EventType.COMPLETED, {"text": text})]
+    return [
+        AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
+        AgentEvent(EventType.COMPLETED, {"text": text}),
+    ]
 
 
 async def _token_usage(server: AppServer, thread: str) -> dict[str, Any] | None:
@@ -192,7 +206,9 @@ async def _context_line(adapter: "CodexAdapter", server: AppServer) -> str:
     used = ((usage or {}).get("last") or {}).get("totalTokens")
     window = (usage or {}).get("modelContextWindow")
     if not isinstance(used, int):
-        return "**Context:** Codex hasn't reported its context use since the last turn; ask again after the next message."
+        return (
+            "**Context:** Codex hasn't reported its context use since the last turn; ask again after the next message."
+        )
     if isinstance(window, int) and window > 0:
         return f"**Context:** {_tokens(used)} of {_tokens(window)} tokens used ({round(used * 100 / window)}%)"
     return f"**Context:** {_tokens(used)} tokens used"
@@ -224,8 +240,9 @@ async def _wait_for_turn(adapter: "CodexAdapter", server: AppServer, thread: str
     return turn_failure(error, "Codex's app server exited before finishing", reached)
 
 
-async def _review_events(adapter: "CodexAdapter", server: AppServer, thread: str, turn_id: str | None
-                         ) -> AsyncGenerator[AgentEvent]:
+async def _review_events(
+    adapter: "CodexAdapter", server: AppServer, thread: str, turn_id: str | None
+) -> AsyncGenerator[AgentEvent]:
     """The review turn's command rows and findings, in the shapes turns use."""
     from app.adapters.codex import _unwrap_shell, limit_reached, turn_failure
 
@@ -247,10 +264,16 @@ async def _review_events(adapter: "CodexAdapter", server: AppServer, thread: str
                 if item_id not in started:
                     yield _shell_use(item_id, _unwrap_shell(item.get("command") or ""))
                 code = item.get("exitCode")
-                yield AgentEvent(EventType.TOOL_RESULT, {
-                    "tool_use_id": item_id, "is_error": code not in (0, None) or item.get("status") == "failed",
-                    "content": item.get("aggregatedOutput") or "", "exit_code": code, "parent_tool_use_id": None,
-                })
+                yield AgentEvent(
+                    EventType.TOOL_RESULT,
+                    {
+                        "tool_use_id": item_id,
+                        "is_error": code not in (0, None) or item.get("status") == "failed",
+                        "content": item.get("aggregatedOutput") or "",
+                        "exit_code": code,
+                        "parent_tool_use_id": None,
+                    },
+                )
             elif method == "item/completed" and kind == "agentMessage" and item.get("text"):
                 last_message = item["text"]
                 yield AgentEvent(EventType.MESSAGE, {"text": last_message, "parent_tool_use_id": None})
@@ -274,8 +297,10 @@ async def _review_events(adapter: "CodexAdapter", server: AppServer, thread: str
 
 
 def _shell_use(item_id: str, command: str) -> AgentEvent:
-    return AgentEvent(EventType.TOOL_USE, {"tool_use_id": item_id, "name": "Shell", "input": {"command": command},
-                                           "parent_tool_use_id": None})
+    return AgentEvent(
+        EventType.TOOL_USE,
+        {"tool_use_id": item_id, "name": "Shell", "input": {"command": command}, "parent_tool_use_id": None},
+    )
 
 
 def _usage_lines(snapshot: dict[str, Any]) -> str:
@@ -306,4 +331,6 @@ def _tokens(count: int) -> str:
 
 
 def _effort_name(effort: str | None) -> str:
-    return {"low": "Light", "medium": "Medium", "high": "High", "xhigh": "Extra high"}.get(effort or "", "Codex default")
+    return {"low": "Light", "medium": "Medium", "high": "High", "xhigh": "Extra high"}.get(
+        effort or "", "Codex default"
+    )

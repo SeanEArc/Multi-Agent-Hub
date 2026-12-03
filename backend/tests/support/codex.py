@@ -20,9 +20,19 @@ from support.paths import FAKE_CODEX
 LOG_ENV = "FAKE_CODEX_LOG"
 
 # The only methods the hub may send to `codex app-server` (spec: the allowlist that replaces `FORBIDDEN`).
-ALLOWED_METHODS = {"initialize", "initialized", "thread/start", "thread/resume", "turn/start", "turn/interrupt",
-                   "thread/compact/start", "review/start", "account/rateLimits/read", "mcpServerStatus/list",
-                   "skills/list"}
+ALLOWED_METHODS = {
+    "initialize",
+    "initialized",
+    "thread/start",
+    "thread/resume",
+    "turn/start",
+    "turn/interrupt",
+    "thread/compact/start",
+    "review/start",
+    "account/rateLimits/read",
+    "mcpServerStatus/list",
+    "skills/list",
+}
 
 # The usage fake Codex reports for each turn: the sum of its calls' `last.totalTokens` (16000 + 16844).
 FAKE_TURN_TOKENS = 32844
@@ -64,7 +74,9 @@ class CodexLog:
 
     def requests(self, method: str | None = None, pid: int | None = None) -> list[dict[str, Any]]:
         """Requests the hub sent (messages with a method), as {pid, msg}, optionally of one method."""
-        return [e for e in self.received(pid) if "method" in e["msg"] and (method is None or e["msg"]["method"] == method)]
+        return [
+            e for e in self.received(pid) if "method" in e["msg"] and (method is None or e["msg"]["method"] == method)
+        ]
 
     def params(self, method: str, pid: int | None = None) -> list[dict[str, Any]]:
         return [e["msg"].get("params") or {} for e in self.requests(method, pid)]
@@ -184,7 +196,7 @@ def echo(events: list[AgentEvent]) -> dict[str, Any]:
     for event in reversed(events):
         try:
             data = json.loads(event.data.get("text") or "")
-        except (ValueError, TypeError):
+        except ValueError, TypeError:
             continue
         if isinstance(data, dict) and "args" in data:
             return data
@@ -198,8 +210,10 @@ def ui_turn_tokens(usage_events: Iterable[tuple[str, dict[str, Any]]]) -> list[i
     counts, thread = [], 0
     for agent, payload in usage_events:
         usage = payload.get("usage") or {}
-        total = sum(int(usage.get(key) or 0) for key in
-                    ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+        total = sum(
+            int(usage.get(key) or 0)
+            for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+        )
         cumulative = payload.get("cumulative")
         if cumulative is None:
             cumulative = agent == "codex"
