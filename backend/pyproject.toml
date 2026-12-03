@@ -30,6 +30,7 @@ hub-doc = "app.doctool.cli:main"
 dev = [
     "pytest>=9.1",
     "pyinstaller>=6.22.3",
+    "ruff>=0.17.6",
 ]
 
 [build-system]
@@ -41,6 +42,22 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 app = ["migrations/script.py.mako", "migrations/versions/*.py", "doctool/scripts/*.ps1"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import order, bugbear, comprehensions, pyupgrade, unused arguments.
+select = ["E", "W", "F", "I", "B", "C4", "UP", "ARG"]
+ignore = [
+    "E501",  # line length is the formatter's job; long strings and URLs stay whole
+    "B008",  # FastAPI's Depends() and Query() in argument defaults are the framework's pattern
+]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest fixtures are requested by argument name and often unused in the body; fakes match real signatures.
+"tests/**" = ["ARG"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
