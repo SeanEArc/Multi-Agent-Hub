@@ -8,7 +8,7 @@ Stylesheet: `frontend/src/styles/` holds the one global stylesheet as 14 numbere
 
 ## Lint
 
-Biome (`frontend/biome.jsonc`, pinned in `package.json`) formats and lints `src/` and checks import order; CI runs `npx biome ci .` and fails on any finding. Run `npx biome check --write .` before committing. Line endings are `auto` (CRLF on Windows, LF elsewhere, as git checks files out by default).
+Biome (`frontend/biome.jsonc`, pinned in `package.json`) formats and lints `src/` and checks import order; CI runs `npx biome ci .` and fails on any finding. Run `npx biome check --write .` before committing. Line endings are LF: `.gitattributes` checks the files Biome covers out as LF whatever `core.autocrlf` says, so `biome ci` agrees on every machine.
 
 Rules off for now, each because its fix would change what the app does and so needs its own reviewed change (revision 12 PR 1 left them for later):
 - `useExhaustiveDependencies` (27 hooks): adding a dependency changes when an effect runs; some effects deliberately key on an id only, others may be stale closures. Review each.

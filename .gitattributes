@@ -1,0 +1,8 @@
+# The files Biome checks are LF in every checkout, whatever core.autocrlf says, so `biome ci`
+# (lineEnding "lf" in frontend/biome.jsonc) gives the same answer on every machine.
+frontend/src/**/*.ts text eol=lf
+frontend/src/**/*.tsx text eol=lf
+frontend/src/**/*.css text eol=lf
+frontend/vite.config.ts text eol=lf
+frontend/index.html text eol=lf
+frontend/biome.jsonc text eol=lf
