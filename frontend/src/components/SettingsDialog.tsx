@@ -376,6 +376,10 @@ function ModelCheck() {
   );
 }
 
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
 // A server none of whose tools can be allowed for one shared reason (Codex's built-in servers: the backend's
 // `CODEX_BUILT_IN`) is listed collapsed, with the reason shown once instead of on every tool.
 function sharedReason(server: McpServer): string | null {
@@ -454,7 +458,7 @@ function McpTools({
                   : errors[agent]
                     ? errors[agent]
                     : list
-                      ? `${list.servers.length} servers, ${allowed[agent].length} tools allowed`
+                      ? `${count(list.servers.length, "server")}, ${count(allowed[agent].length, "tool")} allowed`
                       : `No list yet: Refresh asks ${label} for its MCP servers.`}
               </span>
             </div>
@@ -494,14 +498,14 @@ function McpServerTools({
   isAllowed: (server: string, tool: string) => boolean;
   onToggle: (server: string, tool: string, on: boolean) => void;
 }) {
-  const count = server.tools.filter((t) => isAllowed(server.name, t.name)).length;
+  const allowedCount = server.tools.filter((t) => isAllowed(server.name, t.name)).length;
   const blocked = sharedReason(server);
   return (
     <details className="mcp-server" open={!blocked && server.tools.length <= 20}>
       <summary>
         {server.name}{" "}
         <span className="muted">
-          · {server.status ?? "unknown"} · {server.tools.length} tools{count ? `, ${count} allowed` : ""}
+          · {server.status ?? "unknown"} · {count(server.tools.length, "tool")}{allowedCount ? `, ${allowedCount} allowed` : ""}
         </span>
       </summary>
       {blocked && <span className="hint">{blocked}</span>}
