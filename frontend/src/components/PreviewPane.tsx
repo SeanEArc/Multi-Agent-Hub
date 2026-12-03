@@ -1,10 +1,10 @@
 // The preview pane beside the chat (revision 4, attachments PR 3): an attachment or an agent's output file, shown
 // as it is, never edited. PDF, Word and Excel engines are lazy chunks, so their WebAssembly and fonts load only
 // when a preview opens, and unmount (releasing their worker) when the pane closes or shows another file.
-import { Component, Suspense, lazy, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { Component, lazy, type MouseEvent, type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { useApiBlob, useObjectUrl } from "../attachments";
 import { engineFor, openLink, type PreviewTarget } from "../preview";
-import { VISUAL_BYTES, htmlText, sanitizeHtml, svgBlob } from "../visuals";
+import { htmlText, sanitizeHtml, svgBlob, VISUAL_BYTES } from "../visuals";
 
 const PdfView = lazy(() => import("./preview/PdfView"));
 const DocxView = lazy(() => import("./preview/DocxView"));

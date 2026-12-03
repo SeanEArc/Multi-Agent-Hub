@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   ACCESS_LEVELS,
-  api,
-  effortName,
-  effortsFor,
   type AccessLevel,
   type AgentKind,
-  type Effort,
+  api,
   type CatalogAgent,
+  type Effort,
+  effortName,
+  effortsFor,
   type HubSettings,
   type McpAgent,
   type McpAllowList,
@@ -20,7 +20,7 @@ import {
 import { useTheme } from "../theme";
 import { ChainEditor } from "./ChainEditor";
 import { AGENT_OPTIONS, FULL_ACCESS_WARNING } from "./ComposerControls";
-import { ModelSelect, firstModel, localProblem, useLocalModels, useModelCatalog } from "./ModelSelect";
+import { firstModel, localProblem, ModelSelect, useLocalModels, useModelCatalog } from "./ModelSelect";
 
 interface Props {
   onClose: () => void;

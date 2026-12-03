@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AGENT_NAMES, api, effortName, type AgentKind, type AgentSession, type Effort } from "../api";
+import { AGENT_NAMES, type AgentKind, type AgentSession, api, type Effort, effortName } from "../api";
 import { AgentLogo } from "./AgentLogo";
 import { localProblem, orderedModels, useLocalModels, useModelCatalog } from "./ModelSelect";
 

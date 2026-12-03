@@ -2,9 +2,10 @@
 // lazy chunk). Every page gets a placeholder of its own size; only pages near the visible area are drawn, and a
 // page's canvas is released once it scrolls far away, so a long PDF never holds hundreds of bitmaps. Pages are drawn
 // only: no annotation layer, so links and forms do nothing.
-import { useEffect, useRef } from "react";
+
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { useEffect, useRef } from "react";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 

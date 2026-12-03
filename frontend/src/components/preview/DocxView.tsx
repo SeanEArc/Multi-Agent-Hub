@@ -2,10 +2,11 @@
 // lazy chunk). Nothing is fetched online: Google Fonts is off and the bundled fonts load from the app's own assets.
 // The pane never edits: read-only, viewing mode, no toolbar, and tracked changes shown as stored, with cards that
 // have no Accept or Reject buttons.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
 import { setGoogleFontsEnabled } from "@betteroffice/docx";
 import { configureDefaultFonts } from "@betteroffice/docx/layout";
 import { DocxEditor, type DocxEditorRef, type TrackedChangeCardRenderProps } from "@betteroffice/docx-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "@betteroffice/docx-react/styles.css";
 import * as fonts from "@betteroffice/fonts";
 import { useResolvedTheme } from "../../theme";

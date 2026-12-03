@@ -1,15 +1,15 @@
 // The pickers on the composer's bottom row: the model (by Send), folder, access level and auto handoff.
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   ACCESS_LEVELS,
-  AGENT_NAMES,
-  accessName,
-  effortName,
-  effortsFor,
   type AccessLevel,
+  AGENT_NAMES,
   type AgentKind,
+  accessName,
   type CatalogAgent,
   type Effort,
+  effortName,
+  effortsFor,
   type LocalModels,
 } from "../api";
 import { agentClass } from "./AgentBadge";
@@ -230,20 +230,18 @@ export function ModelPicker({ agent, model, effort, onChange, local, disabled, t
                   : "This model has no effort setting."}
               </span>
             ) : (
-              <>
-                {targetEfforts.map((e) => (
-                  <button
-                    key={e}
-                    type="button"
-                    role="option"
-                    aria-selected={markedEffort === e}
-                    className={`model-menu-item${markedEffort === e ? " selected" : ""}`}
-                    onClick={() => apply(target.agent, target.model, e)}
-                  >
-                    {effortName(target.agent, e)}
-                  </button>
-                ))}
-              </>
+              targetEfforts.map((e) => (
+                <button
+                  key={e}
+                  type="button"
+                  role="option"
+                  aria-selected={markedEffort === e}
+                  className={`model-menu-item${markedEffort === e ? " selected" : ""}`}
+                  onClick={() => apply(target.agent, target.model, e)}
+                >
+                  {effortName(target.agent, e)}
+                </button>
+              ))
             )}
           </div>
         </div>

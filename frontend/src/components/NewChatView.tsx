@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  api,
   type AccessLevel,
   type AgentKind,
+  api,
   type Effort,
   type GitInfo,
   type HubSettings,
   type LimitPolicy,
 } from "../api";
-import { agentClass } from "./AgentBadge";
 import { sendWithFiles } from "../attachments";
+import { agentClass } from "./AgentBadge";
 import { Composer } from "./Composer";
-import { AccessPicker, AutoHandoffSwitch, FolderButton, ModelPicker, chatTitle } from "./ComposerControls";
+import { AccessPicker, AutoHandoffSwitch, chatTitle, FolderButton, ModelPicker } from "./ComposerControls";
 import { FolderPicker } from "./FolderPicker";
 import { localProblem, useLocalModels } from "./ModelSelect";
 

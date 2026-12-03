@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   AGENT_NAMES,
-  api,
   type AgentKind,
+  api,
   type FoundSkill,
   type LibrarySkill,
   type ShareableSkill,

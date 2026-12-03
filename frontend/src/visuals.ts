@@ -88,6 +88,7 @@ const ANIMATIONS = new Set(["set", "animate", "animatetransform", "animatemotion
 const ACTIVE_ANIMATION = /^(?:href|src|action|formaction|target|style|class|id)$|^on/i;
 const SVG_NS = "http://www.w3.org/2000/svg";
 // Characters a browser ignores inside a URL's scheme ("java\tscript:"), stripped before a value is checked.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const IGNORED = /[\u0000- \u007f-\u009f]/g;
 
 // Pages with more tags than this show their source: Chromium's parser slows sharply on deep nesting (200,000 nested
@@ -132,7 +133,9 @@ export function sanitizeHtml(html: string): string | null {
 
 function cleanOnce(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
-  doc.querySelectorAll(DROPPED).forEach((node) => node.remove());
+  doc.querySelectorAll(DROPPED).forEach((node) => {
+    node.remove();
+  });
   for (const element of Array.from(doc.querySelectorAll("*"))) {
     const name = element.localName.toLowerCase();
     const animated = (element.getAttribute("attributeName") ?? "").trim().replace(/^.*:/, "");

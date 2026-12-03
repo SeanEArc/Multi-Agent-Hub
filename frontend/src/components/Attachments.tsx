@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { KIND_NAMES, kindOf, sizeText, useAttachmentUrl, type Attachment, type AttachmentKind } from "../attachments";
+import { type Attachment, type AttachmentKind, KIND_NAMES, kindOf, sizeText, useAttachmentUrl } from "../attachments";
 import { attachmentPreview, usePreview } from "../preview";
 import { ViewableImage } from "./ImageViewer";
 

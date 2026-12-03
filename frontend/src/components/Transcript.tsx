@@ -1,25 +1,25 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
+import { AGENT_NAMES, type AgentKind, api, type Effort, type SessionEvent, type SessionStatus } from "../api";
 import { messageAttachments } from "../attachments";
-import { AgentName, agentClass } from "./AgentBadge";
-import { ApprovalCard, ReviewerLine, inlineCode } from "./ApprovalCard";
-import { MessageAttachments } from "./Attachments";
-import { ChatOutputs, useOutputs } from "./OutputFiles";
-import { DiffStat, DiffView, startsOpen } from "./DiffView";
-import { GeneratedImage } from "./GeneratedImage";
-import { MarkdownText } from "./MarkdownText";
-import { AGENT_NAMES, api, type AgentKind, type Effort, type SessionEvent, type SessionStatus } from "../api";
 import { COMMAND_TOOLS, commandOutcome, editDiffs, isEditTool } from "../diffs";
-import { formatTokenCount, formatTokens, NO_TOKENS, TOKENS_TITLE, turnTokens, type TokenCount } from "../history";
+import { formatTokenCount, formatTokens, NO_TOKENS, TOKENS_TITLE, type TokenCount, turnTokens } from "../history";
 import { outputChanges } from "../outputs";
 import {
   editedPaths,
   isSubagent,
+  type PlanItem,
   planCounts,
   stepsByParent,
-  toolOutcomes,
-  type PlanItem,
   type ToolOutcomes,
+  toolOutcomes,
 } from "../progress";
+import { AgentName, agentClass } from "./AgentBadge";
+import { ApprovalCard, inlineCode, ReviewerLine } from "./ApprovalCard";
+import { MessageAttachments } from "./Attachments";
+import { DiffStat, DiffView, startsOpen } from "./DiffView";
+import { GeneratedImage } from "./GeneratedImage";
+import { MarkdownText } from "./MarkdownText";
+import { ChatOutputs, useOutputs } from "./OutputFiles";
 
 interface Props {
   sessionId: string;
@@ -273,6 +273,7 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
     const row = renderEvent(event, index);
     const changes = written.get(event.id);
     if (!changes) return row;
+    // biome-ignore lint/correctness/useJsxKeyInIterable: placed inside the keyed Fragment below
     const cards = <ChatOutputs changes={changes} />;
     // A row that ends the turn comes after its files; any other event's files follow it.
     return ["completed", "question", "error", "limit_reached"].includes(event.type) ? (
@@ -311,7 +312,7 @@ function CompactedRow({ event, children }: { event: SessionEvent; children: Reac
       <div className="handoff-line">
         <span>{children}</span>
         {summary !== null && (
-          <button className="button subtle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <button type="button" className="button subtle" onClick={() => setOpen(!open)} aria-expanded={open}>
             {open ? "Hide summary" : "View summary"}
           </button>
         )}
@@ -420,7 +421,7 @@ export function useBrief(sessionId: string, stintId: number | null): { button: R
 
   return {
     button: (
-      <button className="button subtle" onClick={() => void toggle()} aria-expanded={open}>
+      <button type="button" className="button subtle" onClick={() => void toggle()} aria-expanded={open}>
         {open ? "Hide brief" : "View brief"}
       </button>
     ),
@@ -455,6 +456,7 @@ function HandoffOffer({ agent, model, effort, active, onAccept }: HandoffOfferPr
       <span>Next in the handoff chain: {name}.</span>
       {active && (
         <button
+          type="button"
           className="button primary"
           disabled={busy}
           onClick={async () => {
@@ -486,7 +488,7 @@ function PlanRow({ items }: { items: PlanItem[] }) {
   const { done, total } = planCounts(items);
   return (
     <div className="row tool">
-      <button className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button type="button" className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="tool-dot tool-done" aria-hidden="true" />
         <span className="tool-name">Plan</span>
         <span className="tool-arg">
@@ -602,7 +604,7 @@ export function ToolRow({ name, input, projectPath, result, denied, pending, chi
 
   return (
     <div className="row tool">
-      <button className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button type="button" className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`tool-dot tool-${state}`} aria-hidden="true" />
         <span className="tool-name">{skill ? "Used skill" : name}</span>
         <span className="tool-arg">{skill ?? summarize(input, projectPath)}</span>
@@ -716,12 +718,15 @@ function TurnEnd(props: { outcome: TurnOutcome; label: ReactNode; files: number;
 function UsageSummary({ usage, tokens }: { usage: SessionEvent | null; tokens: TokenCount }) {
   if (!usage) return null;
   const { cost_usd, num_turns, duration_ms } = usage.payload;
+
   const parts = [
     typeof cost_usd === "number" ? (
+      // biome-ignore lint/correctness/useJsxKeyInIterable: keyed by the Fragment it's placed in
       <span title="What this turn would cost at API prices. Subscription use is not billed per turn.">
         ${cost_usd.toFixed(4)}
       </span>
     ) : null,
+    // biome-ignore lint/correctness/useJsxKeyInIterable: keyed by the Fragment it's placed in
     tokens.total ? <span title={TOKENS_TITLE}>{formatTokenCount(tokens)}</span> : null,
     num_turns ? `${num_turns} step${num_turns === 1 ? "" : "s"}` : null,
     duration_ms ? `${(duration_ms / 1000).toFixed(1)}s` : null,

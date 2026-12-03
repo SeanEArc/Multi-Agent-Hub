@@ -1,4 +1,4 @@
-import { AGENT_NAMES, AVAILABLE_AGENTS, type AgentKind, type ChainEntry } from "../api";
+import { AGENT_NAMES, type AgentKind, AVAILABLE_AGENTS, type ChainEntry } from "../api";
 import { ModelSelect, useLocalModels } from "./ModelSelect";
 
 interface Props {

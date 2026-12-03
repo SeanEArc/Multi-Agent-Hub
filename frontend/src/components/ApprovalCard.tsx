@@ -1,6 +1,6 @@
 // Approval cards in the transcript (revision 7): what an agent asks to do outside the folder, answered by the user.
-import { Fragment, useState, type ReactNode } from "react";
-import { ApiError, SHORT_NAMES, api, type AgentKind, type ApprovalDecision, type SessionEvent } from "../api";
+import { Fragment, type ReactNode, useState } from "react";
+import { type AgentKind, ApiError, type ApprovalDecision, api, type SessionEvent, SHORT_NAMES } from "../api";
 import { AgentName, agentClass } from "./AgentBadge";
 
 interface CardProps {
@@ -134,7 +134,7 @@ function ApprovalLine(props: {
   const [open, setOpen] = useState(false);
   return (
     <div className={`row tool approval-line${small ? " small" : ""}`} title={title || undefined}>
-      <button className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button type="button" className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`tool-dot tool-${dot}`} aria-hidden="true" />
         <span className="tool-name">{label}</span>
         <span className="tool-arg">{arg}</span>

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  effortsFor,
-  MODELS,
-  api,
   type AgentKind,
+  api,
   type CatalogAgent,
+  effortsFor,
   type LocalModel,
   type LocalModels,
+  MODELS,
   type ModelCatalog,
   type ModelOption,
 } from "../api";

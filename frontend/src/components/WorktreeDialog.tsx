@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, type AgentSession, type Worktree } from "../api";
+import { type AgentSession, ApiError, api, type Worktree } from "../api";
 
 interface Props {
   session: AgentSession;
@@ -104,15 +104,26 @@ export function WorktreeDialog({ session, worktree, busy, onDone, onClose }: Pro
           {active &&
             (changes ? (
               <>
-                <button className="button danger" disabled={working} onClick={() => void remove({ discard: true })}>
+                <button
+                  type="button"
+                  className="button danger"
+                  disabled={working}
+                  onClick={() => void remove({ discard: true })}
+                >
                   Discard and remove
                 </button>
-                <button className="button primary" disabled={working} onClick={() => void remove({ commit: true })}>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={working}
+                  onClick={() => void remove({ commit: true })}
+                >
                   Commit and remove
                 </button>
               </>
             ) : (
               <button
+                type="button"
                 className="button primary"
                 disabled={working || busy}
                 title={busy ? "Stop the running turn first" : undefined}

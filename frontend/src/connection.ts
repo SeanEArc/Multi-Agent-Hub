@@ -143,6 +143,7 @@ class FetchEventStream implements EventStream {
       if (done) return;
       buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
       let end: number;
+      // biome-ignore lint/suspicious/noAssignInExpressions: the usual read-until-separator loop
       while ((end = buffer.indexOf("\n\n")) >= 0) {
         this.dispatch(buffer.slice(0, end));
         buffer = buffer.slice(end + 2);

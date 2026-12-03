@@ -1,4 +1,4 @@
-import { sessionModel, type AgentSession } from "../api";
+import { type AgentSession, sessionModel } from "../api";
 import { AgentName } from "./AgentBadge";
 import { folderName } from "./Dashboard";
 import { StatusDot } from "./StatusBadge";
@@ -20,10 +20,11 @@ export function Sidebar({ sessions, selectedId, drafting, onSelect, onNew, onSet
       <div className="sidebar-header">
         <span className="brand">Multi-Agent Hub</span>
       </div>
-      <button className="button primary new-session" onClick={onNew} aria-pressed={drafting}>
+      <button type="button" className="button primary new-session" onClick={onNew} aria-pressed={drafting}>
         + New session
       </button>
       <button
+        type="button"
         className={`session-item dashboard-link${selectedId === null && !drafting ? " selected" : ""}`}
         onClick={() => onSelect(null)}
       >
@@ -33,6 +34,7 @@ export function Sidebar({ sessions, selectedId, drafting, onSelect, onNew, onSet
         {sessions.length === 0 && <p className="muted small">No sessions yet.</p>}
         {sessions.map((session) => (
           <button
+            type="button"
             key={session.id}
             className={`session-item${session.id === selectedId ? " selected" : ""}`}
             onClick={() => onSelect(session.id)}
@@ -49,10 +51,10 @@ export function Sidebar({ sessions, selectedId, drafting, onSelect, onNew, onSet
         ))}
       </nav>
       <div className="sidebar-footer">
-        <button className="button subtle sidebar-settings" onClick={onSkills}>
+        <button type="button" className="button subtle sidebar-settings" onClick={onSkills}>
           Skills
         </button>
-        <button className="button subtle sidebar-settings" onClick={onSettings}>
+        <button type="button" className="button subtle sidebar-settings" onClick={onSettings}>
           Settings
         </button>
       </div>

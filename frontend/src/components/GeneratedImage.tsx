@@ -5,7 +5,7 @@
 // (`app.handoff.recent_images`).
 import { useState } from "react";
 import { api, type SessionEvent } from "../api";
-import { useAttachmentUrl, type Attachment } from "../attachments";
+import { type Attachment, useAttachmentUrl } from "../attachments";
 import { attachmentPreview } from "../preview";
 import { ViewableImage } from "./ImageViewer";
 

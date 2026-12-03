@@ -1,10 +1,10 @@
 // Every picture in a session (attached images, agents' output images, generated images) is a `ViewableImage`: a click
 // enlarges it in the middle of the window over a blurred backdrop, and right-click offers Save as…, Copy, Edit image
 // (adds it to the composer) and Display on side panel.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAttachFiles } from "../attachments";
-import { usePreview, type PreviewTarget } from "../preview";
+import { type PreviewTarget, usePreview } from "../preview";
 import { SaveCopyDialog } from "./SaveCopyDialog";
 
 interface ViewableImageProps {

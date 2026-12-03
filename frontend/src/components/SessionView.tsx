@@ -1,34 +1,34 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ACCESS_LEVELS,
+  type AccessLevel,
   AGENT_NAMES,
+  type AgentKind,
+  type AgentSession,
   ApiError,
   accessName,
   api,
-  workdir,
-  type AccessLevel,
-  type AgentKind,
-  type AgentSession,
   type Effort,
   type HubSettings,
   type ProgressLayout,
   type SessionEvent,
+  workdir,
 } from "../api";
+import { AttachFilesContext, sendWithFiles } from "../attachments";
+import { outputPreview, PreviewContext, type PreviewTarget } from "../preview";
 import { deriveProgress, toolOutcomes } from "../progress";
 import { useSessionStream } from "../useSessionStream";
 import { AgentChip, agentClass } from "./AgentBadge";
-import { AttachFilesContext, sendWithFiles } from "../attachments";
 import { Composer } from "./Composer";
 import { AccessPicker, AutoHandoffSwitch, FolderLock, ModelPicker } from "./ComposerControls";
 import { HistoryView } from "./HistoryView";
+import { useLocalModels } from "./ModelSelect";
 import { OutputFiles, OutputsProvider, useOutputList } from "./OutputFiles";
 import { PreviewPane } from "./PreviewPane";
-import { PreviewContext, outputPreview, type PreviewTarget } from "../preview";
 import { ProgressAside, ProgressCard } from "./ProgressPanel";
-import { useLocalModels } from "./ModelSelect";
 import { StatusBadge } from "./StatusBadge";
 import { SwitchAgentDialog } from "./SwitchAgentDialog";
-import { Transcript, eventAnchor } from "./Transcript";
+import { eventAnchor, Transcript } from "./Transcript";
 import { UsageMeters } from "./UsageMeters";
 import { WorktreeDialog } from "./WorktreeDialog";
 
@@ -212,6 +212,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
             )}
             {worktree && (
               <button
+                type="button"
                 className={`chip chip-button${worktree.status === "removed" ? " removed" : ""}`}
                 onClick={() => setShowWorktree(true)}
                 title={
@@ -239,6 +240,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
           <div className="layout-switch" role="group" aria-label="View">
             {(["transcript", "history"] as const).map((option) => (
               <button
+                type="button"
                 key={option}
                 aria-pressed={view === option}
                 onClick={() => showView(option)}
@@ -251,6 +253,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
           <div className="layout-switch" role="group" aria-label="Progress layout">
             {(["panel", "split"] as const).map((option) => (
               <button
+                type="button"
                 key={option}
                 aria-pressed={layout === option}
                 onClick={() => onLayoutChange(option)}
@@ -264,7 +267,7 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
               </button>
             ))}
           </div>
-          <button className="button subtle" onClick={() => void remove()} title="Delete session">
+          <button type="button" className="button subtle" onClick={() => void remove()} title="Delete session">
             Delete
           </button>
         </div>

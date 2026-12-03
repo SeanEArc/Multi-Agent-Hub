@@ -6,14 +6,14 @@ import {
   formatTokenCount,
   formatTokens,
   historyTotals,
-  TOKENS_TITLE,
   type StintHistory,
+  TOKENS_TITLE,
   type Turn,
   type TurnOutcome,
 } from "../history";
-import { SummaryPanel } from "./SummaryPanel";
 import { AgentName } from "./AgentBadge";
-import { REASONS, agentName, relativeTo, truncate, useBrief } from "./Transcript";
+import { SummaryPanel } from "./SummaryPanel";
+import { agentName, REASONS, relativeTo, truncate, useBrief } from "./Transcript";
 
 interface Props {
   session: AgentSession;
@@ -172,6 +172,7 @@ function TurnRow({
         <span className={`history-outcome outcome-${turn.outcome}`}>{OUTCOMES[turn.outcome]}</span>
         <span className="history-time">{formatTime(turn.start.created_at)}</span>
         <button
+          type="button"
           className="history-prompt"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
@@ -179,7 +180,7 @@ function TurnRow({
         >
           {truncate(text.replace(/\s+/g, " "), 160)}
         </button>
-        <button className="button subtle" onClick={() => onShow(turn.start.id)}>
+        <button type="button" className="button subtle" onClick={() => onShow(turn.start.id)}>
           Show in transcript
         </button>
       </div>

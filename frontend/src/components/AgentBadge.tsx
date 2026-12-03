@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AGENT_NAMES, SHORT_NAMES, type AgentKind } from "../api";
+import { AGENT_NAMES, type AgentKind, SHORT_NAMES } from "../api";
 
 /** The CSS class that sets `--agent` to an agent's color, for it and everything inside it. */
 export function agentClass(agent: string): string {

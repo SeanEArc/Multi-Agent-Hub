@@ -1,7 +1,7 @@
 // The preview pane (revision 4, attachments PR 3): what it shows, which engine draws it, and how it opens links.
 import { createContext, useContext } from "react";
 import { api, type OutputFile } from "./api";
-import { fileUrl, kindOf, type Attachment } from "./attachments";
+import { type Attachment, fileUrl, kindOf } from "./attachments";
 import { inDesktopApp } from "./connection";
 import { visualKind } from "./visuals";
 

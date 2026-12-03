@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["src/**", "vite.config.ts", "index.html", "biome.jsonc"] },
+  // "auto": CRLF on Windows, LF elsewhere, as git checks files out by default on each.
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120, "lineEnding": "auto" },
+  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      // Off for now: fixing these changes what the app does, so each needs its own reviewed change
+      // (docs/architecture/frontend.md, "Lint").
+      "a11y": {
+        // Each fix changes markup, roles or focus, so it needs checking with a screen reader and the keyboard.
+        "noAutofocus": "off",
+        "noLabelWithoutControl": "off",
+        "noNoninteractiveElementInteractions": "off",
+        "useAriaPropsForRole": "off",
+        "useAriaPropsSupportedByRole": "off",
+        "useFocusableInteractive": "off",
+        "useKeyWithClickEvents": "off",
+        "useSemanticElements": "off"
+      },
+      "correctness": {
+        // Adding a dependency changes when an effect runs; several effects deliberately key on an id only.
+        "useExhaustiveDependencies": "off"
+      },
+      "suspicious": {
+        // Changing a key changes which components React keeps; the lists keyed by index are static per render.
+        "noArrayIndexKey": "off",
+        // Agent tool inputs and event payloads are untyped JSON from the CLIs.
+        "noExplicitAny": "off"
+      },
+      "style": {
+        // Strict TypeScript already checks these; a runtime check in their place would add behavior.
+        "noNonNullAssertion": "off",
+        // The CSS slices are ordered on purpose (src/styles/index.css); reordering rules changes the cascade.
+        "noDescendingSpecificity": "off"
+      }
+    }
+  },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+}

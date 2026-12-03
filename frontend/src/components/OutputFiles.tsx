@@ -1,11 +1,11 @@
 // Files agents wrote to the session's outputs folder (backend/app/files/outputs.py): a list in the side panel, and cards in
 // the transcript where each file was created or edited. Both have Preview, Open and Save as….
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { api, type OutputFile } from "../api";
 import { kindOf, sizeText, useApiBlob, useObjectUrl } from "../attachments";
 import type { OutputChange } from "../outputs";
 import { outputPreview, outputUrl, usePreview } from "../preview";
-import { VISUAL_BYTES, svgBlob, visualKind } from "../visuals";
+import { svgBlob, VISUAL_BYTES, visualKind } from "../visuals";
 import { BADGES } from "./Attachments";
 import { ViewableImage } from "./ImageViewer";
 import { SaveCopyDialog } from "./SaveCopyDialog";

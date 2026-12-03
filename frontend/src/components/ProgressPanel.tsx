@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from "react";
-import { DiffStat, DiffView } from "./DiffView";
+import { type ReactNode, useState } from "react";
 import { formatClock, formatTime } from "../format";
 import {
-  planCounts,
   type FileEdit,
   type FileTouched,
   type PlanItem,
   type Progress,
+  planCounts,
   type Subagent,
   type ToolOutcomes,
 } from "../progress";
-import { PlanList, SubagentSteps, agentName, relativeTo } from "./Transcript";
+import { DiffStat, DiffView } from "./DiffView";
+import { agentName, PlanList, relativeTo, SubagentSteps } from "./Transcript";
 
 interface Props {
   progress: Progress;
@@ -29,7 +29,12 @@ export function ProgressCard({ progress, outcomes, projectPath, running }: Props
     <section className="progress-card" aria-label="Progress">
       <div className="progress-card-header">
         {plan?.length ? <PlanHeading plan={plan} /> : <strong>Subagents</strong>}
-        <button className="button subtle" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
+        <button
+          type="button"
+          className="button subtle"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-expanded={!collapsed}
+        >
           {collapsed ? "Show" : "Hide"}
         </button>
       </div>
@@ -122,7 +127,13 @@ function FileHistory({ file, projectPath }: { file: FileTouched; projectPath: st
   const count = file.edits.length;
   return (
     <li className="file-history">
-      <button className="file-history-summary" onClick={() => setOpen(!open)} aria-expanded={open} title={file.path}>
+      <button
+        type="button"
+        className="file-history-summary"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        title={file.path}
+      >
         <span className="tool-toggle" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
@@ -198,7 +209,7 @@ function SubagentRow({ subagent, outcomes, projectPath, running }: SubagentRowPr
   const toolSteps = subagent.steps.filter((e) => e.type === "tool_use").length;
   return (
     <div className="subagent">
-      <button className="subagent-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button type="button" className="subagent-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="tool-toggle" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>

@@ -2,9 +2,10 @@
 // notification plugin in the desktop app, the browser's Notification API under `npm run dev`) and, in the desktop
 // app, a taskbar flash. The next time the window gets focus (a click on the browser notification focuses it; the
 // desktop toast's click doesn't), the latest session that asked opens if it still waits.
-import { useEffect, useRef } from "react";
+
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
-import { SHORT_NAMES, type AgentSession, type SessionStatus } from "./api";
+import { useEffect, useRef } from "react";
+import { type AgentSession, type SessionStatus, SHORT_NAMES } from "./api";
 import { inDesktopApp } from "./connection";
 
 /**
