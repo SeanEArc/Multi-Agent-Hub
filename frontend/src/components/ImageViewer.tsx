@@ -128,7 +128,10 @@ async function toPng(blob: Blob): Promise<Blob> {
     canvas.height = Math.round(height * scale);
     canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
     return await new Promise((resolve, reject) =>
-      canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("the picture couldn't be converted"))), "image/png"),
+      canvas.toBlob(
+        (png) => (png ? resolve(png) : reject(new Error("the picture couldn't be converted"))),
+        "image/png",
+      ),
     );
   } finally {
     URL.revokeObjectURL(url);

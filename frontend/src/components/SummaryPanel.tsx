@@ -41,7 +41,10 @@ export function SummaryPanel({ session, events, history, onWritten }: Props) {
   const turnKey = `${turns.length}:${lastTurn?.outcome ?? ""}`;
   useEffect(() => {
     let live = true;
-    api.getSummary(session.id).then((next) => live && setInfo(next)).catch(() => {});
+    api
+      .getSummary(session.id)
+      .then((next) => live && setInfo(next))
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -51,10 +54,13 @@ export function SummaryPanel({ session, events, history, onWritten }: Props) {
   useEffect(() => {
     if (!info?.summarizing || writing) return;
     const timer = setTimeout(() => {
-      api.getSummary(session.id).then((next) => {
-        setInfo(next);
-        if (!next.summarizing) onWritten();
-      }).catch(() => {});
+      api
+        .getSummary(session.id)
+        .then((next) => {
+          setInfo(next);
+          if (!next.summarizing) onWritten();
+        })
+        .catch(() => {});
     }, POLL_MS);
     return () => clearTimeout(timer);
   }, [info, writing, session.id]);

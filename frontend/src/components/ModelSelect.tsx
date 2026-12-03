@@ -98,7 +98,12 @@ function fallbackCatalog(): ModelCatalog {
       efforts: effortsFor(agent),
       default_effort: null,
     }));
-  return { claude: options("claude", "version"), codex: options("codex", "version"), codex_source: "builtin", checked_at: {} };
+  return {
+    claude: options("claude", "version"),
+    codex: options("codex", "version"),
+    codex_source: "builtin",
+    checked_at: {},
+  };
 }
 
 export interface ModelCatalogState {
@@ -176,7 +181,11 @@ interface Props {
  * The first named model for the agent: for Claude and Codex the first one the plan isn't known to refuse
  * (Claude's latest aliases first, Codex's account models first), for the local agent the default or first installed.
  */
-export function firstModel(agent: AgentKind, local: LocalModels | null, catalog: ModelCatalog | null = null): string | null {
+export function firstModel(
+  agent: AgentKind,
+  local: LocalModels | null,
+  catalog: ModelCatalog | null = null,
+): string | null {
   if (agent === "ollama") return local?.default ?? local?.models[0]?.name ?? null;
   if (agent !== "claude" && agent !== "codex") return null;
   const options = catalogOptions(agent, catalog);

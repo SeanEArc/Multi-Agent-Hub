@@ -49,7 +49,9 @@ async function alertApproval(session: AgentSession): Promise<void> {
   const body = card ? `${session.title}: ${card.replaceAll("`", "")}` : session.title;
   try {
     if (inDesktopApp) {
-      void getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => undefined);
+      void getCurrentWindow()
+        .requestUserAttention(UserAttentionType.Critical)
+        .catch(() => undefined);
       const plugin = await import("@tauri-apps/plugin-notification");
       if ((await plugin.isPermissionGranted()) || (await plugin.requestPermission()) === "granted") {
         plugin.sendNotification({ title, body });

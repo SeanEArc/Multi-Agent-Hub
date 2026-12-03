@@ -59,7 +59,8 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
   const resolutions = new Map<string, Record<string, any>>();
   let lastTurnEnd = -1;
   events.forEach((event, index) => {
-    if (event.type === "approval_resolved" && event.payload.by !== "reviewer") resolutions.set(event.payload.approval_id, event.payload);
+    if (event.type === "approval_resolved" && event.payload.by !== "reviewer")
+      resolutions.set(event.payload.approval_id, event.payload);
     if (TURN_ENDS.includes(event.type)) lastTurnEnd = index;
   });
   const turnOpen = status === "waiting_for_approval" || status === "working";
@@ -134,7 +135,13 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
       case "tool_use":
         if (p.name === GENERATE_IMAGE) {
           return (
-            <GeneratedImage key={event.id} sessionId={sessionId} chat={chat} result={results.get(p.tool_use_id)} pending={running} />
+            <GeneratedImage
+              key={event.id}
+              sessionId={sessionId}
+              chat={chat}
+              result={results.get(p.tool_use_id)}
+              pending={running}
+            />
           );
         }
         return (
@@ -207,13 +214,11 @@ export function Transcript({ sessionId, events, status, projectPath, chat = fals
           <div key={event.id} className="row notice warning">
             {p.simulated ? (
               <>
-                Simulated usage limit for {agentName(event.agent)} (<code>HUB_SIMULATE_LIMIT</code> is set). Its turn ran
-                normally; the hub treats it as out of usage.
+                Simulated usage limit for {agentName(event.agent)} (<code>HUB_SIMULATE_LIMIT</code> is set). Its turn
+                ran normally; the hub treats it as out of usage.
               </>
             ) : (
-              <>
-                Usage limit reached{p.resets_at ? `; resets ${new Date(p.resets_at * 1000).toLocaleString()}` : ""}.
-              </>
+              <>Usage limit reached{p.resets_at ? `; resets ${new Date(p.resets_at * 1000).toLocaleString()}` : ""}.</>
             )}
           </div>
         );
@@ -380,7 +385,11 @@ function HandoffDivider({ sessionId, event, answered }: { sessionId: string; eve
           )}
           <span className="muted">
             {p.model ? ` (${p.model})` : ""}
-            {manual ? (p.from_agent ? ` · from ${agentName(p.from_agent)}` : "") : ` · ${REASONS[p.reason] ?? p.reason}`}
+            {manual
+              ? p.from_agent
+                ? ` · from ${agentName(p.from_agent)}`
+                : ""
+              : ` · ${REASONS[p.reason] ?? p.reason}`}
             {withBrief ? "" : messagesOnly ? ", your messages only" : ", no brief"}
             {waiting ? " · waiting for your message" : ""}
           </span>
@@ -496,7 +505,11 @@ function PlanRow({ items }: { items: PlanItem[] }) {
   );
 }
 
-export const PLAN_LABELS: Record<string, string> ={ completed: "Done", in_progress: "In progress", pending: "Pending" };
+export const PLAN_LABELS: Record<string, string> = {
+  completed: "Done",
+  in_progress: "In progress",
+  pending: "Pending",
+};
 
 export function PlanList({ items }: { items: PlanItem[] }) {
   return (
@@ -512,7 +525,12 @@ export function PlanList({ items }: { items: PlanItem[] }) {
 }
 
 /** A subagent's own messages and tool calls, in order. */
-export function SubagentSteps(props: { steps: SessionEvent[]; outcomes: ToolOutcomes; projectPath: string; running: boolean }) {
+export function SubagentSteps(props: {
+  steps: SessionEvent[];
+  outcomes: ToolOutcomes;
+  projectPath: string;
+  running: boolean;
+}) {
   const { steps, outcomes, projectPath, running } = props;
   if (steps.length === 0) return <p className="muted small subagent-steps">No steps yet.</p>;
   return (
@@ -555,7 +573,9 @@ interface ToolRowProps {
  */
 function usedSkill(name: string, input: Record<string, any>): string | null {
   if (name === "Skill" && typeof input.skill === "string") return input.skill;
-  const target = [input.file_path, input.path, input.command].find((v) => typeof v === "string" && /SKILL\.md/i.test(v));
+  const target = [input.file_path, input.path, input.command].find(
+    (v) => typeof v === "string" && /SKILL\.md/i.test(v),
+  );
   if (!target) return null;
   const parts = (target as string).replace(/["']/g, "").split(/[\\/]/);
   const at = parts.findIndex((part) => /^SKILL\.md/i.test(part));
@@ -610,7 +630,9 @@ export function ToolRow({ name, input, projectPath, result, denied, pending, chi
             <>
               <div className="tool-label">Command</div>
               <pre className="tool-detail">{input.command}</pre>
-              <div className="tool-label">Output{outcome.exitCode !== null ? ` · exit code ${outcome.exitCode}` : ""}</div>
+              <div className="tool-label">
+                Output{outcome.exitCode !== null ? ` · exit code ${outcome.exitCode}` : ""}
+              </div>
               <pre className="tool-detail">{truncate(outcome.output || "(no output)", 20000)}</pre>
             </>
           ) : edit ? (
@@ -656,7 +678,11 @@ function OutputPreview({ output, failed }: { output: string; failed: boolean }) 
   return (
     <div className={`tool-output-preview${failed ? " failed" : ""}`}>
       <pre>{head.join("\n")}</pre>
-      {more > 0 && <div className="tool-output-more">… {more} more line{more === 1 ? "" : "s"}</div>}
+      {more > 0 && (
+        <div className="tool-output-more">
+          … {more} more line{more === 1 ? "" : "s"}
+        </div>
+      )}
       {tail.length > 0 && <pre>{tail.join("\n")}</pre>}
     </div>
   );

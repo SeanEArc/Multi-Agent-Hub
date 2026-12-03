@@ -1,7 +1,16 @@
 import { useState } from "react";
 import type { AgentSession, SessionEvent, SessionStatus } from "../api";
 import { formatDuration, formatTime } from "../format";
-import { deriveHistory, formatTokenCount, formatTokens, historyTotals, TOKENS_TITLE, type StintHistory, type Turn, type TurnOutcome } from "../history";
+import {
+  deriveHistory,
+  formatTokenCount,
+  formatTokens,
+  historyTotals,
+  TOKENS_TITLE,
+  type StintHistory,
+  type Turn,
+  type TurnOutcome,
+} from "../history";
 import { SummaryPanel } from "./SummaryPanel";
 import { AgentName } from "./AgentBadge";
 import { REASONS, agentName, relativeTo, truncate, useBrief } from "./Transcript";
@@ -42,7 +51,11 @@ export function HistoryView({ session, events, status, projectPath, onShowInTran
         <Stat label="Turns" value={String(totals.turns)} />
         <Stat label="Tool calls" value={String(totals.toolCalls)} />
         <Stat label="Files edited" value={String(totals.files)} />
-        <Stat label="New tokens" value={formatTokens(totals.tokens.total - totals.tokens.cached)} title={TOKENS_TITLE} />
+        <Stat
+          label="New tokens"
+          value={formatTokens(totals.tokens.total - totals.tokens.cached)}
+          title={TOKENS_TITLE}
+        />
         <Stat label="Cached tokens" value={formatTokens(totals.tokens.cached)} title={TOKENS_TITLE} />
         {totals.costUsd !== null && (
           <Stat

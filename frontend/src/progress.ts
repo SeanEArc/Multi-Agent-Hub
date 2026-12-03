@@ -104,16 +104,19 @@ export function deriveProgress(
   });
 
   const steps = stepsByParent(events);
-  const subagents = events.slice(turnStart).filter(isSubagent).map((event): Subagent => {
-    const result = outcomes.results.get(event.payload.tool_use_id);
-    return {
-      event,
-      kind: event.payload.input?.subagent_type ?? "Subagent",
-      description: event.payload.input?.description ?? "",
-      steps: steps.get(event.payload.tool_use_id) ?? [],
-      state: result ? (result.payload.is_error ? "failed" : "done") : running ? "running" : "stopped",
-    };
-  });
+  const subagents = events
+    .slice(turnStart)
+    .filter(isSubagent)
+    .map((event): Subagent => {
+      const result = outcomes.results.get(event.payload.tool_use_id);
+      return {
+        event,
+        kind: event.payload.input?.subagent_type ?? "Subagent",
+        description: event.payload.input?.description ?? "",
+        steps: steps.get(event.payload.tool_use_id) ?? [],
+        state: result ? (result.payload.is_error ? "failed" : "done") : running ? "running" : "stopped",
+      };
+    });
 
   return { plan, subagents, files: [...files.values()].reverse() };
 }

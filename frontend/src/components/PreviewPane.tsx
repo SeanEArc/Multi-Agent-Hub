@@ -44,7 +44,9 @@ function Pane({ target, onClose }: Props) {
     if (!href || href.startsWith("#")) return; // a place inside the document
     e.preventDefault();
     setError(null);
-    openLink(href).catch((err) => setError(`That link wasn't opened: ${err instanceof Error ? err.message : String(err)}`));
+    openLink(href).catch((err) =>
+      setError(`That link wasn't opened: ${err instanceof Error ? err.message : String(err)}`),
+    );
   }
 
   return (
@@ -73,7 +75,10 @@ function PreviewBody({ target, onOpen }: { target: PreviewTarget; onOpen: () => 
   const cap = engine === "svg" || engine === "html" ? VISUAL_BYTES : VIEWER_BYTES;
   const tooLarge = engine !== null && engine !== "text" && target.size > cap;
   const [failed, setFailed] = useState<string | null>(null);
-  const { blob, error } = useApiBlob(engine && !tooLarge ? target.url : null, engine === "text" ? TEXT_BYTES : undefined);
+  const { blob, error } = useApiBlob(
+    engine && !tooLarge ? target.url : null,
+    engine === "text" ? TEXT_BYTES : undefined,
+  );
   // The API sends SVG as a download: typed here, once per fetch, so the image's object URL stays put.
   const svg = useMemo(() => (engine === "svg" && blob ? svgBlob(blob) : null), [engine, blob]);
 
@@ -174,7 +179,11 @@ function TextView({ blob }: { blob: Blob }) {
   return (
     <>
       <pre className="preview-text">{text}</pre>
-      {blob.size >= TEXT_BYTES && <div className="preview-status muted">Only the first {TEXT_BYTES / 1024 / 1024} MB are shown. Open the file to see it all.</div>}
+      {blob.size >= TEXT_BYTES && (
+        <div className="preview-status muted">
+          Only the first {TEXT_BYTES / 1024 / 1024} MB are shown. Open the file to see it all.
+        </div>
+      )}
     </>
   );
 }
@@ -190,7 +199,8 @@ function Fallback({ target, reason, onOpen }: { target: PreviewTarget; reason: s
           Open
         </button>
       </div>
-      {target.textUrl && (error ? <div className="preview-status muted">{error}</div> : blob ? <TextView blob={blob} /> : null)}
+      {target.textUrl &&
+        (error ? <div className="preview-status muted">{error}</div> : blob ? <TextView blob={blob} /> : null)}
     </div>
   );
 }

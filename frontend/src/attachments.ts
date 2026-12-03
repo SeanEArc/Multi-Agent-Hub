@@ -68,7 +68,15 @@ const TEXT = new Set(
     "bat cmd sql graphql proto gradle tf hcl vue svelte dart ex exs erl hs clj elm tex bib diff patch tsv csproj sln"
   ).split(" "),
 );
-const TEXT_NAMES = new Set(["dockerfile", "makefile", "license", "readme", ".gitignore", ".gitattributes", ".editorconfig"]);
+const TEXT_NAMES = new Set([
+  "dockerfile",
+  "makefile",
+  "license",
+  "readme",
+  ".gitignore",
+  ".gitattributes",
+  ".editorconfig",
+]);
 
 /** The file picker's filter. */
 export const ACCEPT = [...Object.keys(DOCUMENTS), ...TEXT].map((ext) => `.${ext}`).join(",");
@@ -89,7 +97,8 @@ export function attachProblem(file: File): string | null {
     return `${file.name}: this type can't be attached. Allowed: images (PNG, JPEG, GIF, WebP), PDF, Word (.docx), Excel (.xlsx, .xls), CSV, and text or code files.`;
   }
   if (file.size === 0) return `${file.name} is empty.`;
-  if (file.size > SIZE_CAPS[kind]) return `${file.name} is larger than the ${SIZE_CAPS[kind] / MB} MB allowed for ${KIND_NAMES[kind]} files.`;
+  if (file.size > SIZE_CAPS[kind])
+    return `${file.name} is larger than the ${SIZE_CAPS[kind] / MB} MB allowed for ${KIND_NAMES[kind]} files.`;
   return null;
 }
 
@@ -122,7 +131,10 @@ export function useApiBlob(path: string | null, maxBytes?: number): { blob: Blob
     let current = true;
     apiFetch(path, maxBytes ? { headers: { Range: `bytes=0-${maxBytes - 1}` } } : {})
       .then(async (response) => {
-        if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail ?? `Couldn't load the file (${response.status}).`);
+        if (!response.ok)
+          throw new Error(
+            (await response.json().catch(() => null))?.detail ?? `Couldn't load the file (${response.status}).`,
+          );
         return response.blob();
       })
       .then((blob) => current && setState({ blob, error: null }))
@@ -164,7 +176,11 @@ export async function sendWithFiles(sessionId: string, text: string, files: File
   const uploaded: Attachment[] = [];
   try {
     for (const file of files) uploaded.push(await api.uploadAttachment(sessionId, file));
-    await api.sendMessage(sessionId, text, uploaded.map((a) => a.id));
+    await api.sendMessage(
+      sessionId,
+      text,
+      uploaded.map((a) => a.id),
+    );
   } catch (error) {
     await Promise.allSettled(uploaded.map((a) => api.discardAttachment(sessionId, a.id)));
     throw error;

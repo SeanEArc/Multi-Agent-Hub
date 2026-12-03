@@ -43,7 +43,8 @@ function pdfjsAssets(): Plugin {
       });
     },
     generateBundle() {
-      for (const file of pdfjsFiles()) this.emitFile({ type: "asset", fileName: `pdfjs/${file}`, source: readFileSync(join(PDFJS, file)) });
+      for (const file of pdfjsFiles())
+        this.emitFile({ type: "asset", fileName: `pdfjs/${file}`, source: readFileSync(join(PDFJS, file)) });
     },
   };
 }

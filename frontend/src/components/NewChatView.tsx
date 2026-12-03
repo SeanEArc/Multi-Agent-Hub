@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type AccessLevel, type AgentKind, type Effort, type GitInfo, type HubSettings, type LimitPolicy } from "../api";
+import {
+  api,
+  type AccessLevel,
+  type AgentKind,
+  type Effort,
+  type GitInfo,
+  type HubSettings,
+  type LimitPolicy,
+} from "../api";
 import { agentClass } from "./AgentBadge";
 import { sendWithFiles } from "../attachments";
 import { Composer } from "./Composer";
@@ -103,8 +111,8 @@ export function NewChatView({ settings, recentProjects, onCreated }: Props) {
         <span className={`hint${problem ? " warning" : ""}`}>
           {local === null
             ? "Looking for Ollama…"
-            : problem ??
-              "Runs on this PC with no subscription. Local models are slower and weaker at coding than Claude and Codex."}
+            : (problem ??
+              "Runs on this PC with no subscription. Local models are slower and weaker at coding than Claude and Codex.")}
         </span>
       )}
       {worktree && git && git.changes.length > 0 && (
@@ -164,7 +172,9 @@ export function NewChatView({ settings, recentProjects, onCreated }: Props) {
         <div className="session-heading">
           <h1>New session</h1>
           <div className="session-meta">
-            <span className="muted small">Pick the agent, model and folder under the text box, then send your first message.</span>
+            <span className="muted small">
+              Pick the agent, model and folder under the text box, then send your first message.
+            </span>
           </div>
         </div>
       </header>
@@ -201,12 +211,25 @@ export function NewChatView({ settings, recentProjects, onCreated }: Props) {
               }
               controls={
                 <>
-                  <FolderButton path={projectPath} open={browsing} onToggle={() => setBrowsing(!browsing)} worktree={worktree} />
+                  <FolderButton
+                    path={projectPath}
+                    open={browsing}
+                    onToggle={() => setBrowsing(!browsing)}
+                    worktree={worktree}
+                  />
                   <AccessPicker
                     level={agent === "ollama" ? "project" : access}
-                    defaultLevel={agent === "ollama" ? null : (settings?.resolved_access_level ?? settings?.default_access_level ?? null)}
+                    defaultLevel={
+                      agent === "ollama"
+                        ? null
+                        : (settings?.resolved_access_level ?? settings?.default_access_level ?? null)
+                    }
                     disabled={agent === "ollama"}
-                    title={agent === "ollama" ? "The local model always works at Project: its tools stay in the folder." : undefined}
+                    title={
+                      agent === "ollama"
+                        ? "The local model always works at Project: its tools stay in the folder."
+                        : undefined
+                    }
                     hint="You can change it later under the text box."
                     onChange={setAccess}
                   />

@@ -563,7 +563,10 @@ export const api = {
   checkOffice: () => request<OfficeStatus>("/office/check", { method: "POST" }),
   // 409: no longer pending (answered, timed out or stopped); its approval_resolved event follows.
   answerApproval: (id: string, approvalId: string, decision: ApprovalDecision) =>
-    request<AgentSession>(`/sessions/${id}/approvals/${approvalId}`, { method: "POST", body: JSON.stringify({ decision }) }),
+    request<AgentSession>(`/sessions/${id}/approvals/${approvalId}`, {
+      method: "POST",
+      body: JSON.stringify({ decision }),
+    }),
   stop: (id: string) => request<AgentSession>(`/sessions/${id}/stop`, { method: "POST" }),
   updateSession: (id: string, body: SessionUpdate) =>
     request<AgentSession>(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
@@ -583,9 +586,9 @@ export const api = {
     request<ModelCatalog>("/models/check", { method: "POST", body: JSON.stringify({ agent }) }),
   getSettings: () => request<HubSettings>("/settings"),
   // Starts the agent's CLI for a moment (no model turn) and returns its MCP servers and tools.
-  refreshMcpTools: (agent: McpAgent) => request<McpToolList>(`/settings/mcp-tools/${agent}/refresh`, { method: "POST" }),
-  putSettings: (body: HubSettings) =>
-    request<HubSettings>("/settings", { method: "PUT", body: JSON.stringify(body) }),
+  refreshMcpTools: (agent: McpAgent) =>
+    request<McpToolList>(`/settings/mcp-tools/${agent}/refresh`, { method: "POST" }),
+  putSettings: (body: HubSettings) => request<HubSettings>("/settings", { method: "PUT", body: JSON.stringify(body) }),
   streamUrl: (id: string) => `/api/sessions/${id}/stream`,
   listFolders: (path: string | null, showHidden = false) => {
     const params = new URLSearchParams();

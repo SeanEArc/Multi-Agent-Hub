@@ -15,12 +15,25 @@ export const BADGES: Record<AttachmentKind, string> = {
 };
 
 /** Files picked in the composer, before sending: a thumbnail for images, removable. */
-export function PendingChips({ files, onRemove, disabled }: { files: File[]; onRemove: (index: number) => void; disabled?: boolean }) {
+export function PendingChips({
+  files,
+  onRemove,
+  disabled,
+}: {
+  files: File[];
+  onRemove: (index: number) => void;
+  disabled?: boolean;
+}) {
   if (!files.length) return null;
   return (
     <div className="attach-chips" aria-label="Attached files">
       {files.map((file, index) => (
-        <PendingChip key={`${file.name}-${file.size}-${file.lastModified}-${index}`} file={file} disabled={disabled} onRemove={() => onRemove(index)} />
+        <PendingChip
+          key={`${file.name}-${file.size}-${file.lastModified}-${index}`}
+          file={file}
+          disabled={disabled}
+          onRemove={() => onRemove(index)}
+        />
       ))}
     </div>
   );
@@ -37,10 +50,20 @@ function PendingChip({ file, onRemove, disabled }: { file: File; onRemove: () =>
   }, [file, kind]);
   return (
     <span className="attach-chip" title={`${file.name} · ${sizeText(file.size)}`}>
-      {thumb ? <img className="attach-thumb" src={thumb} alt="" /> : <span className={`attach-badge kind-${kind}`}>{BADGES[kind]}</span>}
+      {thumb ? (
+        <img className="attach-thumb" src={thumb} alt="" />
+      ) : (
+        <span className={`attach-badge kind-${kind}`}>{BADGES[kind]}</span>
+      )}
       <span className="attach-name">{file.name}</span>
       <span className="attach-size muted">{sizeText(file.size)}</span>
-      <button type="button" className="attach-remove" aria-label={`Remove ${file.name}`} disabled={disabled} onClick={onRemove}>
+      <button
+        type="button"
+        className="attach-remove"
+        aria-label={`Remove ${file.name}`}
+        disabled={disabled}
+        onClick={onRemove}
+      >
         ×
       </button>
     </span>
@@ -98,7 +121,11 @@ function InlineImage({ sessionId, attachment }: { sessionId: string; attachment:
 
 function FileRow({ sessionId, attachment }: { sessionId: string; attachment: Attachment }) {
   const { open, error, previews } = useOpen(sessionId, attachment);
-  const details = [KIND_NAMES[attachment.kind], attachment.pages ? `${attachment.pages} page${attachment.pages === 1 ? "" : "s"}` : null, sizeText(attachment.size)]
+  const details = [
+    KIND_NAMES[attachment.kind],
+    attachment.pages ? `${attachment.pages} page${attachment.pages === 1 ? "" : "s"}` : null,
+    sizeText(attachment.size),
+  ]
     .filter(Boolean)
     .join(" · ");
   const copy = attachment.text_path
@@ -107,7 +134,12 @@ function FileRow({ sessionId, attachment }: { sessionId: string; attachment: Att
       ? `no text copy${attachment.note ? `: ${attachment.note}` : ""}`
       : null;
   return (
-    <button type="button" className="attach-file" title={error ?? `${previews ? "Preview" : "Open"} ${attachment.path}`} onClick={() => void open()}>
+    <button
+      type="button"
+      className="attach-file"
+      title={error ?? `${previews ? "Preview" : "Open"} ${attachment.path}`}
+      onClick={() => void open()}
+    >
       <span className={`attach-badge kind-${attachment.kind}`}>{BADGES[attachment.kind]}</span>
       <span className="attach-file-name">{attachment.name}</span>
       <span className="muted attach-file-details">{details}</span>

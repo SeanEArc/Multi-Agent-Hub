@@ -48,7 +48,9 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   // The agent and model picked under the text box, waiting for the switch to be confirmed.
-  const [switchTo, setSwitchTo] = useState<{ agent: AgentKind; model: string | null; effort: Effort | null } | null>(null);
+  const [switchTo, setSwitchTo] = useState<{ agent: AgentKind; model: string | null; effort: Effort | null } | null>(
+    null,
+  );
   const [savingPolicy, setSavingPolicy] = useState(false);
   const [controlError, setControlError] = useState<string | null>(null);
   const local = useLocalModels(session.agent === "ollama");
@@ -181,7 +183,9 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
       await api.deleteSession(session.id);
     } catch (err) {
       if (err instanceof ApiError && err.detail?.changes) {
-        alert("The worktree has uncommitted changes. Open Worktree to commit or discard them, then delete the session.");
+        alert(
+          "The worktree has uncommitted changes. Open Worktree to commit or discard them, then delete the session.",
+        );
         return;
       }
       throw err;
@@ -210,7 +214,9 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
               <button
                 className={`chip chip-button${worktree.status === "removed" ? " removed" : ""}`}
                 onClick={() => setShowWorktree(true)}
-                title={worktree.status === "active" ? "Worktree branch" : "The worktree was removed; the branch is kept"}
+                title={
+                  worktree.status === "active" ? "Worktree branch" : "The worktree was removed; the branch is kept"
+                }
               >
                 ⑂ {worktree.branch}
               </button>
@@ -221,8 +227,8 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
           </div>
           {session.agent === "ollama" && (
             <div className="hint">
-              Runs on this PC with no subscription. Local models are slower and weaker at coding than Claude and
-              Codex: check their changes, and hand off if one gets stuck.
+              Runs on this PC with no subscription. Local models are slower and weaker at coding than Claude and Codex:
+              check their changes, and hand off if one gets stuck.
             </div>
           )}
         </div>
@@ -248,7 +254,11 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
                 key={option}
                 aria-pressed={layout === option}
                 onClick={() => onLayoutChange(option)}
-                title={option === "panel" ? "Plan and subagents above the transcript" : "Plan, subagents and files in a side panel"}
+                title={
+                  option === "panel"
+                    ? "Plan and subagents above the transcript"
+                    : "Plan, subagents and files in a side panel"
+                }
               >
                 {option === "panel" ? "Panel" : "Split"}
               </button>
@@ -261,129 +271,147 @@ export function SessionView({ session, onChanged, onDeleted, layout, onLayoutCha
       </header>
 
       <PreviewContext.Provider value={{ current: preview, show: setPreview }}>
-      <AttachFilesContext.Provider value={attachFiles}>
-        <OutputsProvider sessionId={session.id} files={outputs}>
-          <div className={`session-body ${layout}${preview ? " previewing" : ""}${filesAside ? " with-files" : ""}`}>
-            <div className="session-main">
-              {view === "history" ? (
-                // Its own element, so it opens at the top rather than at the transcript's scroll position.
-                <div key="history" className="transcript-scroller">
-                  <HistoryView
-                    session={session}
-                    events={events}
-                    status={status}
-                    projectPath={folder}
-                    onShowInTranscript={(eventId) => {
-                      setView("transcript");
-                      setJumpTo(eventId);
-                    }}
-                    onChanged={onChanged}
-                  />
-                </div>
-              ) : (
-                <div
-                  className="transcript-scroller"
-                  ref={scroller}
-                  // Pictures in the conversation load after their rows; stay at the bottom as they do.
-                  onLoadCapture={(e) => {
-                    if (stickToBottom.current) e.currentTarget.scrollTop = e.currentTarget.scrollHeight;
-                  }}
-                  onScroll={(e) => {
-                    const el = e.currentTarget;
-                    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-                  }}
-                >
-                  {events.length === 0 && status === "ready" ? (
-                    <div className="empty-state">
-                      <p>Send a message to start {agentName} in</p>
-                      <code>{folder}</code>
-                    </div>
-                  ) : (
-                    <Transcript
-                      sessionId={session.id}
+        <AttachFilesContext.Provider value={attachFiles}>
+          <OutputsProvider sessionId={session.id} files={outputs}>
+            <div className={`session-body ${layout}${preview ? " previewing" : ""}${filesAside ? " with-files" : ""}`}>
+              <div className="session-main">
+                {view === "history" ? (
+                  // Its own element, so it opens at the top rather than at the transcript's scroll position.
+                  <div key="history" className="transcript-scroller">
+                    <HistoryView
+                      session={session}
                       events={events}
                       status={status}
                       projectPath={folder}
-                      chat={session.chat}
-                      onAcceptHandoff={async (agent, model, effort) => {
-                        stickToBottom.current = true;
-                        await api.handoff(session.id, { agent, model, effort });
-                        onChanged();
+                      onShowInTranscript={(eventId) => {
+                        setView("transcript");
+                        setJumpTo(eventId);
                       }}
-                      // In the split layout the card stands in for the side panel on narrow windows.
-                      header={<ProgressCard {...progressProps} />}
+                      onChanged={onChanged}
                     />
-                  )}
-                </div>
-              )}
-
-              <Composer
-                status={status}
-                agent={session.agent}
-                loadCommands={async () => (await api.commands(session.agent, { sessionId: session.id })).commands}
-                commandsKey={`${session.id}:${session.agent}`}
-                attachRef={attachRef}
-                notes={controlError ? <span className="hint warning">{controlError}</span> : undefined}
-                picker={
-                  <ModelPicker
-                    agent={session.agent}
-                    model={session.model}
-                    effort={session.effort ?? null}
-                    local={local}
-                    disabled={busy}
-                    title={busy ? "Stop the running turn to switch" : `Messages go to ${agentName} (${model}). Pick another agent or model to switch.`}
-                    onChange={(agent, model, effort) => {
-                      if (agent !== session.agent || model !== session.model) setSwitchTo({ agent, model, effort });
-                      else if (effort !== (session.effort ?? null)) void changeEffort(effort);
+                  </div>
+                ) : (
+                  <div
+                    className="transcript-scroller"
+                    ref={scroller}
+                    // Pictures in the conversation load after their rows; stay at the bottom as they do.
+                    onLoadCapture={(e) => {
+                      if (stickToBottom.current) e.currentTarget.scrollTop = e.currentTarget.scrollHeight;
                     }}
-                  />
-                }
-                controls={
-                  <>
-                    <FolderLock chat={session.chat} path={session.project_path} />
-                    {access && (
-                      <AccessPicker
-                        level={localAgent ? access : (session.access_level ?? null)}
-                        // The default now (from Settings; older backends: while the session follows it, the level it got).
-                        defaultLevel={
-                          localAgent ? null : (settings?.resolved_access_level ?? (session.access_level ? null : access))
-                        }
-                        disabled={localAgent}
-                        title={localAgent ? "The local model always works at Project: its tools stay in the folder." : undefined}
-                        hint={busy ? "Applies from the agent's next turn; the running turn keeps its level." : "Applies from the agent's next turn."}
-                        onChange={(level) => void changeAccess(level)}
+                    onScroll={(e) => {
+                      const el = e.currentTarget;
+                      stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+                    }}
+                  >
+                    {events.length === 0 && status === "ready" ? (
+                      <div className="empty-state">
+                        <p>Send a message to start {agentName} in</p>
+                        <code>{folder}</code>
+                      </div>
+                    ) : (
+                      <Transcript
+                        sessionId={session.id}
+                        events={events}
+                        status={status}
+                        projectPath={folder}
+                        chat={session.chat}
+                        onAcceptHandoff={async (agent, model, effort) => {
+                          stickToBottom.current = true;
+                          await api.handoff(session.id, { agent, model, effort });
+                          onChanged();
+                        }}
+                        // In the split layout the card stands in for the side panel on narrow windows.
+                        header={<ProgressCard {...progressProps} />}
                       />
                     )}
-                    {settings?.chaining_enabled !== false && settings && (
-                      <AutoHandoffSwitch checked={autoHandoff} disabled={savingPolicy} onChange={(on) => void changeAutoHandoff(on)} />
-                    )}
-                  </>
-                }
-                onSend={async (text, files) => {
-                  showView("transcript");
-                  await sendWithFiles(session.id, text, files);
-                  onChanged();
-                }}
-                onStop={async () => {
-                  await api.stop(session.id);
-                  onChanged();
-                }}
-              />
+                  </div>
+                )}
+
+                <Composer
+                  status={status}
+                  agent={session.agent}
+                  loadCommands={async () => (await api.commands(session.agent, { sessionId: session.id })).commands}
+                  commandsKey={`${session.id}:${session.agent}`}
+                  attachRef={attachRef}
+                  notes={controlError ? <span className="hint warning">{controlError}</span> : undefined}
+                  picker={
+                    <ModelPicker
+                      agent={session.agent}
+                      model={session.model}
+                      effort={session.effort ?? null}
+                      local={local}
+                      disabled={busy}
+                      title={
+                        busy
+                          ? "Stop the running turn to switch"
+                          : `Messages go to ${agentName} (${model}). Pick another agent or model to switch.`
+                      }
+                      onChange={(agent, model, effort) => {
+                        if (agent !== session.agent || model !== session.model) setSwitchTo({ agent, model, effort });
+                        else if (effort !== (session.effort ?? null)) void changeEffort(effort);
+                      }}
+                    />
+                  }
+                  controls={
+                    <>
+                      <FolderLock chat={session.chat} path={session.project_path} />
+                      {access && (
+                        <AccessPicker
+                          level={localAgent ? access : (session.access_level ?? null)}
+                          // The default now (from Settings; older backends: while the session follows it, the level it got).
+                          defaultLevel={
+                            localAgent
+                              ? null
+                              : (settings?.resolved_access_level ?? (session.access_level ? null : access))
+                          }
+                          disabled={localAgent}
+                          title={
+                            localAgent
+                              ? "The local model always works at Project: its tools stay in the folder."
+                              : undefined
+                          }
+                          hint={
+                            busy
+                              ? "Applies from the agent's next turn; the running turn keeps its level."
+                              : "Applies from the agent's next turn."
+                          }
+                          onChange={(level) => void changeAccess(level)}
+                        />
+                      )}
+                      {settings?.chaining_enabled !== false && settings && (
+                        <AutoHandoffSwitch
+                          checked={autoHandoff}
+                          disabled={savingPolicy}
+                          onChange={(on) => void changeAutoHandoff(on)}
+                        />
+                      )}
+                    </>
+                  }
+                  onSend={async (text, files) => {
+                    showView("transcript");
+                    await sendWithFiles(session.id, text, files);
+                    onChanged();
+                  }}
+                  onStop={async () => {
+                    await api.stop(session.id);
+                    onChanged();
+                  }}
+                />
+              </div>
+              {layout === "split" && !preview && (
+                <ProgressAside {...progressProps}>
+                  <OutputFiles />
+                </ProgressAside>
+              )}
+              {filesAside && (
+                <aside className="progress-aside" aria-label="Files from agents">
+                  <OutputFiles />
+                </aside>
+              )}
+              {preview && <PreviewPane target={preview} onClose={() => setPreview(null)} />}
             </div>
-            {layout === "split" && !preview && (
-              <ProgressAside {...progressProps}>
-                <OutputFiles />
-              </ProgressAside>
-            )}
-            {filesAside && (
-              <aside className="progress-aside" aria-label="Files from agents">
-                <OutputFiles />
-              </aside>
-            )}
-            {preview && <PreviewPane target={preview} onClose={() => setPreview(null)} />}
-          </div>
-        </OutputsProvider>
-      </AttachFilesContext.Provider>
+          </OutputsProvider>
+        </AttachFilesContext.Provider>
       </PreviewContext.Provider>
 
       {showWorktree && worktree && (

@@ -215,9 +215,20 @@ export function Composer({
         </div>
       )}
       {error && <div className="composer-error">{error}</div>}
-      <PendingChips files={files} disabled={busy} onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))} />
+      <PendingChips
+        files={files}
+        disabled={busy}
+        onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))}
+      />
       {menuOpen && (
-        <SlashMenu commands={commands} error={commandsError} query={query} active={active} onPick={pick} onHover={setActive} />
+        <SlashMenu
+          commands={commands}
+          error={commandsError}
+          query={query}
+          active={active}
+          onPick={pick}
+          onHover={setActive}
+        />
       )}
       <textarea
         ref={input}

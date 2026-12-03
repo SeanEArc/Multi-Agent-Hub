@@ -36,7 +36,8 @@ export default function PdfView({ blob, onError }: { blob: Blob; onError: (messa
     const slots = new Map<Element, Slot>();
 
     function fail(e: unknown) {
-      if (!cancelled && !(e instanceof pdfjs.RenderingCancelledException)) onError(e instanceof Error ? e.message : String(e));
+      if (!cancelled && !(e instanceof pdfjs.RenderingCancelledException))
+        onError(e instanceof Error ? e.message : String(e));
     }
 
     function draw(slot: Slot) {

@@ -90,7 +90,7 @@ export function SwitchAgentDialog({ session, agent, model, effort, onDone, onClo
           <span className={`hint${problem ? " warning" : ""}`}>
             {local === null
               ? "Looking for Ollama…"
-              : problem ?? "A long brief may be shortened to fit the local model's context."}
+              : (problem ?? "A long brief may be shortened to fit the local model's context.")}
           </span>
         )}
 
@@ -100,10 +100,20 @@ export function SwitchAgentDialog({ session, agent, model, effort, onDone, onClo
           <button type="button" className="button" onClick={() => dialog.current?.close()}>
             Cancel
           </button>
-          <button type="button" className="button" disabled={busy || !!problem} onClick={() => void switchTo("nothing")}>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || !!problem}
+            onClick={() => void switchTo("nothing")}
+          >
             Start clean
           </button>
-          <button type="button" className="button" disabled={busy || !!problem} onClick={() => void switchTo("messages")}>
+          <button
+            type="button"
+            className="button"
+            disabled={busy || !!problem}
+            onClick={() => void switchTo("messages")}
+          >
             My messages only
           </button>
           <button type="submit" className="button primary" disabled={busy || !!problem} autoFocus>

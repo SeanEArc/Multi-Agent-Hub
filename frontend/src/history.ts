@@ -186,9 +186,10 @@ export function turnTokens(events: SessionEvent[]): Map<number, TokenCount> {
     if (event.payload.cumulative ?? event.agent === "codex") {
       // A smaller total means a new thread started (e.g. the first turn failed before Codex saved it).
       const grew = count.total >= thread.total;
-      counts.set(event.id, grew
-        ? { total: count.total - thread.total, cached: Math.max(0, count.cached - thread.cached) }
-        : count);
+      counts.set(
+        event.id,
+        grew ? { total: count.total - thread.total, cached: Math.max(0, count.cached - thread.cached) } : count,
+      );
       thread = count;
     } else {
       counts.set(event.id, count);

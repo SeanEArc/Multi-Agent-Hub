@@ -48,7 +48,15 @@ function fit(width: number, cards: boolean): number {
   return Math.max(0.35, Math.min(1, (width - (cards ? CARDS_PX : 64)) / PAGE_PX));
 }
 
-export default function DocxView({ blob, name, onError }: { blob: Blob; name: string; onError: (message: string) => void }) {
+export default function DocxView({
+  blob,
+  name,
+  onError,
+}: {
+  blob: Blob;
+  name: string;
+  onError: (message: string) => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const editor = useRef<DocxEditorRef>(null);
   const theme = useResolvedTheme();

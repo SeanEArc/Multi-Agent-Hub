@@ -101,7 +101,13 @@ function Actions({ sessionId, chat, attachment }: { sessionId: string; chat: boo
   return (
     <>
       <div className="output-actions generated-image-actions">
-        <button type="button" className="button subtle" disabled={busy} onClick={() => void saveToProject()} title="Copy it into the project folder">
+        <button
+          type="button"
+          className="button subtle"
+          disabled={busy}
+          onClick={() => void saveToProject()}
+          title="Copy it into the project folder"
+        >
           Save to project
         </button>
       </div>

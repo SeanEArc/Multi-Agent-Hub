@@ -1,5 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ACCESS_LEVELS, api, effortName, effortsFor, type AccessLevel, type AgentKind, type Effort, type CatalogAgent, type HubSettings, type McpAgent, type McpAllowList, type McpServer, type McpToolList, type ModelCatalog, type OfficeStatus, type ProgressLayout } from "../api";
+import {
+  ACCESS_LEVELS,
+  api,
+  effortName,
+  effortsFor,
+  type AccessLevel,
+  type AgentKind,
+  type Effort,
+  type CatalogAgent,
+  type HubSettings,
+  type McpAgent,
+  type McpAllowList,
+  type McpServer,
+  type McpToolList,
+  type ModelCatalog,
+  type OfficeStatus,
+  type ProgressLayout,
+} from "../api";
 import { useTheme } from "../theme";
 import { ChainEditor } from "./ChainEditor";
 import { AGENT_OPTIONS, FULL_ACCESS_WARNING } from "./ComposerControls";
@@ -56,7 +73,9 @@ export function SettingsDialog({ onClose }: Props) {
               </button>
             ))}
           </div>
-          <span className="hint">System follows the Windows light or dark setting. Applies right away, in this browser.</span>
+          <span className="hint">
+            System follows the Windows light or dark setting. Applies right away, in this browser.
+          </span>
         </div>
         {settings ? (
           <>
@@ -68,7 +87,11 @@ export function SettingsDialog({ onClose }: Props) {
                   value={defaultAgent}
                   onChange={(e) => {
                     const agent = e.target.value as AgentKind;
-                    setSettings({ ...settings, default_agent: agent, default_model: firstModel(agent, local, catalog) });
+                    setSettings({
+                      ...settings,
+                      default_agent: agent,
+                      default_model: firstModel(agent, local, catalog),
+                    });
                   }}
                 >
                   {AGENT_OPTIONS.map((o) => (
@@ -111,7 +134,9 @@ export function SettingsDialog({ onClose }: Props) {
               Default access level
               <select
                 value={settings.default_access_level ?? ""}
-                onChange={(e) => setSettings({ ...settings, default_access_level: (e.target.value || null) as AccessLevel | null })}
+                onChange={(e) =>
+                  setSettings({ ...settings, default_access_level: (e.target.value || null) as AccessLevel | null })
+                }
               >
                 <option value="">App default (HUB_ACCESS_LEVEL, Ask unless set)</option>
                 {ACCESS_LEVELS.map((l) => (
@@ -153,7 +178,10 @@ export function SettingsDialog({ onClose }: Props) {
               <>
                 <div className="field">
                   <span>Default handoff chain</span>
-                  <ChainEditor chain={settings.default_chain} onChange={(default_chain) => setSettings({ ...settings, default_chain })} />
+                  <ChainEditor
+                    chain={settings.default_chain}
+                    onChange={(default_chain) => setSettings({ ...settings, default_chain })}
+                  />
                   <span className="hint">
                     When an agent hits its usage limit, the next agent below it takes over from a brief of the task and
                     the git diff.
@@ -291,12 +319,18 @@ function OfficeLine() {
   }
 
   const busy = checking || office?.status === "checking";
-  const shown = !office ? "…" : office.status === "found" ? `found${office.version ? ` (version ${office.version})` : ""}` : office.status;
+  const shown = !office
+    ? "…"
+    : office.status === "found"
+      ? `found${office.version ? ` (version ${office.version})` : ""}`
+      : office.status;
   return (
     <div className="field">
       <span>Microsoft Office</span>
       <div className="model-check-row office-row">
-        <span className={`office-status office-${office?.status.replace(" ", "-") ?? "loading"}`}>{busy ? "checking…" : shown}</span>
+        <span className={`office-status office-${office?.status.replace(" ", "-") ?? "loading"}`}>
+          {busy ? "checking…" : shown}
+        </span>
         <button type="button" className="button" disabled={busy} onClick={() => void recheck()}>
           Check again
         </button>
@@ -364,8 +398,8 @@ function ModelCheck() {
         })}
       </ul>
       <span className="hint">
-        Sends a tiny prompt to each model once. The list also updates by itself as you use models: one your plan
-        can't use is marked "not on your plan".{" "}
+        Sends a tiny prompt to each model once. The list also updates by itself as you use models: one your plan can't
+        use is marked "not on your plan".{" "}
         {catalog && !offline
           ? catalog.codex_source === "account"
             ? "Codex models come from your Codex account."
@@ -423,7 +457,10 @@ function McpTools({
   function toggle(agent: McpAgent, server: string, tool: string, on: boolean) {
     const rest = allowed[agent].filter((e) => !(e.server === server && e.tool === tool));
     if (on && rest.length >= MCP_ALLOW_LIMIT) {
-      setErrors((e) => ({ ...e, [agent]: `At most ${MCP_ALLOW_LIMIT} MCP tools can be allowed per agent; untick some first.` }));
+      setErrors((e) => ({
+        ...e,
+        [agent]: `At most ${MCP_ALLOW_LIMIT} MCP tools can be allowed per agent; untick some first.`,
+      }));
       return;
     }
     onChange({ ...allowed, [agent]: on ? [...rest, { server, tool }] : rest });
@@ -433,9 +470,9 @@ function McpTools({
     <div className="field">
       <span>MCP tools agents may use without asking</span>
       <span className="hint warning">
-        An allowed tool runs without an approval card at Project, Ask and Auto, so it can spend that service&apos;s credit
-        or act on it (send, change, delete, buy) without asking you. Allow only tools you trust. Others ask or are refused
-        as the access level says.
+        An allowed tool runs without an approval card at Project, Ask and Auto, so it can spend that service&apos;s
+        credit or act on it (send, change, delete, buy) without asking you. Allow only tools you trust. Others ask or
+        are refused as the access level says.
       </span>
       <span className="hint">
         Refresh lists the servers set up for your user account; a project&apos;s own servers appear after a turn in that
@@ -443,7 +480,8 @@ function McpTools({
       </span>
       {MCP_AGENTS.map(({ agent, label }) => {
         const list = fresh[agent] ?? lists[agent] ?? null;
-        const isAllowed = (server: string, tool: string) => allowed[agent].some((e) => e.server === server && e.tool === tool);
+        const isAllowed = (server: string, tool: string) =>
+          allowed[agent].some((e) => e.server === server && e.tool === tool);
         const listed = new Set(list?.servers.flatMap((s) => s.tools.map((t) => `${s.name}\u0000${t.name}`)) ?? []);
         const unlisted = allowed[agent].filter((e) => !listed.has(`${e.server}\u0000${e.tool}`));
         return (
@@ -505,7 +543,8 @@ function McpServerTools({
       <summary>
         {server.name}{" "}
         <span className="muted">
-          · {server.status ?? "unknown"} · {count(server.tools.length, "tool")}{allowedCount ? `, ${allowedCount} allowed` : ""}
+          · {server.status ?? "unknown"} · {count(server.tools.length, "tool")}
+          {allowedCount ? `, ${allowedCount} allowed` : ""}
         </span>
       </summary>
       {blocked && <span className="hint">{blocked}</span>}

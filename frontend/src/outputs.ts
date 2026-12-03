@@ -14,7 +14,11 @@ export interface OutputChange {
  * The output files each event shows, by event id. Files no event names (written before the hub recorded this) are
  * placed by their time: at the first tool result or turn end after they were last written.
  */
-export function outputChanges(events: SessionEvent[], files: OutputFile[], running: boolean): Map<number, OutputChange[]> {
+export function outputChanges(
+  events: SessionEvent[],
+  files: OutputFile[],
+  running: boolean,
+): Map<number, OutputChange[]> {
   const changes = new Map<number, OutputChange[]>();
   const named = new Set<string>();
   for (const event of events) {

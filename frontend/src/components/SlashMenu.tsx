@@ -23,7 +23,10 @@ interface Props {
 export function matchCommands(commands: SlashCommand[], query: string): SlashCommand[] {
   const q = query.toLowerCase();
   const hits = commands.filter((c) => c.name.toLowerCase().includes(q));
-  return [...hits.filter((c) => c.name.toLowerCase().startsWith(q)), ...hits.filter((c) => !c.name.toLowerCase().startsWith(q))];
+  return [
+    ...hits.filter((c) => c.name.toLowerCase().startsWith(q)),
+    ...hits.filter((c) => !c.name.toLowerCase().startsWith(q)),
+  ];
 }
 
 export function SlashMenu({ commands, error, query, active, onPick, onHover }: Props) {
@@ -43,7 +46,9 @@ export function SlashMenu({ commands, error, query, active, onPick, onHover }: P
         <div className="slash-note muted">Looking up skills and commands…</div>
       ) : shown.length === 0 ? (
         <div className="slash-note muted">
-          {commands.length === 0 ? "No skills or commands for this agent yet. Add some under Skills." : `Nothing matches /${query}.`}
+          {commands.length === 0
+            ? "No skills or commands for this agent yet. Add some under Skills."
+            : `Nothing matches /${query}.`}
         </div>
       ) : (
         shown.map((c, i) => (

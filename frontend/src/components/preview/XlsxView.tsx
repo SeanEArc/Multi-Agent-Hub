@@ -42,7 +42,13 @@ export default function XlsxView({ blob, name, onError, onOpen }: Props) {
         </div>
       )}
       <div className="preview-grid">
-        <XlsxEditor file={file.bytes} fileName={name} readOnly showToolbar={false} onError={(error) => onError(error.message)} />
+        <XlsxEditor
+          file={file.bytes}
+          fileName={name}
+          readOnly
+          showToolbar={false}
+          onError={(error) => onError(error.message)}
+        />
       </div>
     </div>
   );
