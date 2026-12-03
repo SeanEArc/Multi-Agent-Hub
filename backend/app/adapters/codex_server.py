@@ -29,6 +29,7 @@ user has; `item/permissions/requestApproval` and everything else are still refus
 """
 
 import asyncio
+import contextlib
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,7 @@ ALLOWED_METHODS = frozenset({
     "review/start", "account/rateLimits/read", "mcpServerStatus/list", "skills/list",
 })
 REQUEST_TIMEOUT = 60.0
+STARTUP_EXIT_WAIT = 1.0  # after a failed start, how long to wait for the server to exit before reading its stderr
 # The "no" answer to each approval Codex can ask for (its `*ApprovalResponse` schema). The two older ones take a
 # `ReviewDecision`, whose plain decline is `abort`. Every other request gets an error reply.
 DECLINES: dict[str, dict[str, Any]] = {
@@ -70,9 +72,10 @@ class AppServer(StdioProcess):
     and `notifications`."""
 
     def __init__(self, command: Sequence[str], cwd: Path, runner: Runner, env: Mapping[str, str] | None = None,
-                 request_timeout: float = REQUEST_TIMEOUT) -> None:
+                 request_timeout: float = REQUEST_TIMEOUT, args: Sequence[str] = ()) -> None:
         # Added to the environment: headless git, plus what the adapter gives (hub-doc on PATH, the outputs folder).
-        super().__init__([*command, "app-server"], cwd, runner, env if env is not None else HEADLESS_GIT_ENV)
+        # `args` follow `app-server`: config overrides (`-c key=value`, the allowed MCP tools).
+        super().__init__([*command, "app-server", *args], cwd, runner, env if env is not None else HEADLESS_GIT_ENV)
         self.request_timeout = request_timeout
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._notifications: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -81,6 +84,8 @@ class AppServer(StdioProcess):
         self.token_usage: dict[str, dict[str, Any]] = {}
         # Set by the adapter during an Ask or Auto turn: approval requests go to the turn instead of being declined.
         self.forward_approvals = False
+        # The end of stderr when the server exited before answering `initialize` (a config it refused to load).
+        self.startup_error = ""
 
     async def __aenter__(self) -> "AppServer":
         await self.start()
@@ -94,6 +99,16 @@ class AppServer(StdioProcess):
         try:
             await self.request("initialize", {"clientInfo": {"name": "multi-agent-hub", "version": "1"}})
             await self._send({"method": "initialized"})
+        except Exception:
+            # A server that refused its config exits at once, but a write can fail (broken pipe) before the reader has
+            # seen the end: give it a moment to exit and keep its stderr, so the caller can tell why it failed.
+            if self._proc is not None:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(self._proc.wait(), STARTUP_EXIT_WAIT)
+                if self._proc.returncode is not None:
+                    self.startup_error = (await self.exit_details())[1]
+            await self.close()
+            raise
         except BaseException:
             await self.close()
             raise

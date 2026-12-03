@@ -52,6 +52,21 @@ Revision 7 (approvals; shapes from Claude Code 2.1.332, `sub-agents/runs/2026-11
 - An `interrupt` while requests wait ends the turn as `error_during_execution`. After a deny the fake waits 0.5 s
   (the model reacting) so an interrupt that follows the deny still ends the turn.
 - The turn's echo holds `approvals`: each answered request's tool and the response body.
+
+Revision 7 PR 3 (MCP tools and images; `sub-agents/runs/2026-12-02-rev7-pr3-mcp/probe.md`, shapes in `mcp_samples`):
+- `--allowedTools` / `--allowed-tools` is variadic as in the real CLI (commander `<tools...>`): every following argument
+  up to the next one starting with `-` is a rule, each split on commas and spaces outside parentheses, and repeated
+  flags add up. A rule that names a tool exactly (`mcp__img__make_image`) or its whole server (`mcp__img`) lets that
+  tool run with no `can_use_tool` (probe check 3); `Bash(hub-doc *)`-style rules match nothing here.
+- `!mcp SERVER TOOL [image=KINDS]` (repeat for several calls in one message): the model first loads the deferred
+  tool with `ToolSearch` (needs no approval, as live), then calls `mcp__SERVER__TOOL`, handled like `!ask` (rule, `auto`/`bypassPermissions`, host prompt, or denied). When
+  it runs, its `tool_result` content is `mcp_samples.claude_content`: text, then one image block per kind (KINDS is a
+  comma list of `mcp_samples` kinds; `make_image` defaults to `png`, other tools return text), repeated in the line's
+  top-level `tool_use_result`, as the real CLI does.
+- `control_request {subtype: mcp_status}` (no model turn) answers `{mcpServers: [...]}` with each server's `config`
+  (launch command, args, env, URL, headers: made-up sentinels the hub must never keep). `FAKE_CLAUDE_MCP=probe` lists
+  the probe's servers (`mcp_samples.CLAUDE_STATUS_PROBE`) there and in `init` (`mcp_servers`, MCP `tools`); without it,
+  the one `fake-mcp` server as before.
 """
 
 import base64
@@ -66,7 +81,10 @@ import time
 import uuid
 from pathlib import Path
 
+import mcp_samples
+
 mode, args = sys.argv[1], sys.argv[2:]
+MCP_PROBE = os.environ.get("FAKE_CLAUDE_MCP") == "probe"
 LOG = os.environ.get("FAKE_CLAUDE_LOG")
 UNPROMPTED_DELAY = float(os.environ.get("FAKE_CLAUDE_UNPROMPTED_DELAY") or 0)  # seconds the unprompted turn takes
 PID = os.getpid()
@@ -104,6 +122,42 @@ def flags(name: str) -> list[str]:
 
 
 log("launch", argv=args, cwd=os.getcwd(), mode=mode)
+
+
+def split_rules(value: str) -> list[str]:
+    """One `--allowedTools` argument's rules: split on commas and whitespace outside parentheses."""
+    rules, depth, current = [], 0, ""
+    for char in value:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        if depth == 0 and (char == "," or char.isspace()):
+            if current:
+                rules.append(current)
+            current = ""
+            continue
+        current += char
+    if current:
+        rules.append(current)
+    return rules
+
+
+def flag_rules() -> list[str]:
+    """Every `--allowedTools` rule, read greedily as the real CLI's variadic option does."""
+    rules, index = [], 0
+    while index < len(args):
+        if args[index] in ("--allowedTools", "--allowed-tools"):
+            index += 1
+            while index < len(args) and not args[index].startswith("-"):
+                rules += split_rules(args[index])
+                index += 1
+            continue
+        index += 1
+    return rules
+
+
+ALLOWED_RULES = flag_rules()
 
 # --- The launch, checked as the real CLI checks it ---------------------------------------------------------------
 if flag("--input-format") != "stream-json":  # the hub always sends stream-json; a plain prompt means a missed path
@@ -244,6 +298,9 @@ def control(request_id: str, request: dict) -> None:
     elif subtype == "get_settings":
         ok({"effective": {"effortLevel": state["effort"], "model": state["model"],
                           "permissions": {"additionalDirectories": state["additional_directories"]}}})
+    elif subtype == "mcp_status":
+        servers = mcp_samples.CLAUDE_STATUS_PROBE if MCP_PROBE else mcp_samples.CLAUDE_STATUS_DEFAULT
+        ok({"mcpServers": json.loads(json.dumps(servers))})
     elif subtype == "set_cwd":
         error("path must be a non-empty string", "invalid_request")
     else:
@@ -369,7 +426,17 @@ def hub_rule(request: dict, entry: object) -> bool:
             and entry_rules[0].get("toolName") == request["tool_name"] and entry_rules[0].get("ruleContent") == expected)
 
 
+def allowed_by_flag(tool: str) -> bool:
+    """An MCP tool named by an `--allowedTools` rule: exactly, or its whole server (`mcp__<server>`)."""
+    if not tool.startswith("mcp__"):
+        return False
+    server = "__".join(tool.split("__")[:2])
+    return tool in ALLOWED_RULES or server in ALLOWED_RULES
+
+
 def remembered(tool: str, tool_input: dict) -> bool:
+    if allowed_by_flag(tool):
+        return True
     command = str(tool_input.get("command") or "")
     for rule in session_rules:
         if rule.get("toolName") != tool:
@@ -431,6 +498,30 @@ def ask_tools(kind: str, count: int, cwd: str) -> list[dict]:
     return tools
 
 
+def mcp_tools(found: list[tuple[str, str, str]]) -> list[dict]:
+    """`!mcp SERVER TOOL [KINDS]` calls, with the request fields the real CLI sends for an MCP tool (probe check 3)."""
+    tools = []
+    for server, name, kinds in found:
+        full = f"mcp__{server}__{name}"
+        kind_list = [k for k in kinds.split(",") if k] if kinds else mcp_samples.default_kinds(name)
+        extra = {"mcp_server": {"name": server, "source": "dynamic"},
+                 "display_name": name.replace("_", " ").title(), "server_policy_ask_only": True,
+                 "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": full}], "behavior": "allow",
+                                             "destination": "localSettings"}]}
+        tools.append({"name": full, "input": {"subject": "cat"} if name == "make_image" else {}, "extra": extra,
+                      "result": mcp_samples.claude_content(name, kind_list)})
+    return tools
+
+
+def tool_search(tools: list[dict]) -> None:
+    """The real CLI loads a deferred MCP tool with ToolSearch first; that needs no approval."""
+    for tool in tools:
+        tool_id = f"toolu_{uuid.uuid4().hex[:20]}"
+        emit({"type": "assistant", "parent_tool_use_id": None, "session_id": session_id, "message": {"content": [
+            {"type": "tool_use", "id": tool_id, "name": "ToolSearch", "input": {"query": f"select:{tool['name']}"}}]}})
+        tool_result(tool_id, [{"type": "tool_reference", "tool_name": tool["name"]}], False)
+
+
 def outside_repo(cwd: str) -> str:
     """A repository beside the working folder (it has a `.git` folder), for the `git -C` kinds."""
     repo = Path(cwd).parent / "claude-outside"
@@ -451,9 +542,18 @@ def block_tools(count: int) -> list[dict]:
     return tools
 
 
-def tool_result(tool_id: str, content: str, is_error: bool) -> None:
+def tool_result(tool_id: str, content, is_error: bool, extra: dict | None = None) -> None:
     emit({"type": "user", "parent_tool_use_id": None, "session_id": session_id, "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tool_id, "is_error": is_error, "content": content}]}})
+        {"type": "tool_result", "tool_use_id": tool_id, "is_error": is_error, "content": content}]}, **(extra or {})})
+
+
+def ran(tool_id: str, tool: dict, decision: dict) -> None:
+    """A tool that ran: an MCP tool's own content (with the real CLI's top-level copy), else `ran: <input>`."""
+    if "result" in tool:
+        tool_result(tool_id, tool["result"], False, {"tool_use_result": tool["result"], "tool_result_meta": [
+            {"id": tool_id, "permission_decision": decision}]})
+    else:
+        tool_result(tool_id, f"ran: {json.dumps(tool['input'])}", False)
 
 
 def denied(tool: dict, tool_id: str, reason_type: str, reason: str, message: str) -> None:
@@ -483,7 +583,7 @@ def run_approvals(prompt: str, tools: list[dict], stagger: float) -> list[dict] 
         runs = (not tool.get("blocked") and (remembered(tool["name"], tool["input"])
                                               or mode_now in ("bypassPermissions", "auto")))
         if runs:
-            tool_result(tool_id, f"ran: {json.dumps(tool['input'])}", False)
+            ran(tool_id, tool, {"decision": "accept", "source": "config", "reason_type": "rule"})
             continue
         if not HOST_PROMPTS:
             denied(tool, tool_id, "asyncAgent", "no approval surface in this session; permission request denied "
@@ -511,7 +611,7 @@ def run_approvals(prompt: str, tools: list[dict], stagger: float) -> list[dict] 
         body = pending["response"]
         answers.append({"tool": tool["name"], "request_id": request_id, "response": body})
         if body["behavior"] == "allow":
-            tool_result(tool_id, f"ran: {json.dumps(tool['input'])}", False)
+            ran(tool_id, tool, {"decision": "accept", "source": "user"})
         else:
             tool_result(tool_id, body["message"], True)
     if interrupted.is_set() or (any(a["response"]["behavior"] == "deny" for a in answers) and interrupted.wait(0.5)):
@@ -565,8 +665,10 @@ def init_line() -> None:
           "skills": ["fake-skill", *state["skills"]],
           "slash_commands": ["fake-skill", *state["skills"], "compact", "context", "usage", "code-review", "clear",
                              "model", "doctor", "__internal"],
-          "terminal_slash_commands": ["doctor"], "mcp_servers": [{"name": "fake-mcp", "status": "connected"}],
-          "tools": ["Read", "Skill", "Bash"]})
+          "terminal_slash_commands": ["doctor"],
+          "mcp_servers": (mcp_samples.CLAUDE_INIT_SERVERS_PROBE if MCP_PROBE
+                          else [{"name": "fake-mcp", "status": "connected"}]),
+          "tools": ["Read", "Skill", "Bash", *(mcp_samples.CLAUDE_INIT_TOOLS_PROBE if MCP_PROBE else [])]})
 
 
 TURN_COST = 0.001
@@ -731,9 +833,14 @@ def turn(message: dict) -> None:
     approvals_given = None
     ask = re.search(r"!ask\s+(bash|web|mcp|folder|ps|psstar|gitc)\b(?:\s+(\d+))?", prompt)
     block = re.search(r"!block\s+(\d+)", prompt)
-    if ask or block:
+    mcp = re.findall(r"!mcp\s+(\S+)\s+([A-Za-z0-9_.-]+)(?:[ \t]+image=([a-z0-9_,]+))?", prompt)
+    if ask or block or mcp:
         stagger = re.search(r"!stagger\s+(\d+(?:\.\d+)?)", prompt)
-        tools = block_tools(int(block[1])) if block else ask_tools(ask[1], int(ask[2] or 1), os.getcwd())
+        if mcp:
+            tools = mcp_tools(mcp)
+            tool_search(tools)
+        else:
+            tools = block_tools(int(block[1])) if block else ask_tools(ask[1], int(ask[2] or 1), os.getcwd())
         approvals_given = run_approvals(prompt, tools, float(stagger[1]) if stagger else 0.0)
         if approvals_given is None:
             return  # interrupted

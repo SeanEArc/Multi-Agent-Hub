@@ -302,3 +302,37 @@
   min-width: 180px;
 }
 
+/* Settings: the MCP tools each agent may use without asking (revision 7 PR 3). */
+.mcp-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.mcp-server {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.mcp-server > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.mcp-tools {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mcp-tools li {
+  overflow-wrap: anywhere;
+}
+

@@ -33,7 +33,8 @@ async def run(adapter: "CodexAdapter", name: str, rest: str) -> AsyncGenerator[A
         raise ValueError(f"Codex has no /{name} the hub can run")
     adapter._begin()
     try:
-        server = await adapter._open()
+        # A review gets no allowed MCP tools (it stays at the hub's own policy), so it runs on a server without them.
+        server = await adapter._open(mcp=name not in ("review", "code-review"))
         if adapter._stopping:  # a stop that came in while the server was starting
             await adapter._discard()
             yield adapter._stopped()

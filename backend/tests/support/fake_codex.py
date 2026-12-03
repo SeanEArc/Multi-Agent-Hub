@@ -37,7 +37,7 @@ Modes (the turn's behavior):
 - reachedlimit / throttle / textlimit (commands): `/compact` and `/review` fail with the rate-limit snapshot saying
   the limit is reached (code `other`), with `rateLimitExceeded` and no snapshot, or with limit words in the text only.
 - stderrcrash: 300 KB on stderr (two-byte characters), a last line "LAST LINE ü", then exit code 3.
-- hugeline: a 17 MB line, past the hub's 16 MB stream limit (`runner.STREAM_LIMIT`).
+- hugeline: a 68 MB line, past the hub's 64 MiB stream limit (`runner.STREAM_LIMIT`).
 - resumefail: `thread/resume` fails with "no rollout found for thread id ..." (probe.md: a thread Codex doesn't know).
 - hang also holds commands: `/compact` never ends, and `/review` runs a command (a real child process) that never
   ends.
@@ -74,6 +74,23 @@ logs, and the app-server JSON schema). Directives in a turn's text, in any mode 
   other than `session` (such as `always`) is a violation. A violation is logged (`kind: violation`), printed to stderr,
   and the server exits with code 8.
 - The echo holds `approvals`: each answered request's method and result.
+
+Revision 7 PR 3 (MCP tools and images; `sub-agents/runs/2026-12-02-rev7-pr3-mcp/probe.md`, shapes in `mcp_samples`):
+- `-c key=value` / `--config key=value` after `app-server` are config overrides as in the real CLI: the key is a dotted
+  path, the value is parsed as TOML and taken as a plain string when it isn't TOML. The echo holds them as `config`.
+  `mcp_servers.<server>.tools.<tool>.approval_mode = "approve"` pre-approves that tool: it runs with no elicitation and
+  no auto review (probe check 4), also under `approvalPolicy: never` (modeled: approve means no approval is needed;
+  the probe checked only `on-request`).
+- `!mcp SERVER TOOL [image=KINDS]` (repeat for several): an `mcpToolCall` handled like `!ask mcp` (pre-approved, full
+  access, never, auto review, or `mcpServer/elicitation/request` with the probe's `_meta`, `persist: [session,
+  always]`). When it runs, `result.content` is `mcp_samples.codex_content`: text, then one `{type: image, data,
+  mimeType}` per kind (`make_image` defaults to `png`; other tools return text).
+- `FAKE_CODEX_MCP_SERVERS=a,b` (the servers config.toml defines): an override for another server makes the server exit
+  at startup with code 1 and "Error: invalid transport / in `mcp_servers.<s>`" on stderr, as the real one does.
+- `FAKE_CODEX_MCP=hang|error|loop`: `mcpServerStatus/list` never answers / answers with an error / always has a next page.
+- `mcpServerStatus/list` with `FAKE_CODEX_MCP=probe` returns the probe's servers in two pages
+  (`mcp_samples.CODEX_PAGES_PROBE`; the second needs `cursor` = the first reply's `nextCursor`); without it, the one
+  `docs` server as before.
 """
 
 import base64
@@ -86,8 +103,11 @@ import zlib
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from pathlib import Path
+
+import mcp_samples
 
 mode, args = sys.argv[1], sys.argv[2:]
 LOG = os.environ.get("FAKE_CODEX_LOG")
@@ -139,6 +159,44 @@ log("launch", argv=sys.argv[1:], cwd=os.getcwd())
 if args[:1] != ["app-server"]:
     print(f"fake codex: only `app-server` exists (got {args[:2]})", file=sys.stderr)
     sys.exit(64)
+
+
+def config_overrides() -> dict:
+    """`-c key=value` overrides, as codex-cli reads them: TOML value, else the raw text as a string."""
+    found: dict = {}
+    for index, arg in enumerate(args):
+        if arg in ("-c", "--config") and index + 1 < len(args):
+            key, sep, raw = args[index + 1].partition("=")
+            if not sep:
+                print(f"Error: Invalid override (missing '='): {args[index + 1]}", file=sys.stderr)
+                sys.exit(2)
+            try:
+                value = tomllib.loads(f"v = {raw}")["v"]
+            except tomllib.TOMLDecodeError:
+                value = raw
+            found[key.strip()] = value
+    return found
+
+
+CONFIG = config_overrides()
+# `FAKE_CODEX_MCP_SERVERS=a,b`: the servers the user's config.toml defines. An override for any other server is refused
+# at startup as codex-cli 0.164 does (engineer probe 2026-12-03): "Error: invalid transport / in `mcp_servers.<s>`" on
+# stderr and exit code 1, before `initialize` is answered.
+if (configured := os.environ.get("FAKE_CODEX_MCP_SERVERS")) is not None:
+    for key in CONFIG:
+        parts = key.split(".")
+        if parts[0] == "mcp_servers" and len(parts) > 1 and parts[1] not in configured.split(","):
+            print(f"Error: invalid transport\nin `mcp_servers.{parts[1]}`", file=sys.stderr)
+            sys.exit(1)
+# `FAKE_CODEX_STARTUP_FAIL=<text>`: the server prints the text on stderr and exits with code 1 at startup, whatever its
+# overrides (a config error the hub didn't cause).
+if os.environ.get("FAKE_CODEX_STARTUP_FAIL"):
+    print(os.environ["FAKE_CODEX_STARTUP_FAIL"], file=sys.stderr)
+    sys.exit(1)
+
+
+def pre_approved(server: str, tool: str) -> bool:
+    return CONFIG.get(f"mcp_servers.{server}.tools.{tool}.approval_mode") == "approve"
 
 
 threads: dict[str, dict] = {}  # loaded in this process: id -> {params, method, total, ephemeral}
@@ -246,7 +304,7 @@ def echo(thread: str, params: dict, extra: dict | None = None) -> str:
         "args": args, "prompt": "\n\n".join(texts), "texts": texts, "images": images,
         "image_errors": [p for p in images if not Path(p).is_file()],
         "thread": {**state["params"], "method": state["method"]},
-        "turn": {k: v for k, v in params.items() if k != "input"}, "pid": PID, **(extra or {}),
+        "turn": {k: v for k, v in params.items() if k != "input"}, "pid": PID, "config": CONFIG, **(extra or {}),
     }, ensure_ascii=False)
 
 
@@ -345,7 +403,7 @@ def run_turn(thread: str, turn: str, params: dict) -> None:
         log("exit", code=3)
         os._exit(3)
     if mode == "hugeline":
-        sys.stdout.write("x" * 17_000_000 + "\n")
+        sys.stdout.write("x" * 68_000_000 + "\n")
         sys.stdout.flush()
         return
     if mode == "noisy":
@@ -391,6 +449,23 @@ def policy_of(thread: str, params: dict) -> tuple[str, str, bool]:
     return policy, reviewer, full
 
 
+def mcp_action(server: str, tool: str, kinds: str, thread: str, turn: str) -> dict:
+    """`!mcp SERVER TOOL [image=KINDS]`: an MCP call and the elicitation the real server sends for it (probe check 4)."""
+    kind_list = [k for k in kinds.split(",") if k] if kinds else mcp_samples.default_kinds(tool)
+    arguments = {"subject": "cat"} if tool == "make_image" else {}
+    body = {"type": "mcpToolCall", "id": f"exec-{uuid.uuid4()}", "server": server, "tool": tool, "status": "inProgress",
+            "arguments": arguments, "appContext": None, "mcpAppUi": None, "pluginId": None, "readOnlyHint": None,
+            "result": None, "error": None}
+    params = {"threadId": thread, "turnId": turn, "serverName": server, "mode": "form",
+              "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],
+                        "tool_description": "A test tool.", "tool_params": arguments,
+                        "tool_params_display": [{"name": k, "value": v, "display_name": k} for k, v in arguments.items()]},
+              "message": f"Allow the {server} MCP server to run tool \"{tool}\"?",
+              "requestedSchema": {"type": "object", "properties": {}}}
+    return {"kind": "mcp", "item": body, "method": "mcpServer/elicitation/request", "params": params,
+            "content": mcp_samples.codex_content(tool, kind_list)}
+
+
 def make_action(kind: str, index: int, count: int, thread: str, turn: str) -> dict:
     suffix = "" if count == 1 else str(index + 1)
     cwd = os.getcwd()
@@ -433,7 +508,9 @@ def finish_action(thread: str, turn: str, action: dict, ran: bool, never: bool =
     body = dict(action["item"])
     if action["kind"] == "mcp":
         if ran:
-            body.update(status="completed", result={"content": [{"type": "text", "text": "made a picture"}]})
+            content = action.get("content") or [{"type": "text", "text": "made a picture"}]
+            body.update(status="completed", result={"content": content, "structuredContent": None, "_meta": None},
+                        durationMs=1)
         else:
             body.update(status="failed", error={"message": "MCP tool call requires approval, but approval policy is "
                                                            "never" if never else "user rejected MCP tool call"})
@@ -474,22 +551,26 @@ def start_asks(thread: str, turn: str, params: dict) -> bool:
     global waiting_turn
     prompt = "\n\n".join(i["text"] for i in params["input"] if i.get("type") == "text")
     kinds = re.findall(r"!ask\s+(command|file|mcp)\b", prompt)
+    calls = re.findall(r"!mcp\s+(\S+)\s+([A-Za-z0-9_.-]+)(?:[ \t]+image=([a-z0-9_,]+))?", prompt)
     outcome = re.search(r"!review\s+(deny|timeout)\b", prompt)
     if outcome and outcome[1] == "deny":
         kinds = ["command"] * 3
     elif outcome and not kinds:
         kinds = ["command"]  # `!review timeout`: one asked command, whose review times out
-    if not kinds:
+    if not kinds and not calls:
         return False
     item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}",
                         "text": f"I will now run it. {prompt}", "phase": "commentary"})
     policy, reviewer, full = policy_of(thread, params)
     to_ask: list[dict] = []
     refused = 0
-    for index, kind in enumerate(kinds):
-        action = make_action(kind, index, len(kinds), thread, turn)
+    actions = [make_action(kind, index, len(kinds), thread, turn) for index, kind in enumerate(kinds)]
+    actions += [mcp_action(server, tool, image, thread, turn) for server, tool, image in calls]
+    for index, action in enumerate(actions):
         notify("item/started", {"threadId": thread, "turnId": turn, "item": action["item"]})
-        if full or action.get("inner") in session_commands:
+        body = action["item"]
+        if full or action.get("inner") in session_commands or (
+                action["kind"] == "mcp" and pre_approved(body["server"], body["tool"])):
             finish_action(thread, turn, action, True)
         elif policy == "never":
             finish_action(thread, turn, action, False, never=True)
@@ -770,7 +851,24 @@ def handle(message: dict) -> None:
         reply(request_id, {"accountId": "acct-must-not-be-kept", "ordinaryUsageAllowed": True,
                            "rateLimits": rate_limits(reached=mode == "limit")})
     elif method == "mcpServerStatus/list":
-        reply(request_id, {"data": [{"name": "docs", "tools": {"search": {}, "fetch": {}}, "authStatus": "unsupported"}]})
+        fault = os.environ.get("FAKE_CODEX_MCP")
+        if fault == "hang":
+            return  # never answers: the refresh's timeout must end it and kill this process
+        if fault == "error":
+            return reply(request_id, error="Internal error: mcp servers unavailable")
+        if fault == "loop":  # every page says there is another one: the hub must stop on its own
+            return reply(request_id, {"data": [{"name": "docs", "tools": {"search": {}}, "authStatus": "unsupported"}],
+                                      "nextCursor": "again"})
+        if fault == "probe":
+            cursor = params.get("cursor")
+            if cursor not in (None, mcp_samples.CODEX_CURSOR):
+                return reply(request_id, error=f"Invalid request: unknown cursor {cursor!r}")
+            page = 1 if cursor == mcp_samples.CODEX_CURSOR else 0
+            reply(request_id, {"data": mcp_samples.CODEX_PAGES_PROBE[page],
+                               "nextCursor": mcp_samples.CODEX_CURSOR if page == 0 else None})
+        else:
+            reply(request_id, {"data": [{"name": "docs", "tools": {"search": {}, "fetch": {}},
+                                         "authStatus": "unsupported"}]})
     elif method == "skills/list":
         reply(request_id, {"data": [{"cwd": c, "skills": [], "errors": []} for c in params.get("cwds") or []]})
     else:

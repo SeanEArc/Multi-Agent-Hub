@@ -6,16 +6,17 @@ the UI or history. An adapter instance belongs to one session and is created
 with that session's working directory and model.
 """
 
+import asyncio
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal
 
 from app.files.attachments import Attachment
 from app.files.documents import DocumentAccess
-from app.models import AccessLevel, AgentKind
+from app.models import AccessLevel, AgentKind, McpToolList
 
 # The answers an approval card can get. `allow_session` is offered only where the agent remembers it for the session.
 Decision = Literal["allow", "allow_session", "deny"]
@@ -58,6 +59,17 @@ class AgentEvent:
     data: dict[str, Any] = field(default_factory=dict)
     # Untouched event from the CLI, stored for debugging and later re-parsing.
     raw: dict[str, Any] | None = None
+    # Work its adapter runs off the event loop before yielding it (`prepared`): saving an MCP result's images, which
+    # also completes `data` and strips the base64 from `raw`.
+    prepare: Callable[[], None] | None = field(default=None, repr=False, compare=False)
+
+
+async def prepared(event: AgentEvent) -> AgentEvent:
+    """The event with its `prepare` work done in a thread (decoding and writing images stays off the event loop)."""
+    if event.prepare is not None:
+        work, event.prepare = event.prepare, None
+        await asyncio.to_thread(work)
+    return event
 
 
 class AgentAdapter(ABC):
@@ -68,6 +80,15 @@ class AgentAdapter(ABC):
     # Set by the orchestrator before each turn (revision 7): what the agent may do without asking. Each adapter maps it
     # to its CLI's flags or parameters; a change applies from the next turn. The local model ignores it (always Project).
     access_level: AccessLevel = AccessLevel.PROJECT
+    # Set by the orchestrator before each chat turn (revision 7 PR 3): the (server, tool) MCP tools the agent may run
+    # without asking, from Settings. Claude and Codex add them to their launch below Full access (a change restarts the
+    # process from the next turn). Summaries, Claude's one-off commands and Codex's `/review` never get them; a command
+    # Claude runs on the session's open process (its `/review` included) shares that process's tools. The local model
+    # has no MCP.
+    mcp_tools: Sequence[tuple[str, str]] = ()
+    # A fingerprint of the agent's stored MCP tool list, set with `mcp_tools`: Codex tries an allow list it refused
+    # again once a Refresh has stored a different list.
+    mcp_list_stamp: str | None = None
 
     @abstractmethod
     def start_task(self, prompt: str, attachments: Sequence[Attachment] = ()) -> AsyncGenerator[AgentEvent]:
@@ -92,6 +113,12 @@ class AgentAdapter(ABC):
         """Run one of the agent's own commands that needs no conversation (Claude's `/context`, `/usage`) as a
         one-off that isn't saved, for a session whose conversation hasn't started yet."""
         raise NotImplementedError(f"The {self.kind} agent has no commands of its own to run")
+
+    async def mcp_tool_list(self, timeout: float) -> McpToolList:
+        """The MCP servers and tools the agent's CLI has, asked with no model turn on a short-lived process that is gone
+        when this returns. `app.mcp_tools.McpListError` if the CLI fails or takes longer than
+        `timeout` seconds."""
+        raise NotImplementedError(f"The {self.kind} agent has no MCP servers")
 
     async def answer_approval(self, approval_id: str, decision: Decision) -> None:
         """Send the user's answer to a pending APPROVAL_REQUEST of the running turn, in the agent's own form; the turn's

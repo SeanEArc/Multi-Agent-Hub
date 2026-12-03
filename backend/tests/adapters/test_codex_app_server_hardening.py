@@ -212,7 +212,7 @@ def test_a_server_that_closes_stdout_but_keeps_running_is_an_error_and_is_killed
 
 
 def test_a_line_past_the_stream_limit_ends_the_turn_with_an_error(codex_log: CodexLog, tmp_path: Path) -> None:
-    """A 17 MB line is past `runner.STREAM_LIMIT` (16 MB): the reader fails, the turn ends in an error rather than
+    """A 68 MB line is past `runner.STREAM_LIMIT` (64 MiB): the reader fails, the turn ends in an error rather than
     hanging, and the server is killed."""
     [events] = run_turns(codex_adapter("hugeline", tmp_path), lambda a: a.start_task("hi"), timeout=60)
     assert events[-1].type is EventType.ERROR

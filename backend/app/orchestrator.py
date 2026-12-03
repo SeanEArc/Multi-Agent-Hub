@@ -37,11 +37,13 @@ from app.files.documents import DocumentToolkit
 from app.handoff import build_brief, git_state, messages_brief, next_in_chain, recent_images, with_brief
 from app.model_list import is_unavailable_model_error, record_availability, record_check
 from app.models import (
+    MCP_AGENTS,
     AccessLevel,
     AgentKind,
     AgentSession,
     AgentSummary,
     ChainEntry,
+    McpToolList,
     EventRead,
     LimitPolicy,
     SessionEvent,
@@ -50,11 +52,15 @@ from app.models import (
     StintReason,
     WorktreeStatus,
     agent_effort,
+    allowed_mcp_tools,
+    mcp_list_stamp,
     current_plan,
     current_stint,
     effective_access_level,
     default_access_level,
     load_hub_settings,
+    load_mcp_tools,
+    save_mcp_tools,
     session_worktree,
     stint_effort,
     stint_model,
@@ -713,6 +719,9 @@ class Orchestrator:
         the next one), make the session's outputs folder (it must exist when the agent starts: Claude adds only folders
         that exist, Codex's sandbox needs it as a writable root) and give the adapter it and hub-doc."""
         adapter.access_level = level
+        with Session(self._engine) as db:
+            adapter.mcp_tools = allowed_mcp_tools(db, getattr(adapter, "kind", None))
+            adapter.mcp_list_stamp = mcp_list_stamp(db, getattr(adapter, "kind", None))
         try:
             outputs = self.outputs.folder(session_id, create=True)
         except (OSError, ValueError):
@@ -795,6 +804,9 @@ class Orchestrator:
                         capabilities = event.data.pop("capabilities", None)
                         if capabilities:
                             self._record_capabilities(stint.agent, capabilities)
+                        # Its MCP servers and tools (Claude's `init`): Settings' list, updated for free.
+                        if isinstance(mcp := event.data.pop("mcp_tools", None), dict):
+                            self._record_mcp_tools(stint.agent, mcp)
                     if event.type is EventType.TOOL_RESULT and isinstance(event.data.get("image"), dict):
                         await asyncio.to_thread(self._keep_image, session_id, event, generated)
                     if event.type is EventType.TOOL_RESULT or event.type in RESTING_STATUS:
@@ -841,6 +853,32 @@ class Orchestrator:
                 record_capabilities(db, agent, capabilities)
         except Exception:
             log.exception("Could not record what %s can use", agent)
+
+    def _record_mcp_tools(self, agent: AgentKind, tools: dict[str, Any]) -> None:
+        try:
+            with Session(self._engine) as db:
+                save_mcp_tools(db, agent, McpToolList.model_validate(tools))
+        except Exception:
+            log.exception("Could not record the MCP tools of %s", agent)
+
+    async def refresh_mcp_tools(self, agent: AgentKind, cwd: Path, timeout: float) -> McpToolList:
+        """Ask the agent's CLI for its MCP servers and tools (no model turn, a short-lived process through the adapter
+        factory's adapter and its Runner) and store the list. AgentUnavailable if the CLI can't run (or the agent has
+        no MCP), `mcp_tools.McpListError` if it fails; the stored list is then kept."""
+        if agent not in MCP_AGENTS:
+            raise AgentUnavailable(f"The {agent} agent has no MCP servers")
+        session = AgentSession(title="MCP tools", project_path=str(cwd))
+        adapter = self._adapter_factory(session, Stint(session_id="", seq=0, agent=agent, reason=StintReason.NEW), cwd)
+        tools = await adapter.mcp_tool_list(timeout)
+        with Session(self._engine) as db:
+            previous = load_mcp_tools(db).get(agent.value)
+            if agent is AgentKind.CLAUDE and previous is not None:
+                # A refresh runs outside any project, so it sees only user-level servers: a project's servers that a
+                # session's `init` reported stay listed (the refresh wins for the servers it lists).
+                listed = {s.name for s in tools.servers}
+                tools = McpToolList(servers=[*tools.servers, *(s for s in previous.servers if s.name not in listed)])
+            save_mcp_tools(db, agent, tools)
+        return tools
 
     def _learn_model(self, stint: Stint, status: SessionStatus, error: str | None) -> None:
         """Remember whether the stint's chosen model worked on the user's plan, for the model pickers."""

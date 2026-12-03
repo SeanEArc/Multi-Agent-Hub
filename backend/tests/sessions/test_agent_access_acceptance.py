@@ -27,9 +27,10 @@ from sqlalchemy import inspect
 
 from app.config import Settings
 
-from support.access import (answer, events, last_question, new_session, of_type, pending, requests, resolutions,
-                            send, send_and_rest, set_setting, status, wait_cards, wait_rest)
+from support.access import (answer, events, last_question, new_session, no_violations, of_type, pending, requests,
+                            resolutions, send, send_and_rest, set_setting, status, wait_cards, wait_rest)
 from support.claude import ClaudeLog, value
+from support.claude import claude_session_argv as claude_argv
 from support.codex import CodexLog, wait_dead
 from support.hub import make_client
 from support.wired import WiredHub, same_path
@@ -37,12 +38,6 @@ from support.wired import WiredHub, same_path
 AGENTS = ("claude", "codex")
 # The directive that makes each fake ask for one command that needs approval.
 ASK = {"claude": "!ask bash", "codex": "!ask command"}
-
-
-def claude_argv(claude_log: ClaudeLog) -> list[str]:
-    pids = claude_log.session_pids()
-    assert pids, "fake Claude was never launched"
-    return claude_log.argv(pids[-1])
 
 
 def thread_params(codex_log: CodexLog) -> dict:
@@ -56,12 +51,6 @@ def turn_params(codex_log: CodexLog) -> dict:
     assert turns, "no turn/start reached fake Codex"
     return turns[-1]
 
-
-def no_violations(claude_log: ClaudeLog | None = None, codex_log: CodexLog | None = None) -> None:
-    if claude_log is not None:
-        assert claude_log.violations() == []
-    if codex_log is not None:
-        assert codex_log.violations() == []
 
 
 def codex_request_for(codex_log: CodexLog, method: str) -> dict:

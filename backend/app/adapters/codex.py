@@ -49,6 +49,7 @@ generated image's file inside `generated_images`, which the orchestrator copies 
 import asyncio
 import contextlib
 import json
+import logging
 import re
 import shutil
 import time
@@ -57,15 +58,19 @@ from pathlib import Path
 from typing import Any
 
 from app.adapters import codex_commands
-from app.adapters.base import AgentAdapter, AgentEvent, Decision, EventType, approval_request
+from app.adapters.base import AgentAdapter, AgentEvent, Decision, EventType, approval_request, prepared
 from app.adapters.cli import (NEEDS_INPUT_MARKER, PLAN_MARKER, agent_env, agent_instructions, closed_cards,
                               split_plan, stopped_event)
 from app.adapters.codex_server import REQUEST_TIMEOUT, AppServer, AppServerError
 from app.adapters.diffs import file_diff, hunks
 from app.adapters.runner import HostRunner, Runner
 from app.files.attachments import Attachment, with_files
+from app.files.mcp_images import keep_images
+from app.mcp_tools import McpListError, codex_overrides, codex_status_list, override_servers
 from app.model_list import default_codex_home
-from app.models import AccessLevel, AgentKind
+from app.models import AccessLevel, AgentKind, McpToolList
+
+log = logging.getLogger(__name__)
 
 # The npm package's `codex` launcher is a .cmd / .ps1 / node script; the native binary
 # ships in a per-platform package next to it.
@@ -81,6 +86,12 @@ POWERSHELL_WRAPPER = re.compile(
 TOOL_NAMES = {"commandExecution": "Shell", "fileChange": "Edit", "webSearch": "WebSearch",
               "imageGeneration": "GenerateImage"}
 TOOL_ITEMS = {*TOOL_NAMES, "mcpToolCall"}
+MCP_PAGES = 100  # `mcpServerStatus/list` pages read at most (a refresh), in case a cursor never ends
+# Shown when Codex wouldn't start with the allowed MCP tools (codex-cli 0.164 exits with "invalid transport in
+# `mcp_servers.<name>`" for a server that isn't in its config.toml) and the turn ran without them.
+REFUSED_NOTE = ("Codex wouldn't start with the MCP tools allowed in Settings (a server that is no longer in its "
+                "config.toml?), so this turn runs without them: they ask as usual. Press Refresh for Codex under MCP "
+                "tools in Settings to update the list.")
 # Where Codex saves the images it generates, inside CODEX_HOME. The hub copies only files from there.
 IMAGES_FOLDER = "generated_images"
 # Developer instructions: the hub shows each generated image itself, so Codex needn't copy it into the outputs folder
@@ -167,6 +178,12 @@ class CodexAdapter(AgentAdapter):
         self._server: AppServer | None = None  # the session's app server, while it runs
         self._loaded_on: AppServer | None = None  # the server the session's thread is loaded in
         self._loaded_search: str | None = None  # the `web_search` it was loaded with (a thread load is the only way)
+        self._server_args: list[str] = []  # the allowed MCP tools' `-c` overrides the server was launched with
+        # Overrides Codex refused to start with (an allowed server missing from its config.toml): left out until the
+        # allow list changes, and a note for the next turn.
+        self._refused_args: list[str] | None = None
+        self._refused_stamp: str | None = None  # `mcp_list_stamp` when they were refused
+        self._refused_note = False
         self._oneoff: AppServer | None = None  # a summary's short-lived server
         self._skills_sent: str | None = None  # the skills block last sent (None: nothing sent by this adapter)
         self._busy = False  # a turn or command is running
@@ -201,6 +218,9 @@ class CodexAdapter(AgentAdapter):
                     await self._discard()
                     yield self._stopped()
                     return
+                if self._refused_note:
+                    self._refused_note = False
+                    yield AgentEvent(EventType.NOTICE, {"message": REFUSED_NOTE, "reason": "mcp_allow_list_skipped"})
                 for event in await self._load_thread(server):
                     yield event
                 server.forward_approvals = self.access_level in (AccessLevel.ASK, AccessLevel.AUTO)
@@ -215,7 +235,8 @@ class CodexAdapter(AgentAdapter):
                     yield AgentEvent(EventType.ERROR, {"message": f"Codex couldn't start the turn: {exc}"})
                 return
             self._skills_sent = skills
-            parser = TurnParser(self._session_id or "", (reply.get("turn") or {}).get("id") or "", self.images_dir)
+            parser = TurnParser(self._session_id or "", (reply.get("turn") or {}).get("id") or "", self.images_dir,
+                                self.documents.outputs if self.documents is not None else None)
             self._running = (parser.thread, parser.turn)
             async for event in self._follow(server, parser):
                 yield event
@@ -224,6 +245,30 @@ class CodexAdapter(AgentAdapter):
 
     def summarize(self, prompt: str, instructions: str) -> AsyncGenerator[AgentEvent]:
         return self._summary(prompt, instructions)
+
+    async def mcp_tool_list(self, timeout: float) -> McpToolList:
+        """`mcpServerStatus/list`, every page, on a short-lived app server of its own (no thread, no turn, the user's
+        own config). Only names and auth statuses are kept (`codex_status_list`)."""
+        server = AppServer(self._command, self.cwd, self.runner, agent_env(None), timeout)
+        pages: list[list[Any]] = []
+        try:
+            async with asyncio.timeout(timeout):
+                await server.start()
+                cursor = None
+                for _ in range(MCP_PAGES):
+                    reply = await server.request("mcpServerStatus/list", _without_none({
+                        "detail": "toolsAndAuthOnly", "cursor": cursor}))
+                    pages.append(reply.get("data") if isinstance(reply.get("data"), list) else [])
+                    cursor = reply.get("nextCursor")
+                    if not isinstance(cursor, str) or not cursor:
+                        break
+        except TimeoutError:
+            raise McpListError(f"Codex didn't list its MCP servers within {timeout:g} seconds") from None
+        except (AppServerError, OSError) as exc:
+            raise McpListError(f"Codex couldn't list its MCP servers: {exc}") from None
+        finally:
+            await server.close()
+        return codex_status_list(pages)
 
     async def _summary(self, prompt: str, instructions: str) -> AsyncGenerator[AgentEvent]:
         """An ephemeral, read-only thread on a short-lived server: no session file, the session's thread untouched."""
@@ -253,7 +298,7 @@ class CodexAdapter(AgentAdapter):
             for event in parser.parse(message):
                 if event.type is EventType.APPROVAL_REQUEST:
                     self._approvals[event.data["approval_id"]] = (server, message)
-                yield event
+                yield await prepared(event)
             if parser.finished:
                 break
         if parser.finished and parser.status != "interrupted":
@@ -353,17 +398,45 @@ class CodexAdapter(AgentAdapter):
         if server is not None:
             await asyncio.shield(server.close())
 
-    async def _open(self) -> AppServer:
+    async def _open(self, mcp: bool = True) -> AppServer:
         """The session's app server, started (with the turns' environment) if it isn't running. Web search is set only
-        when a thread loads, so a level change that alters it starts a new server, which resumes the thread with it."""
-        if self._server is not None and (not self._server.alive or (
+        when a thread loads, and the allowed MCP tools only at launch (`-c` overrides), so a change to either starts a
+        new server, which resumes the thread with it. `mcp=False` (a review) wants a server without them."""
+        overrides = self._mcp_overrides() if mcp else []
+        if self._refused_stamp != self.mcp_list_stamp:
+            self._refused_args = None  # a Refresh stored a new tool list since: try the allow list again
+        if overrides and overrides == self._refused_args:
+            overrides = []  # refused at the last start; tried again once the allow list or the tool list changes
+        if self._server is not None and (not self._server.alive or self._server_args != overrides or (
                 self._loaded_on is self._server and self._loaded_search != self._web_search())):
             await self._discard()
         if self._server is None:
-            server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout)
-            await server.start()
-            self._server = server
+            server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents), self.request_timeout,
+                               args=overrides)
+            try:
+                await server.start()
+                if overrides:
+                    self._refused_args = None  # a clean start with the allow list
+            except (AppServerError, OSError) as exc:
+                # Codex names a server it refused (one missing from config.toml: "invalid transport in
+                # `mcp_servers.<name>`"); an OSError may be the command line itself. Either way, once more without
+                # the allow list rather than no Codex at all.
+                named = any(f"mcp_servers.{name}" in server.startup_error for name in override_servers(overrides))
+                if not overrides or (isinstance(exc, AppServerError) and not named):
+                    raise
+                log.warning("Codex wouldn't start with the MCP allow list, starting without it: %s",
+                            server.startup_error[-300:] or exc)
+                self._refused_args, self._refused_stamp, self._refused_note = overrides, self.mcp_list_stamp, True
+                overrides = []
+                server = AppServer(self._command, self.cwd, self.runner, agent_env(self.documents),
+                                   self.request_timeout)
+                await server.start()
+            self._server, self._server_args = server, overrides
         return self._server
+
+    def _mcp_overrides(self) -> list[str]:
+        """The allowed MCP tools as launch overrides (revision 7 PR 3); none at Full access, which asks nothing."""
+        return [] if self.access_level is AccessLevel.FULL else codex_overrides(self.mcp_tools)
 
     async def _drop(self, server: AppServer) -> None:
         if self._server is server:
@@ -524,9 +597,10 @@ def rate_limit_event(snapshot: dict[str, Any]) -> AgentEvent:
 class TurnParser:
     """Turns one app-server turn's notifications into shared AgentEvents (other threads' and turns' are skipped)."""
 
-    def __init__(self, thread: str, turn: str, images_dir: Path | None = None) -> None:
+    def __init__(self, thread: str, turn: str, images_dir: Path | None = None, outputs: Path | None = None) -> None:
         self.thread, self.turn = thread, turn
         self.images_dir = images_dir  # a generated image's file is passed on only from inside this folder
+        self.outputs = outputs  # images MCP tools return are saved here (`app.files.mcp_images`)
         self.finished = False
         self.status: str | None = None
         self.tokens: dict[str, int] = {}  # the sum of this turn's model calls' `last` usage
@@ -693,6 +767,18 @@ class TurnParser:
             extra["diffs"] = [_diff(c) for c in changes if isinstance(c.get("path"), str)]
         elif kind == "mcpToolCall":
             failed = failed or bool(item.get("error"))
+            if isinstance(item.get("result"), dict) and not item.get("error"):
+                # Its images go to the outputs folder (off the event loop: `prepared`); their base64 leaves the item,
+                # and so the raw, for a note, and only then is the content written.
+                event = AgentEvent(EventType.TOOL_RESULT, {"tool_use_id": item.get("id"), "is_error": failed,
+                                                           "content": "", "parent_tool_use_id": None})
+
+                def save() -> None:
+                    keep_images(item["result"].get("content"), str(item.get("tool") or ""), self.outputs)
+                    event.data["content"] = json.dumps(item["result"], ensure_ascii=False)
+
+                event.prepare = save
+                return event
             content = json.dumps(item.get("error") or item.get("result"), ensure_ascii=False)
         elif kind == "imageGeneration":
             failed, content, extra["image"] = self._image(item)

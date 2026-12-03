@@ -174,3 +174,10 @@ async def until_command_runs(events: list[AgentEvent], log: ClaudeLog) -> None:
     """Until the turn shows its running command's card and the fake has started the command's process."""
     await wait_for(lambda: any(e.type is EventType.TOOL_USE for e in events), what="the command's card")
     await wait_for(log.children, what="the command's process")
+
+
+def claude_session_argv(claude_log: ClaudeLog) -> list[str]:
+    """The command line of the last fake Claude launched for a session (not a one-off or refresh process)."""
+    pids = claude_log.session_pids()
+    assert pids, "fake Claude was never launched for a session"
+    return claude_log.argv(pids[-1])

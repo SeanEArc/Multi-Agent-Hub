@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ACCESS_LEVELS, api, effortName, effortsFor, type AccessLevel, type AgentKind, type Effort, type CatalogAgent, type HubSettings, type ModelCatalog, type OfficeStatus, type ProgressLayout } from "../api";
+import { ACCESS_LEVELS, api, effortName, effortsFor, type AccessLevel, type AgentKind, type Effort, type CatalogAgent, type HubSettings, type McpAgent, type McpAllowList, type McpServer, type McpToolList, type ModelCatalog, type OfficeStatus, type ProgressLayout } from "../api";
 import { useTheme } from "../theme";
 import { ChainEditor } from "./ChainEditor";
 import { AGENT_OPTIONS, FULL_ACCESS_WARNING } from "./ComposerControls";
@@ -126,6 +126,11 @@ export function SettingsDialog({ onClose }: Props) {
                   : "What agents may do without asking in sessions that don't pick a level, existing ones included, from their next turn. The local model always works at Project."}
               </span>
             </label>
+            <McpTools
+              allowed={settings.mcp_allowed_tools ?? { claude: [], codex: [] }}
+              lists={settings.mcp_tools ?? {}}
+              onChange={(mcp_allowed_tools) => setSettings({ ...settings, mcp_allowed_tools })}
+            />
 
             <div className="field">
               <label className="checkbox">
@@ -368,5 +373,165 @@ function ModelCheck() {
           : ""}
       </span>
     </div>
+  );
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+// A server none of whose tools can be allowed for one shared reason (Codex's built-in servers: the backend's
+// `CODEX_BUILT_IN`) is listed collapsed, with the reason shown once instead of on every tool.
+function sharedReason(server: McpServer): string | null {
+  const first = server.tools[0]?.reason;
+  return first && server.tools.every((t) => !t.allowable && t.reason === first) ? first : null;
+}
+// The backend refuses more (`MCP_ALLOW_LIMIT` in app/models.py).
+const MCP_ALLOW_LIMIT = 100;
+const MCP_AGENTS: { agent: McpAgent; label: string }[] = [
+  { agent: "claude", label: "Claude Code" },
+  { agent: "codex", label: "Codex" },
+];
+
+/** Revision 7 PR 3: the MCP tools each agent may run without asking, picked from the list its CLI last reported. */
+function McpTools({
+  allowed,
+  lists,
+  onChange,
+}: {
+  allowed: McpAllowList;
+  lists: Partial<Record<McpAgent, McpToolList | null>>;
+  onChange: (allowed: McpAllowList) => void;
+}) {
+  const [fresh, setFresh] = useState<Partial<Record<McpAgent, McpToolList>>>({});
+  const [running, setRunning] = useState<Partial<Record<McpAgent, boolean>>>({});
+  const [errors, setErrors] = useState<Partial<Record<McpAgent, string | null>>>({});
+
+  async function refresh(agent: McpAgent) {
+    setRunning((r) => ({ ...r, [agent]: true }));
+    setErrors((e) => ({ ...e, [agent]: null }));
+    try {
+      const list = await api.refreshMcpTools(agent);
+      setFresh((f) => ({ ...f, [agent]: list }));
+    } catch (err) {
+      setErrors((e) => ({ ...e, [agent]: err instanceof Error ? err.message : String(err) }));
+    } finally {
+      setRunning((r) => ({ ...r, [agent]: false }));
+    }
+  }
+
+  function toggle(agent: McpAgent, server: string, tool: string, on: boolean) {
+    const rest = allowed[agent].filter((e) => !(e.server === server && e.tool === tool));
+    if (on && rest.length >= MCP_ALLOW_LIMIT) {
+      setErrors((e) => ({ ...e, [agent]: `At most ${MCP_ALLOW_LIMIT} MCP tools can be allowed per agent; untick some first.` }));
+      return;
+    }
+    onChange({ ...allowed, [agent]: on ? [...rest, { server, tool }] : rest });
+  }
+
+  return (
+    <div className="field">
+      <span>MCP tools agents may use without asking</span>
+      <span className="hint warning">
+        An allowed tool runs without an approval card at Project, Ask and Auto, so it can spend that service&apos;s credit
+        or act on it (send, change, delete, buy) without asking you. Allow only tools you trust. Others ask or are refused
+        as the access level says.
+      </span>
+      <span className="hint">
+        Refresh lists the servers set up for your user account; a project&apos;s own servers appear after a turn in that
+        project. At most {MCP_ALLOW_LIMIT} tools per agent.
+      </span>
+      {MCP_AGENTS.map(({ agent, label }) => {
+        const list = fresh[agent] ?? lists[agent] ?? null;
+        const isAllowed = (server: string, tool: string) => allowed[agent].some((e) => e.server === server && e.tool === tool);
+        const listed = new Set(list?.servers.flatMap((s) => s.tools.map((t) => `${s.name}\u0000${t.name}`)) ?? []);
+        const unlisted = allowed[agent].filter((e) => !listed.has(`${e.server}\u0000${e.tool}`));
+        return (
+          <div key={agent} className="mcp-agent">
+            <div className="model-check-row">
+              <button type="button" className="button" disabled={!!running[agent]} onClick={() => void refresh(agent)}>
+                Refresh {label}
+              </button>
+              <span className={`hint${errors[agent] ? " warning" : ""}`}>
+                {running[agent]
+                  ? `Asking ${label} for its MCP servers (no prompt is sent)…`
+                  : errors[agent]
+                    ? errors[agent]
+                    : list
+                      ? `${count(list.servers.length, "server")}, ${count(allowed[agent].length, "tool")} allowed`
+                      : `No list yet: Refresh asks ${label} for its MCP servers.`}
+              </span>
+            </div>
+            {list?.servers.map((server) => (
+              <McpServerTools
+                key={server.name}
+                server={server}
+                isAllowed={isAllowed}
+                onToggle={(s, t, on) => toggle(agent, s, t, on)}
+              />
+            ))}
+            {unlisted.length > 0 && (
+              <ul className="mcp-tools">
+                {unlisted.map((e) => (
+                  <li key={`${e.server}/${e.tool}`}>
+                    <label className="checkbox">
+                      <input type="checkbox" checked onChange={() => toggle(agent, e.server, e.tool, false)} />
+                      {e.server} · {e.tool} <span className="muted">(not in the last list)</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function McpServerTools({
+  server,
+  isAllowed,
+  onToggle,
+}: {
+  server: McpServer;
+  isAllowed: (server: string, tool: string) => boolean;
+  onToggle: (server: string, tool: string, on: boolean) => void;
+}) {
+  const allowedCount = server.tools.filter((t) => isAllowed(server.name, t.name)).length;
+  const blocked = sharedReason(server);
+  return (
+    <details className="mcp-server" open={!blocked && server.tools.length <= 20}>
+      <summary>
+        {server.name}{" "}
+        <span className="muted">
+          · {server.status ?? "unknown"} · {count(server.tools.length, "tool")}{allowedCount ? `, ${allowedCount} allowed` : ""}
+        </span>
+      </summary>
+      {blocked && <span className="hint">{blocked}</span>}
+      {server.tools.length ? (
+        <ul className="mcp-tools">
+          {server.tools.map((tool) => {
+            const reason = tool.allowable ? null : (tool.reason ?? "Can't be allowed.");
+            return (
+              <li key={tool.name} title={reason ?? undefined}>
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    disabled={!!reason}
+                    checked={!reason && isAllowed(server.name, tool.name)}
+                    onChange={(e) => onToggle(server.name, tool.name, e.target.checked)}
+                  />
+                  {tool.name}
+                </label>
+                {reason && !blocked && <span className="hint">Can&apos;t be allowed: {reason}</span>}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <span className="hint">No tools listed (the server isn&apos;t connected).</span>
+      )}
+    </details>
   );
 }
