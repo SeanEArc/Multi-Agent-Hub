@@ -1,4 +1,4 @@
-import { AGENT_NAMES, AVAILABLE_AGENTS, type AgentKind, type ChainEntry } from "../api";
+import { AGENT_NAMES, type AgentKind, AVAILABLE_AGENTS, type ChainEntry } from "../api";
 import { ModelSelect, useLocalModels } from "./ModelSelect";
 
 interface Props {
@@ -51,7 +51,13 @@ export function ChainEditor({ chain, onChange }: Props) {
               onChange={(model) => update(i, { ...entry, model })}
             />
             <span className="chain-buttons">
-              <button type="button" className="button subtle" onClick={() => move(i, -1)} disabled={i === 0} title="Move up">
+              <button
+                type="button"
+                className="button subtle"
+                onClick={() => move(i, -1)}
+                disabled={i === 0}
+                title="Move up"
+              >
                 ↑
               </button>
               <button

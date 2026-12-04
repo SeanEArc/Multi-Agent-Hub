@@ -1,15 +1,15 @@
 // The pickers on the composer's bottom row: the model (by Send), folder, access level and auto handoff.
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   ACCESS_LEVELS,
-  AGENT_NAMES,
-  accessName,
-  effortName,
-  effortsFor,
   type AccessLevel,
+  AGENT_NAMES,
   type AgentKind,
+  accessName,
   type CatalogAgent,
   type Effort,
+  effortName,
+  effortsFor,
   type LocalModels,
 } from "../api";
 import { agentClass } from "./AgentBadge";
@@ -180,7 +180,9 @@ export function ModelPicker({ agent, model, effort, onChange, local, disabled, t
 
           <div className="model-menu-column" role="listbox" aria-label="Model">
             <div className="model-menu-heading">{PROVIDERS.find((p) => p.agent === provider)?.name}</div>
-            {provider === "ollama" && localList === null && <span className="model-menu-note muted">Looking for Ollama…</span>}
+            {provider === "ollama" && localList === null && (
+              <span className="model-menu-note muted">Looking for Ollama…</span>
+            )}
             {provider === "ollama" && localList && (!localList.available || localList.models.length === 0) && (
               <span className="model-menu-note muted">{localList.error ?? "No local models installed."}</span>
             )}
@@ -223,23 +225,23 @@ export function ModelPicker({ agent, model, effort, onChange, local, disabled, t
               <span className="model-menu-note muted">Pick a model.</span>
             ) : targetEfforts.length === 0 ? (
               <span className="model-menu-note muted">
-                {target.agent === "ollama" ? "Local models have no effort setting." : "This model has no effort setting."}
+                {target.agent === "ollama"
+                  ? "Local models have no effort setting."
+                  : "This model has no effort setting."}
               </span>
             ) : (
-              <>
-                {targetEfforts.map((e) => (
-                  <button
-                    key={e}
-                    type="button"
-                    role="option"
-                    aria-selected={markedEffort === e}
-                    className={`model-menu-item${markedEffort === e ? " selected" : ""}`}
-                    onClick={() => apply(target.agent, target.model, e)}
-                  >
-                    {effortName(target.agent, e)}
-                  </button>
-                ))}
-              </>
+              targetEfforts.map((e) => (
+                <button
+                  key={e}
+                  type="button"
+                  role="option"
+                  aria-selected={markedEffort === e}
+                  className={`model-menu-item${markedEffort === e ? " selected" : ""}`}
+                  onClick={() => apply(target.agent, target.model, e)}
+                >
+                  {effortName(target.agent, e)}
+                </button>
+              ))
             )}
           </div>
         </div>
@@ -340,7 +342,10 @@ export function AccessPicker({ level, defaultLevel, onChange, hint, disabled, ti
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={title ?? `Access: ${shown}${level ? "" : " (the default)"}. ${ACCESS_LEVELS.find((l) => l.level === effective)?.description ?? ""}`}
+        title={
+          title ??
+          `Access: ${shown}${level ? "" : " (the default)"}. ${ACCESS_LEVELS.find((l) => l.level === effective)?.description ?? ""}`
+        }
       >
         <span aria-hidden="true">{effective === "full" ? "⚠" : "🛡"}</span>
         <span className="access-button-name">{shown}</span>
@@ -427,7 +432,11 @@ export function FolderButton({ path, open, onToggle, worktree }: FolderButtonPro
       className={`composer-picker folder-button${open ? " open" : ""}`}
       onClick={onToggle}
       aria-expanded={open}
-      title={folder ? `${folder}${worktree ? " (in a separate git worktree)" : ""}` : "No folder: the agent works in an empty folder of its own"}
+      title={
+        folder
+          ? `${folder}${worktree ? " (in a separate git worktree)" : ""}`
+          : "No folder: the agent works in an empty folder of its own"
+      }
     >
       <span aria-hidden="true">📁</span>
       <span className="folder-button-name">{folder ? folderName(folder) : "Chat, no folder"}</span>
@@ -469,7 +478,13 @@ export function AutoHandoffSwitch({ checked, onChange, disabled }: AutoHandoffPr
           : "Off: when the agent runs out of usage, the hub offers the next agent in the chain and waits for you."
       }
     >
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span className="toggle-track" aria-hidden="true" />
       Auto handoff
     </label>

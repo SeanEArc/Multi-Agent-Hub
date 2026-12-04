@@ -21,9 +21,23 @@ from app.config import get_settings
 from app.db import init_db
 from app.main import create_app
 from app.models import AgentKind, AgentSession, SessionEvent, SessionStatus, Stint, StintReason
-
-from support.access import (BUSY, answer, events, last_question, new_session, of_type, pending, requests, resolutions,
-                            send, send_and_rest, set_setting, status, wait_cards, wait_rest)
+from support.access import (
+    BUSY,
+    answer,
+    events,
+    last_question,
+    new_session,
+    of_type,
+    pending,
+    requests,
+    resolutions,
+    send,
+    send_and_rest,
+    set_setting,
+    status,
+    wait_cards,
+    wait_rest,
+)
 from support.claude import ClaudeLog, value
 from support.codex import CodexLog, alive, kill, wait_dead
 from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
@@ -85,8 +99,8 @@ def test_two_answers_at_once_send_the_agent_one_reply(wired: WiredHub, claude_lo
 
 @pytest.mark.parametrize("agent", AGENTS)
 def test_an_answer_around_the_timeout_resolves_the_card_exactly_once(
-        wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch,
-        agent: str) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch, agent: str
+) -> None:
     """The answer lands just before, at and just after the timeout: either 200 (user) or 409 (timeout), never both;
     exactly one `approval_resolved`, one reply to the CLI, and the session never rests at a busy status."""
     set_setting(monkeypatch, "approval_timeout", 0.6)
@@ -105,7 +119,9 @@ def test_an_answer_around_the_timeout_resolves_the_card_exactly_once(
         if code == 200:
             assert resolved["by"] == "user" and body["status"] == "completed", (resolved, body)
         else:
-            assert (resolved["by"], resolved["decision"]) == ("timeout", "deny") and body["status"] == "waiting_for_input"
+            assert (resolved["by"], resolved["decision"]) == ("timeout", "deny") and body[
+                "status"
+            ] == "waiting_for_input"
             assert last_question(wired.client, session_id).startswith("Paused:")
         assert len(of_type(wired.client, session_id, "question")) <= 1
         no_leftovers(wired, session_id)
@@ -118,8 +134,9 @@ def test_an_answer_around_the_timeout_resolves_the_card_exactly_once(
 
 @pytest.mark.parametrize("agent", AGENTS)
 @pytest.mark.parametrize("answer_first", [True, False])
-def test_stop_and_an_answer_at_once(wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog, agent: str,
-                                    answer_first: bool) -> None:
+def test_stop_and_an_answer_at_once(
+    wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog, agent: str, answer_first: bool
+) -> None:
     """Stop and an answer for the same card at the same moment (either one a hair first): one `approval_resolved`,
     the turn ends at rest (never `waiting_for_approval` or `working`), and a later answer is 409."""
     session_id = new_session(wired.client, agent, "ask")
@@ -155,7 +172,8 @@ def test_stop_and_an_answer_at_once(wired: WiredHub, claude_log: ClaudeLog, code
 
 @pytest.mark.parametrize("agent", AGENTS)
 def test_the_agent_dying_with_a_card_pending_resolves_it_once_and_the_session_recovers(
-        wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog, agent: str) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog, agent: str
+) -> None:
     """The CLI process crashes while the card waits: the turn fails, the card is resolved once (deny, by stop), the
     status isn't left at `waiting_for_approval`, a late answer is 409, and the next message starts a new process."""
     session_id = new_session(wired.client, agent, "ask")
@@ -174,7 +192,8 @@ def test_the_agent_dying_with_a_card_pending_resolves_it_once_and_the_session_re
 
 
 def test_an_answer_the_agent_can_no_longer_take_leaves_the_turn_working(
-        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The adapter no longer knows the request (Claude cancelled it, or its process went): the route says 409, the card
     is resolved once, and the session isn't left saying it waits for an approval nobody can give."""
     session_id = new_session(wired.client, "claude", "ask")
@@ -205,8 +224,9 @@ def timer_of(wired: WiredHub, session_id: str, approval_id: str) -> asyncio.Task
 
 
 @pytest.mark.parametrize("ending", ["answered", "stopped", "deleted", "crashed"])
-def test_a_cards_timer_is_stopped_however_the_card_ends(wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog,
-                                                        monkeypatch: pytest.MonkeyPatch, ending: str) -> None:
+def test_a_cards_timer_is_stopped_however_the_card_ends(
+    wired: WiredHub, claude_log: ClaudeLog, codex_log: CodexLog, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
     """The per-card clock is cancelled when the card is answered, the turn is stopped, the session is deleted or the
     process dies, and nothing is left in the orchestrator."""
     set_setting(monkeypatch, "approval_timeout", 300)
@@ -233,8 +253,9 @@ def test_a_cards_timer_is_stopped_however_the_card_ends(wired: WiredHub, claude_
         assert session_id not in orchestrator(wired)._adapters
 
 
-def test_a_timeout_after_the_card_was_answered_does_nothing(wired: WiredHub, claude_log: ClaudeLog,
-                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_timeout_after_the_card_was_answered_does_nothing(
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The first card's clock outlasts its answer: a later turn that runs past the timeout isn't paused, and no
     "Paused" question or extra interrupt appears."""
     set_setting(monkeypatch, "approval_timeout", 1.0)
@@ -249,8 +270,9 @@ def test_a_timeout_after_the_card_was_answered_does_nothing(wired: WiredHub, cla
     assert claude_log.controls("interrupt") == [] and len(resolutions(wired.client, session_id)) == 1
 
 
-def test_a_card_that_never_times_out_has_no_timer(wired: WiredHub, claude_log: ClaudeLog,
-                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_card_that_never_times_out_has_no_timer(
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """HUB_APPROVAL_TIMEOUT=0 creates no timer task at all (nothing to leak)."""
     set_setting(monkeypatch, "approval_timeout", 0)
     session_id = new_session(wired.client, "claude", "ask")
@@ -272,8 +294,11 @@ def test_cards_answered_out_of_order_each_reach_their_own_request(wired: WiredHu
     cards = wait_cards(wired.client, session_id, 3)
     by_command = {c["detail"]["input"]["command"]: c for c in cards}
     assert len(by_command) == 3
-    plan = {"git push origin main branch3": "deny", "git push origin main branch1": "allow",
-            "git push origin main branch2": "allow_session"}
+    plan = {
+        "git push origin main branch3": "deny",
+        "git push origin main branch1": "allow",
+        "git push origin main branch2": "allow_session",
+    }
     assert set(plan) == set(by_command), set(by_command)
     for index, (command, decision) in enumerate(plan.items()):
         assert answer(wired.client, session_id, by_command[command]["approval_id"], decision).status_code == 200
@@ -284,13 +309,16 @@ def test_cards_answered_out_of_order_each_reach_their_own_request(wired: WiredHu
     asked = {r["request_id"]: r["request"]["input"]["command"] for r in claude_log.can_use_tool()}
     given = {a["response"]["request_id"]: a["response"]["response"]["behavior"] for a in claude_log.answers()}
     assert {asked[rid]: ("deny" if b == "deny" else "allow") for rid, b in given.items()} == {
-        "git push origin main branch3": "deny", "git push origin main branch1": "allow",
-        "git push origin main branch2": "allow"}
+        "git push origin main branch3": "deny",
+        "git push origin main branch1": "allow",
+        "git push origin main branch2": "allow",
+    }
     assert len(resolutions(wired.client, session_id)) == 3 and claude_log.violations() == []
 
 
-def test_one_card_answered_and_the_next_one_timing_out(wired: WiredHub, claude_log: ClaudeLog,
-                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+def test_one_card_answered_and_the_next_one_timing_out(
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The first card is allowed at once; the second (2 s later) is never answered: only it times out, by its own
     clock, the first stays `user`, and the turn pauses."""
     set_setting(monkeypatch, "approval_timeout", 2.0)
@@ -321,16 +349,21 @@ def test_a_level_change_restarts_the_claude_process_with_the_new_flags(wired: Wi
     send_and_rest(wired.client, session_id, "four")
     pids = claude_log.session_pids()
     assert len(pids) == 3, pids
-    modes = [(value(claude_log.argv(p), "--permission-mode"), value(claude_log.argv(p), "--permission-prompts"))
-             for p in pids]
+    modes = [
+        (value(claude_log.argv(p), "--permission-mode"), value(claude_log.argv(p), "--permission-prompts"))
+        for p in pids
+    ]
     assert modes[1] == ("acceptEdits", "host") and modes[2] == ("bypassPermissions", "none"), modes
-    assert "--permission-prompt-tool" in claude_log.argv(pids[1]) and "--permission-prompt-tool" not in claude_log.argv(pids[2])
+    assert "--permission-prompt-tool" in claude_log.argv(pids[1]) and "--permission-prompt-tool" not in claude_log.argv(
+        pids[2]
+    )
     assert "--resume" in claude_log.argv(pids[1]) and "--resume" in claude_log.argv(pids[2])
     assert wait_dead(pids[:2], 10) == []  # the replaced processes are gone
 
 
-def test_the_level_change_from_ask_applies_to_a_resumed_process_that_asks(wired: WiredHub,
-                                                                          claude_log: ClaudeLog) -> None:
+def test_the_level_change_from_ask_applies_to_a_resumed_process_that_asks(
+    wired: WiredHub, claude_log: ClaudeLog
+) -> None:
     """Project -> Ask between turns: the resumed process now sends the request as a card."""
     session_id = new_session(wired.client, "claude", "project")
     send(wired.client, session_id, ASK["claude"])
@@ -342,8 +375,9 @@ def test_the_level_change_from_ask_applies_to_a_resumed_process_that_asks(wired:
     assert wait_rest(wired.client, session_id)["status"] == "completed"
 
 
-def test_the_next_ask_after_a_pause_asks_again(wired: WiredHub, claude_log: ClaudeLog,
-                                               monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_next_ask_after_a_pause_asks_again(
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A paused turn forgets nothing it shouldn't: the same request a message later is a new card with a new id, and
     answering it works on the interrupted-then-reused (or resumed) process."""
     set_setting(monkeypatch, "approval_timeout", 0.8)
@@ -363,7 +397,8 @@ def test_the_next_ask_after_a_pause_asks_again(wired: WiredHub, claude_log: Clau
 
 
 def test_a_waiting_card_keeps_the_claude_process_open_past_the_idle_timeout(
-        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A card can wait longer than HUB_CLAUDE_IDLE_TIMEOUT: the busy turn's process isn't idle-closed under it."""
     set_setting(monkeypatch, "claude_idle_timeout", 0.5)
     set_setting(monkeypatch, "approval_timeout", 0)
@@ -379,7 +414,8 @@ def test_a_waiting_card_keeps_the_claude_process_open_past_the_idle_timeout(
 
 
 def test_a_request_from_claudes_own_turn_between_turns_is_denied_at_once_and_never_a_card(
-        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A background task finishes after the turn, Claude runs a turn on its own and asks (`!ask-unprompted`): no one is
     there to answer, so the hub denies it at once (Claude's turn ends without waiting for the next message), and it
     never becomes a card, a pending approval or a timer that could pause the next turn."""
@@ -388,12 +424,25 @@ def test_a_request_from_claudes_own_turn_between_turns_is_denied_at_once_and_nev
     assert send_and_rest(wired.client, session_id, "!bg 1 !ask-unprompted")["status"] == "completed"
     settle(lambda: claude_log.answers(), what="the deny of the between-turns request")
     [request] = claude_log.can_use_tool()
-    assert claude_log.answers() == [{"type": "control_response", "response": {
-        "subtype": "success", "request_id": request["request_id"],
-        "response": {"behavior": "deny", "message": "No one was there to approve this"}}}]
-    settle(lambda: any(e["kind"] == "send" and e["msg"].get("type") == "result"
-                       and (e["msg"].get("origin") or {}).get("kind") == "task-notification"
-                       for e in claude_log.entries()), what="Claude's own turn to end")
+    assert claude_log.answers() == [
+        {
+            "type": "control_response",
+            "response": {
+                "subtype": "success",
+                "request_id": request["request_id"],
+                "response": {"behavior": "deny", "message": "No one was there to approve this"},
+            },
+        }
+    ]
+    settle(
+        lambda: any(
+            e["kind"] == "send"
+            and e["msg"].get("type") == "result"
+            and (e["msg"].get("origin") or {}).get("kind") == "task-notification"
+            for e in claude_log.entries()
+        ),
+        what="Claude's own turn to end",
+    )
     assert send_and_rest(wired.client, session_id, "next !slow 1.5")["status"] == "completed"  # outlives the timeout
     assert requests(wired.client, session_id) == [] and resolutions(wired.client, session_id) == []
     assert of_type(wired.client, session_id, "question") == [] and claude_log.violations() == []
@@ -403,8 +452,9 @@ def test_a_request_from_claudes_own_turn_between_turns_is_denied_at_once_and_nev
 
 
 @pytest.mark.parametrize("level", ["project", "full"])
-def test_codex_approval_requests_are_refused_at_once_outside_ask_and_auto(wired: WiredHub, codex_log: CodexLog,
-                                                                          level: str) -> None:
+def test_codex_approval_requests_are_refused_at_once_outside_ask_and_auto(
+    wired: WiredHub, codex_log: CodexLog, level: str
+) -> None:
     """Even a server that sends every request kind (mode `requests`) gets declines at once under Project and Full
     access: no card, no waiting status, the turn finishes."""
     wired.modes["codex"] = "requests"
@@ -436,9 +486,9 @@ def test_a_codex_level_change_between_turns_reaches_the_next_turn(wired: WiredHu
 
 
 @pytest.mark.parametrize(("before", "after", "search"), [("full", "project", None), ("project", "full", "live")])
-def test_a_level_change_that_alters_web_search_resumes_the_thread_with_it(wired: WiredHub, codex_log: CodexLog,
-                                                                          before: str, after: str,
-                                                                          search: str | None) -> None:
+def test_a_level_change_that_alters_web_search_resumes_the_thread_with_it(
+    wired: WiredHub, codex_log: CodexLog, before: str, after: str, search: str | None
+) -> None:
     """Web search is set only when a thread loads (`turn/start` has no `config`), so a level change that alters it
     starts a new server for the next turn, which resumes the thread with the new setting."""
     session_id = new_session(wired.client, "codex", before)
@@ -459,8 +509,7 @@ def test_a_level_change_that_keeps_web_search_keeps_the_server(wired: WiredHub, 
     assert len(codex_log.pids()) == 1 and codex_log.params("thread/resume") == []
 
 
-def test_the_codex_stop_after_an_answer_to_a_finished_command_still_rests(wired: WiredHub,
-                                                                          codex_log: CodexLog) -> None:
+def test_the_codex_stop_after_an_answer_to_a_finished_command_still_rests(wired: WiredHub, codex_log: CodexLog) -> None:
     """Stop right after the card was allowed (the command may already be done): the turn rests, no leftover state."""
     session_id = new_session(wired.client, "codex", "ask")
     send(wired.client, session_id, ASK["codex"])
@@ -473,8 +522,11 @@ def test_the_codex_stop_after_an_answer_to_a_finished_command_still_rests(wired:
 
 
 def codex_review(thread: str | None, turn: str | None, status_: str = "denied") -> dict:
-    params = {"reviewId": "r1", "review": {"status": status_, "riskLevel": "high", "userAuthorization": "low",
-                                         "rationale": "no"}, "action": {"command": "git push"}}
+    params = {
+        "reviewId": "r1",
+        "review": {"status": status_, "riskLevel": "high", "userAuthorization": "low", "rationale": "no"},
+        "action": {"command": "git push"},
+    }
     if thread is not None:
         params["threadId"] = thread
     if turn is not None:
@@ -482,11 +534,18 @@ def codex_review(thread: str | None, turn: str | None, status_: str = "denied") 
     return {"method": "item/autoApprovalReview/completed", "params": params}
 
 
-@pytest.mark.parametrize(("thread", "turn", "counted"), [
-    ("other-thread", "turn-2", False), ("thread-1", "other-turn", False), ("thread-1", "turn-2", True),
-    (None, None, True)])
-def test_reviewer_notes_count_only_for_this_thread_and_turn(thread: str | None, turn: str | None,
-                                                            counted: bool) -> None:
+@pytest.mark.parametrize(
+    ("thread", "turn", "counted"),
+    [
+        ("other-thread", "turn-2", False),
+        ("thread-1", "other-turn", False),
+        ("thread-1", "turn-2", True),
+        (None, None, True),
+    ],
+)
+def test_reviewer_notes_count_only_for_this_thread_and_turn(
+    thread: str | None, turn: str | None, counted: bool
+) -> None:
     """Another thread's or turn's reviewer verdict is ignored (no note, no refusal count, so no false pause)."""
     parser = TurnParser("thread-1", "turn-2")
     found = parser.parse(codex_review(thread, turn))
@@ -498,8 +557,16 @@ def test_reviewer_notes_count_only_for_this_thread_and_turn(thread: str | None, 
 def test_a_reviewer_timeout_of_another_turn_does_not_pause_this_one() -> None:
     parser = TurnParser("thread-1", "turn-2")
     parser.parse(codex_review("thread-1", "other-turn", "timedOut"))
-    done = parser.parse({"method": "turn/completed", "params": {"threadId": "thread-1", "turnId": "turn-2", "turn": {
-        "id": "turn-2", "status": "completed", "items": [], "error": None}}})
+    done = parser.parse(
+        {
+            "method": "turn/completed",
+            "params": {
+                "threadId": "thread-1",
+                "turnId": "turn-2",
+                "turn": {"id": "turn-2", "status": "completed", "items": [], "error": None},
+            },
+        }
+    )
     assert [e.type.value for e in done][-1] == "completed"
 
 
@@ -512,10 +579,21 @@ def add_session(db: Session, session_id: str, state: SessionStatus, path: Any, c
     db.add(stint)
     db.commit()
     for approval_id in cards:
-        db.add(SessionEvent(session_id=session_id, stint_id=stint.id, agent=AgentKind.CLAUDE,
-                            type="approval_request", payload={"approval_id": approval_id, "agent": "claude",
-                                                              "kind": "command", "title": "Run `x`",
-                                                              "choices": ["allow", "deny"]}))
+        db.add(
+            SessionEvent(
+                session_id=session_id,
+                stint_id=stint.id,
+                agent=AgentKind.CLAUDE,
+                type="approval_request",
+                payload={
+                    "approval_id": approval_id,
+                    "agent": "claude",
+                    "kind": "command",
+                    "title": "Run `x`",
+                    "choices": ["allow", "deny"],
+                },
+            )
+        )
     db.commit()
 
 
@@ -526,36 +604,59 @@ def test_recovery_pauses_a_waiting_session_once_and_leaves_the_others_alone(engi
     init_db(engine)
     with Session(engine) as db:
         add_session(db, "waiting", SessionStatus.WAITING_FOR_APPROVAL, tmp_path, ("w1",))
-        for name, state in (("ready", SessionStatus.READY), ("done", SessionStatus.COMPLETED),
-                            ("failed", SessionStatus.FAILED), ("asked", SessionStatus.WAITING_FOR_INPUT)):
+        for name, state in (
+            ("ready", SessionStatus.READY),
+            ("done", SessionStatus.COMPLETED),
+            ("failed", SessionStatus.FAILED),
+            ("asked", SessionStatus.WAITING_FOR_INPUT),
+        ):
             add_session(db, name, state, tmp_path, ("old",) if name == "asked" else ())
         add_session(db, "working", SessionStatus.WORKING, tmp_path, ("stale",))
     snapshots = []
     for _ in range(3):  # three starts in a row
         with make_client(create_app(engine, fake_adapter_factory, token=TEST_TOKEN)) as client:
-            snapshots.append({s: (client.get(f"/api/sessions/{s}").json()["status"],
-                                  [(e["type"], e["payload"].get("by")) for e in events(client, s)])
-                              for s in ("waiting", "ready", "done", "failed", "asked", "working")})
+            snapshots.append(
+                {
+                    s: (
+                        client.get(f"/api/sessions/{s}").json()["status"],
+                        [(e["type"], e["payload"].get("by")) for e in events(client, s)],
+                    )
+                    for s in ("waiting", "ready", "done", "failed", "asked", "working")
+                }
+            )
     first = snapshots[0]
     assert first["waiting"][0] == "waiting_for_input"
     assert first["waiting"][1] == [("approval_request", None), ("approval_resolved", "timeout"), ("question", None)]
     assert first["working"][0] == "failed" and first["working"][1] == [("approval_request", None), ("error", None)]
-    for name, state in (("ready", "ready"), ("done", "completed"), ("failed", "failed"), ("asked", "waiting_for_input")):
+    for name, state in (
+        ("ready", "ready"),
+        ("done", "completed"),
+        ("failed", "failed"),
+        ("asked", "waiting_for_input"),
+    ):
         assert first[name][0] == state
     assert first["ready"][1] == first["done"][1] == first["failed"][1] == []
     assert snapshots[1] == snapshots[2] == first
 
 
-def test_a_waiting_session_whose_cards_are_all_answered_fails_like_any_interrupted_turn(engine: Any,
-                                                                                         tmp_path: Any) -> None:
+def test_a_waiting_session_whose_cards_are_all_answered_fails_like_any_interrupted_turn(
+    engine: Any, tmp_path: Any
+) -> None:
     """Status says waiting but every card has its `approval_resolved` (a crash between the two writes): no pause
     question about nothing; it ends as an interrupted turn."""
     init_db(engine)
     with Session(engine) as db:
         add_session(db, "s", SessionStatus.WAITING_FOR_APPROVAL, tmp_path, ("a",))
         stint = db.exec(select(Stint)).one()
-        db.add(SessionEvent(session_id="s", stint_id=stint.id, agent=AgentKind.CLAUDE, type="approval_resolved",
-                            payload={"approval_id": "a", "decision": "allow", "by": "user"}))
+        db.add(
+            SessionEvent(
+                session_id="s",
+                stint_id=stint.id,
+                agent=AgentKind.CLAUDE,
+                type="approval_resolved",
+                payload={"approval_id": "a", "decision": "allow", "by": "user"},
+            )
+        )
         db.commit()
     with make_client(create_app(engine, fake_adapter_factory, token=TEST_TOKEN)) as client:
         assert client.get("/api/sessions/s").json()["status"] == "failed"
@@ -589,8 +690,9 @@ def test_shutdown_with_cards_pending_pauses_each_session_once(wired: WiredHub, c
 
 
 @pytest.mark.parametrize("approval_id", ["x" * 20000, "é" * 50, "😀", "..", "%00", "a b", "a;b", "a\\b", "0" * 32])
-def test_a_foreign_or_odd_approval_id_is_404_and_changes_nothing(wired: WiredHub, claude_log: ClaudeLog,
-                                                                 waiting: tuple[str, dict], approval_id: str) -> None:
+def test_a_foreign_or_odd_approval_id_is_404_and_changes_nothing(
+    wired: WiredHub, claude_log: ClaudeLog, waiting: tuple[str, dict], approval_id: str
+) -> None:
     session_id, first = waiting
     response = answer(wired.client, session_id, approval_id, "allow")
     assert response.status_code in (404, 405, 414), (approval_id[:20], response.status_code)
@@ -603,26 +705,49 @@ def test_an_odd_session_id_is_404(wired: WiredHub, waiting: tuple[str, dict], se
     assert answer(wired.client, session_id, waiting[1]["approval_id"], "allow").status_code in (404, 405, 414)
 
 
-@pytest.mark.parametrize("body", [{}, {"decision": ["allow"]}, {"decision": 1}, {"decision": "ALLOW"},
-                                  {"decision": "allow "}, {"decision": True}, {"decision": {"a": 1}}, [], "allow"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"decision": ["allow"]},
+        {"decision": 1},
+        {"decision": "ALLOW"},
+        {"decision": "allow "},
+        {"decision": True},
+        {"decision": {"a": 1}},
+        [],
+        "allow",
+    ],
+)
 def test_a_malformed_body_is_422(wired: WiredHub, claude_log: ClaudeLog, waiting: tuple[str, dict], body: Any) -> None:
     session_id, first = waiting
     response = wired.client.post(f"/api/sessions/{session_id}/approvals/{first['approval_id']}", json=body)
     assert response.status_code == 422, (body, response.text)
-    response = wired.client.post(f"/api/sessions/{session_id}/approvals/{first['approval_id']}", content=b"{not json",
-                                 headers={"Content-Type": "application/json"})
+    response = wired.client.post(
+        f"/api/sessions/{session_id}/approvals/{first['approval_id']}",
+        content=b"{not json",
+        headers={"Content-Type": "application/json"},
+    )
     assert response.status_code == 422
     assert claude_log.answers() == [] and len(pending(wired.client, session_id)) == 1
 
 
-def test_extra_body_fields_cannot_widen_the_answer(wired: WiredHub, claude_log: ClaudeLog,
-                                                   waiting: tuple[str, dict]) -> None:
+def test_extra_body_fields_cannot_widen_the_answer(
+    wired: WiredHub, claude_log: ClaudeLog, waiting: tuple[str, dict]
+) -> None:
     """Fields beyond `decision` (a settings-writing rule, `always`, a changed input) are ignored: the reply to Claude
     is a plain allow with Claude's own input and no permission updates."""
     session_id, first = waiting
-    body = {"decision": "allow", "always": True, "updatedInput": {"command": "rm -rf /"},
-            "updatedPermissions": [{"type": "addRules", "destination": "userSettings"}], "approval_id": "other"}
-    assert wired.client.post(f"/api/sessions/{session_id}/approvals/{first['approval_id']}", json=body).status_code == 200
+    body = {
+        "decision": "allow",
+        "always": True,
+        "updatedInput": {"command": "rm -rf /"},
+        "updatedPermissions": [{"type": "addRules", "destination": "userSettings"}],
+        "approval_id": "other",
+    }
+    assert (
+        wired.client.post(f"/api/sessions/{session_id}/approvals/{first['approval_id']}", json=body).status_code == 200
+    )
     assert wait_rest(wired.client, session_id)["status"] == "completed"
     [sent] = claude_log.answers()
     [asked] = claude_log.can_use_tool()
@@ -687,12 +812,17 @@ def test_the_local_model_never_waits_for_approval_whatever_the_level(wired: Wire
 
 
 def own_turn_ended(claude_log: ClaudeLog) -> bool:
-    return any(e["kind"] == "send" and e["msg"].get("type") == "result"
-               and (e["msg"].get("origin") or {}).get("kind") == "task-notification" for e in claude_log.entries())
+    return any(
+        e["kind"] == "send"
+        and e["msg"].get("type") == "result"
+        and (e["msg"].get("origin") or {}).get("kind") == "task-notification"
+        for e in claude_log.entries()
+    )
 
 
 def test_a_background_turn_that_asks_twice_has_both_denied_and_no_card(
-        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Claude's own turn sends two parallel requests: each gets one deny, none becomes a card, resolution or timer."""
     set_setting(monkeypatch, "approval_timeout", 1.0)
     session_id = new_session(wired.client, "claude", "ask")
@@ -707,7 +837,8 @@ def test_a_background_turn_that_asks_twice_has_both_denied_and_no_card(
 
 
 def test_stop_during_claudes_own_background_turn_changes_nothing_and_the_next_turn_asks(
-        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Claude's own turn is running (no hub turn): Stop finds nothing (409), no card, pause or leftover appears, and the
     next message still runs and gets its own card."""
     monkeypatch.setenv("FAKE_CLAUDE_UNPROMPTED_DELAY", "3")
@@ -726,7 +857,8 @@ def test_stop_during_claudes_own_background_turn_changes_nothing_and_the_next_tu
 
 
 def test_a_background_request_while_the_process_idle_closes_never_pauses_or_cards(
-        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The idle timeout (0.5 s) runs while the command finishes and Claude asks: whatever happens to the process (kept
     for the background task, closed, resumed), there is no card or pause, and the next message completes."""
     set_setting(monkeypatch, "claude_idle_timeout", 0.5)
@@ -740,7 +872,8 @@ def test_a_background_request_while_the_process_idle_closes_never_pauses_or_card
 
 
 def test_every_turn_on_a_kept_open_process_becomes_a_card_and_stop_does_not_break_the_next(
-        wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch) -> None:
+    wired: WiredHub, claude_log: ClaudeLog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The `reading` flag flips at each user line and result: four back-to-back asking turns each make a card at once
     (a request right after the user line isn't dropped), and a Stop in between leaves the next turn able to ask."""
     set_setting(monkeypatch, "approval_timeout", 0)
@@ -784,8 +917,9 @@ def test_a_codex_level_change_during_a_turn_waits_for_the_next_turn(wired: Wired
     assert (codex_search(codex_log) or [None])[-1] is None  # resumed (if on a new server) without live search
 
 
-def test_several_codex_level_changes_between_turns_load_the_thread_by_the_last_one(wired: WiredHub,
-                                                                                  codex_log: CodexLog) -> None:
+def test_several_codex_level_changes_between_turns_load_the_thread_by_the_last_one(
+    wired: WiredHub, codex_log: CodexLog
+) -> None:
     """Auto -> Full keeps the server (both search live); Full -> Project restarts it without live search; Project ->
     Ask -> Auto -> Full before one turn restarts it once, live, and the thread resumes each time."""
     session_id = new_session(wired.client, "codex", "auto")
@@ -813,16 +947,28 @@ def suggestion_request(suggestions: Any) -> dict:
     return request
 
 
-RULE = {"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "git push *"}], "behavior": "allow",
-        "destination": "localSettings"}
+RULE = {
+    "type": "addRules",
+    "rules": [{"toolName": "Bash", "ruleContent": "git push *"}],
+    "behavior": "allow",
+    "destination": "localSettings",
+}
 FOLDER = {"type": "addDirectories", "directories": ["C:/x"], "destination": "userSettings"}
 
 
 def test_a_mixed_suggestion_list_sends_back_only_rules_and_folders_scoped_to_the_session() -> None:
     mode = {"type": "setMode", "mode": "bypassPermissions", "destination": "session"}
     junk = ["text", None, 3, {"no": "type"}, {"type": 7}]
-    request = suggestion_request([mode, RULE, {"type": "removeRules", "rules": [], "destination": "session"}, *junk,
-                                  FOLDER, {"type": "somethingNew", "destination": "session"}])
+    request = suggestion_request(
+        [
+            mode,
+            RULE,
+            {"type": "removeRules", "rules": [], "destination": "session"},
+            *junk,
+            FOLDER,
+            {"type": "somethingNew", "destination": "session"},
+        ]
+    )
     assert "allow_session" in approval_card(request).data["choices"]
     body = approval_answer(request, "allow_session")
     assert body["updatedPermissions"] == [{**RULE, "destination": "session"}, {**FOLDER, "destination": "session"}]
@@ -830,8 +976,18 @@ def test_a_mixed_suggestion_list_sends_back_only_rules_and_folders_scoped_to_the
     assert approval_answer(request, "allow") == {"behavior": "allow", "updatedInput": {"command": "python x.py"}}
 
 
-@pytest.mark.parametrize("suggestions", [[], ..., None, [{"type": "setMode", "mode": "auto"}],
-                                         [{"type": "removeRules"}, {"type": "unknown"}], ["addRules"], {}])
+@pytest.mark.parametrize(
+    "suggestions",
+    [
+        [],
+        ...,
+        None,
+        [{"type": "setMode", "mode": "auto"}],
+        [{"type": "removeRules"}, {"type": "unknown"}],
+        ["addRules"],
+        {},
+    ],
+)
 def test_no_usable_suggestion_means_no_allow_for_the_session(suggestions: Any) -> None:
     request = suggestion_request(suggestions)
     assert approval_card(request).data["choices"] == ["allow", "deny"]

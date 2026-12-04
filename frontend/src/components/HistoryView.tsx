@@ -1,10 +1,19 @@
 import { useState } from "react";
 import type { AgentSession, SessionEvent, SessionStatus } from "../api";
 import { formatDuration, formatTime } from "../format";
-import { deriveHistory, formatTokenCount, formatTokens, historyTotals, TOKENS_TITLE, type StintHistory, type Turn, type TurnOutcome } from "../history";
-import { SummaryPanel } from "./SummaryPanel";
+import {
+  deriveHistory,
+  formatTokenCount,
+  formatTokens,
+  historyTotals,
+  type StintHistory,
+  TOKENS_TITLE,
+  type Turn,
+  type TurnOutcome,
+} from "../history";
 import { AgentName } from "./AgentBadge";
-import { REASONS, agentName, relativeTo, truncate, useBrief } from "./Transcript";
+import { SummaryPanel } from "./SummaryPanel";
+import { agentName, REASONS, relativeTo, truncate, useBrief } from "./Transcript";
 
 interface Props {
   session: AgentSession;
@@ -42,7 +51,11 @@ export function HistoryView({ session, events, status, projectPath, onShowInTran
         <Stat label="Turns" value={String(totals.turns)} />
         <Stat label="Tool calls" value={String(totals.toolCalls)} />
         <Stat label="Files edited" value={String(totals.files)} />
-        <Stat label="New tokens" value={formatTokens(totals.tokens.total - totals.tokens.cached)} title={TOKENS_TITLE} />
+        <Stat
+          label="New tokens"
+          value={formatTokens(totals.tokens.total - totals.tokens.cached)}
+          title={TOKENS_TITLE}
+        />
         <Stat label="Cached tokens" value={formatTokens(totals.tokens.cached)} title={TOKENS_TITLE} />
         {totals.costUsd !== null && (
           <Stat
@@ -159,6 +172,7 @@ function TurnRow({
         <span className={`history-outcome outcome-${turn.outcome}`}>{OUTCOMES[turn.outcome]}</span>
         <span className="history-time">{formatTime(turn.start.created_at)}</span>
         <button
+          type="button"
           className="history-prompt"
           onClick={() => setOpen(!open)}
           aria-expanded={open}
@@ -166,7 +180,7 @@ function TurnRow({
         >
           {truncate(text.replace(/\s+/g, " "), 160)}
         </button>
-        <button className="button subtle" onClick={() => onShow(turn.start.id)}>
+        <button type="button" className="button subtle" onClick={() => onShow(turn.start.id)}>
           Show in transcript
         </button>
       </div>

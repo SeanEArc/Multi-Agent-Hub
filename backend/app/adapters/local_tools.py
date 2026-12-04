@@ -24,7 +24,7 @@ from typing import Any
 
 from app.adapters.cli import HEADLESS_GIT_ENV, plan_items
 from app.adapters.diffs import MAX_FILE_BYTES, file_diff, hunks
-from app.adapters.runner import HostRunner, RunningProcess, Runner
+from app.adapters.runner import HostRunner, Runner, RunningProcess
 
 DEFAULT_COMMAND_TIMEOUT = 300
 # What goes back to the model from one tool call. The context is small, so long output is cut.
@@ -33,8 +33,21 @@ READ_MAX_LINES = 400
 LIST_MAX_ENTRIES = 300
 SEARCH_MAX_MATCHES = 100
 # Folders that are rarely what the model is looking for and can be huge.
-SKIPPED_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache",
-                ".ruff_cache", "dist", "build", "target", ".next", ".turbo"}
+SKIPPED_DIRS = {
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "dist",
+    "build",
+    "target",
+    ".next",
+    ".turbo",
+}
 
 # Run before the model's command: UTF-8 output (PowerShell 5.1 uses the OEM code page in a pipe)
 # and no progress bars, which would otherwise arrive on stderr.
@@ -51,52 +64,96 @@ PS_SUFFIX = (
 
 
 def _fn(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
-    return {"type": "function", "function": {
-        "name": name,
-        "description": description,
-        "parameters": {"type": "object", "properties": properties, "required": required},
-    }}
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {"type": "object", "properties": properties, "required": required},
+        },
+    }
 
 
 TOOL_DEFINITIONS = [
-    _fn("read_file", "Read a text file. Shows line numbers, which are not part of the file.",
-        {"path": {"type": "string", "description": "File path, relative to the working folder"},
-         "start_line": {"type": "integer", "description": "First line to show (default 1)"},
-         "end_line": {"type": "integer", "description": "Last line to show (default: 400 lines on)"}},
-        ["path"]),
-    _fn("list_files", "List the files and folders in a folder.",
-        {"path": {"type": "string", "description": "Folder path (default: the working folder)"},
-         "recursive": {"type": "boolean", "description": "Also list everything in subfolders"}},
-        []),
-    _fn("search", "Find lines containing some text in the project's files.",
-        {"text": {"type": "string", "description": "Text to look for (not case-sensitive)"},
-         "path": {"type": "string", "description": "Folder or file to search (default: the working folder)"},
-         "file_pattern": {"type": "string", "description": "Only files whose name matches, like *.py"},
-         "regex": {"type": "boolean", "description": "Treat text as a regular expression"}},
-        ["text"]),
-    _fn("write_file", "Create a file, or replace a whole file, with the given content.",
-        {"path": {"type": "string", "description": "File path, relative to the working folder"},
-         "content": {"type": "string", "description": "The complete file content"}},
-        ["path", "content"]),
-    _fn("edit_file", "Replace one exact piece of text in a file. old_text must appear exactly once; "
-                     "include a few surrounding lines to make it unique.",
-        {"path": {"type": "string", "description": "File path, relative to the working folder"},
-         "old_text": {"type": "string", "description": "The exact text to replace, copied from the file"},
-         "new_text": {"type": "string", "description": "The text to put in its place"}},
-        ["path", "old_text", "new_text"]),
-    _fn("run_command", "Run a Windows PowerShell command in the working folder and get its output and exit code.",
+    _fn(
+        "read_file",
+        "Read a text file. Shows line numbers, which are not part of the file.",
+        {
+            "path": {"type": "string", "description": "File path, relative to the working folder"},
+            "start_line": {"type": "integer", "description": "First line to show (default 1)"},
+            "end_line": {"type": "integer", "description": "Last line to show (default: 400 lines on)"},
+        },
+        ["path"],
+    ),
+    _fn(
+        "list_files",
+        "List the files and folders in a folder.",
+        {
+            "path": {"type": "string", "description": "Folder path (default: the working folder)"},
+            "recursive": {"type": "boolean", "description": "Also list everything in subfolders"},
+        },
+        [],
+    ),
+    _fn(
+        "search",
+        "Find lines containing some text in the project's files.",
+        {
+            "text": {"type": "string", "description": "Text to look for (not case-sensitive)"},
+            "path": {"type": "string", "description": "Folder or file to search (default: the working folder)"},
+            "file_pattern": {"type": "string", "description": "Only files whose name matches, like *.py"},
+            "regex": {"type": "boolean", "description": "Treat text as a regular expression"},
+        },
+        ["text"],
+    ),
+    _fn(
+        "write_file",
+        "Create a file, or replace a whole file, with the given content.",
+        {
+            "path": {"type": "string", "description": "File path, relative to the working folder"},
+            "content": {"type": "string", "description": "The complete file content"},
+        },
+        ["path", "content"],
+    ),
+    _fn(
+        "edit_file",
+        "Replace one exact piece of text in a file. old_text must appear exactly once; "
+        "include a few surrounding lines to make it unique.",
+        {
+            "path": {"type": "string", "description": "File path, relative to the working folder"},
+            "old_text": {"type": "string", "description": "The exact text to replace, copied from the file"},
+            "new_text": {"type": "string", "description": "The text to put in its place"},
+        },
+        ["path", "old_text", "new_text"],
+    ),
+    _fn(
+        "run_command",
+        "Run a Windows PowerShell command in the working folder and get its output and exit code.",
         {"command": {"type": "string", "description": "The PowerShell command"}},
-        ["command"]),
-    _fn("update_plan", "Show your plan for the task as a checklist. Call it with all steps at the start, "
-                       "and again whenever you finish a step.",
-        {"steps": {"type": "array", "description": "Every step, in order", "items": {
-            "type": "object",
-            "properties": {"text": {"type": "string"}, "done": {"type": "boolean"}},
-            "required": ["text", "done"]}}},
-        ["steps"]),
-    _fn("ask_user", "Ask the user a question and wait for the answer. Use it only when you can't continue without it.",
+        ["command"],
+    ),
+    _fn(
+        "update_plan",
+        "Show your plan for the task as a checklist. Call it with all steps at the start, "
+        "and again whenever you finish a step.",
+        {
+            "steps": {
+                "type": "array",
+                "description": "Every step, in order",
+                "items": {
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}, "done": {"type": "boolean"}},
+                    "required": ["text", "done"],
+                },
+            }
+        },
+        ["steps"],
+    ),
+    _fn(
+        "ask_user",
+        "Ask the user a question and wait for the answer. Use it only when you can't continue without it.",
         {"question": {"type": "string", "description": "The question"}},
-        ["question"]),
+        ["question"],
+    ),
 ]
 TOOL_NAMES = [t["function"]["name"] for t in TOOL_DEFINITIONS]
 
@@ -117,6 +174,7 @@ class ToolResult:
 @dataclass
 class ToolDisplay:
     """How a call shows in the transcript: the name and input of its TOOL_USE event."""
+
     name: str
     input: dict[str, Any]
 
@@ -133,9 +191,14 @@ def cap(text: str, limit: int = MAX_RESULT_CHARS) -> str:
 class LocalTools:
     """Runs the local model's tool calls in one working folder."""
 
-    def __init__(self, cwd: Path, runner: Runner | None = None,
-                 command_timeout: float = DEFAULT_COMMAND_TIMEOUT, read_roots: Sequence[Path] = (),
-                 write_roots: Sequence[Path] = ()) -> None:
+    def __init__(
+        self,
+        cwd: Path,
+        runner: Runner | None = None,
+        command_timeout: float = DEFAULT_COMMAND_TIMEOUT,
+        read_roots: Sequence[Path] = (),
+        write_roots: Sequence[Path] = (),
+    ) -> None:
         self.cwd = Path(cwd)
         self.root = self.cwd.resolve()
         # Folders outside the working folder that may be read but not changed: the hub library's skills.
@@ -173,13 +236,21 @@ class LocalTools:
             case "list_files":
                 return ToolDisplay("List", {"path": path(default="."), "recursive": bool(args.get("recursive"))})
             case "search":
-                return ToolDisplay("Search", {"pattern": args.get("text"), "in": args.get("path") or ".",
-                                              **({"file_pattern": args["file_pattern"]} if args.get("file_pattern") else {})})
+                return ToolDisplay(
+                    "Search",
+                    {
+                        "pattern": args.get("text"),
+                        "in": args.get("path") or ".",
+                        **({"file_pattern": args["file_pattern"]} if args.get("file_pattern") else {}),
+                    },
+                )
             case "write_file":
                 return ToolDisplay("Write", {"file_path": path()})
             case "edit_file":
-                return ToolDisplay("Edit", {"file_path": path(), "old_string": args.get("old_text"),
-                                            "new_string": args.get("new_text")})
+                return ToolDisplay(
+                    "Edit",
+                    {"file_path": path(), "old_string": args.get("old_text"), "new_string": args.get("new_text")},
+                )
             case "run_command":
                 return ToolDisplay("PowerShell", {"command": args.get("command")})
         return ToolDisplay(name, args)
@@ -237,8 +308,11 @@ class LocalTools:
             raise ToolError(f"the file has only {len(lines)} lines.")
         width = len(str(end))
         shown = "\n".join(f"{n:>{width}}: {lines[n - 1]}" for n in range(start, end + 1))
-        note = "" if (start, end) == (1, len(lines)) else \
-            f"\n(lines {start}-{end} of {len(lines)}; use start_line to read more)"
+        note = (
+            ""
+            if (start, end) == (1, len(lines))
+            else f"\n(lines {start}-{end} of {len(lines)}; use start_line to read more)"
+        )
         return ToolResult(cap(shown) + note)
 
     def _list_files(self, args: dict[str, Any]) -> ToolResult:
@@ -260,7 +334,7 @@ class LocalTools:
             return ToolResult("(the folder is empty)")
         more = len(entries) - LIST_MAX_ENTRIES
         listed = "\n".join(entries[:LIST_MAX_ENTRIES])
-        return ToolResult(listed + (f"\n… and more (list a subfolder to see the rest)" if more > 0 else ""))
+        return ToolResult(listed + ("\n… and more (list a subfolder to see the rest)" if more > 0 else ""))
 
     def _search(self, args: dict[str, Any]) -> ToolResult:
         text = _required(args, "text")
@@ -300,7 +374,9 @@ class LocalTools:
             before = None  # binary or too large: replaced, but no diff to show
         path.parent.mkdir(parents=True, exist_ok=True)
         _write_text(path, content)
-        diff = file_diff(str(path), "update" if existed else "add", hunks(before, content) if before is not None else None)
+        diff = file_diff(
+            str(path), "update" if existed else "add", hunks(before, content) if before is not None else None
+        )
         verb = "Replaced" if existed else "Created"
         return ToolResult(f"{verb} {self.relative(path)} ({len(content.splitlines())} lines).", extra={"diffs": [diff]})
 
@@ -320,8 +396,10 @@ class LocalTools:
             old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
             count = before.count(old)
         if count == 0:
-            raise ToolError("old_text wasn't found in the file. Read the file and copy the text exactly, "
-                            "including spaces and indentation.")
+            raise ToolError(
+                "old_text wasn't found in the file. Read the file and copy the text exactly, "
+                "including spaces and indentation."
+            )
         if count > 1:
             raise ToolError(f"old_text appears {count} times. Include more surrounding lines so it matches once.")
         after = before.replace(old, new, 1)
@@ -339,7 +417,8 @@ class LocalTools:
         try:
             proc = await self.runner.start(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script],
-                self.cwd, {**HEADLESS_GIT_ENV, **self.env},
+                self.cwd,
+                {**HEADLESS_GIT_ENV, **self.env},
             )
             self._process = proc
             try:
@@ -413,7 +492,7 @@ def _required(args: dict[str, Any], key: str) -> str:
 def _int(value: Any, default: int) -> int:
     try:
         return int(value) if value is not None else default
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return default
 
 

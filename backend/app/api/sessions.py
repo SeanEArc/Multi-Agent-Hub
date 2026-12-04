@@ -10,8 +10,8 @@ from fastapi.responses import StreamingResponse
 from sqlmodel import Session, col, select
 
 from app.adapters.ollama import delete_history
-from app.files.attachments import AttachmentError
 from app.db import get_session
+from app.files.attachments import AttachmentError
 from app.handoff import git_state
 from app.models import (
     AgentKind,
@@ -101,11 +101,27 @@ async def create_session(body: SessionCreate, db: DbSession, request: Request) -
         except WorktreeError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Could not create a worktree: {exc}") from None
     db.add(agent_session)
-    db.add(Stint(session_id=agent_session.id, seq=1, agent=body.agent, model=stint_model(db, body.agent, body.model),
-                 effort=stint_effort(db, body.agent, body.effort), reason=StintReason.NEW))
+    db.add(
+        Stint(
+            session_id=agent_session.id,
+            seq=1,
+            agent=body.agent,
+            model=stint_model(db, body.agent, body.model),
+            effort=stint_effort(db, body.agent, body.effort),
+            reason=StintReason.NEW,
+        )
+    )
     if repo is not None:
-        db.add(Worktree(session_id=agent_session.id, repo_path=str(repo.root), path=str(created.path),
-                        subdir=repo.subdir, branch=created.branch, base_commit=created.base_commit))
+        db.add(
+            Worktree(
+                session_id=agent_session.id,
+                repo_path=str(repo.root),
+                path=str(created.path),
+                subdir=repo.subdir,
+                branch=created.branch,
+                base_commit=created.base_commit,
+            )
+        )
     db.commit()
     db.refresh(agent_session)
     return session_read(db, agent_session)
@@ -218,8 +234,16 @@ async def hand_off(session_id: str, body: HandoffCreate, db: DbSession, orchestr
     `brief: false` starts it clean; `wait: true` starts no turn, and the agent begins on the user's next message.
     """
     try:
-        await orchestrator.handoff(session_id, body.agent, body.model, body.note, brief=body.brief, wait=body.wait,
-                                   messages=body.messages, effort=body.effort)
+        await orchestrator.handoff(
+            session_id,
+            body.agent,
+            body.model,
+            body.note,
+            brief=body.brief,
+            wait=body.wait,
+            messages=body.messages,
+            effort=body.effort,
+        )
     except SessionNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found") from None
     except SessionBusy as exc:
@@ -273,8 +297,9 @@ async def stop_session(session_id: str, db: DbSession, orchestrator: Orch) -> Se
 
 
 @router.post("/{session_id}/approvals/{approval_id}", response_model=SessionRead)
-async def answer_approval(session_id: str, approval_id: str, body: ApprovalAnswer, db: DbSession,
-                          orchestrator: Orch) -> SessionRead:
+async def answer_approval(
+    session_id: str, approval_id: str, body: ApprovalAnswer, db: DbSession, orchestrator: Orch
+) -> SessionRead:
     """Answer an approval card of the session's running turn: `allow`, `allow_session` (only where the card offers
     it) or `deny`. 404 for an id this session never had, 409 for one no longer waiting, 400 for a decision the card
     doesn't offer."""
@@ -322,8 +347,7 @@ async def _remove_worktree(db: Session, agent_session: AgentSession, worktree: W
                 status.HTTP_409_CONFLICT,
                 {"message": "The worktree has uncommitted changes. Commit or discard them first.", "changes": changes},
             )
-        await remove_worktree(Path(worktree.repo_path), path, worktree.branch, worktree.base_commit,
-                              force=body.discard)
+        await remove_worktree(Path(worktree.repo_path), path, worktree.branch, worktree.base_commit, force=body.discard)
     except WorktreeError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Could not remove the worktree: {exc}") from None
     worktree.status = WorktreeStatus.REMOVED

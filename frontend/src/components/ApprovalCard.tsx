@@ -1,6 +1,6 @@
 // Approval cards in the transcript (revision 7): what an agent asks to do outside the folder, answered by the user.
-import { Fragment, useState, type ReactNode } from "react";
-import { ApiError, SHORT_NAMES, api, type AgentKind, type ApprovalDecision, type SessionEvent } from "../api";
+import { Fragment, type ReactNode, useState } from "react";
+import { type AgentKind, ApiError, type ApprovalDecision, api, type SessionEvent, SHORT_NAMES } from "../api";
 import { AgentName, agentClass } from "./AgentBadge";
 
 interface CardProps {
@@ -27,7 +27,11 @@ export function ApprovalCard({ sessionId, request, resolution, live }: CardProps
   if (resolution || !live) {
     const allowed = resolution?.decision === "allow" || resolution?.decision === "allow_session";
     return (
-      <ApprovalLine dot={allowed ? "done" : "denied"} label={resolution ? answeredLabel(resolution) : "Not answered"} arg={plain(p.title)}>
+      <ApprovalLine
+        dot={allowed ? "done" : "denied"}
+        label={resolution ? answeredLabel(resolution) : "Not answered"}
+        arg={plain(p.title)}
+      >
         <ApprovalDetail payload={p} />
       </ApprovalLine>
     );
@@ -90,7 +94,13 @@ export function ReviewerLine({ event }: { event: SessionEvent }) {
   const label = `${name}'s reviewer ${verdict}${p.risk ? `: ${p.risk} risk` : ""}`;
   const command = typeof p.command === "string" ? p.command : Array.isArray(p.command) ? p.command.join(" ") : "";
   return (
-    <ApprovalLine dot={p.decision === "allow" ? "done" : "denied"} label={label} arg={command} title={p.rationale} small>
+    <ApprovalLine
+      dot={p.decision === "allow" ? "done" : "denied"}
+      label={label}
+      arg={command}
+      title={p.rationale}
+      small
+    >
       {command && (
         <>
           <div className="tool-label">Command</div>
@@ -112,12 +122,19 @@ export function answeredLabel(resolution: Record<string, any>): string {
 }
 
 /** A one-line row in the look of a tool call, opening to show more. */
-function ApprovalLine(props: { dot: "done" | "denied"; label: string; arg: string; title?: string; small?: boolean; children: ReactNode }) {
+function ApprovalLine(props: {
+  dot: "done" | "denied";
+  label: string;
+  arg: string;
+  title?: string;
+  small?: boolean;
+  children: ReactNode;
+}) {
   const { dot, label, arg, title, small, children } = props;
   const [open, setOpen] = useState(false);
   return (
     <div className={`row tool approval-line${small ? " small" : ""}`} title={title || undefined}>
-      <button className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button type="button" className="tool-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className={`tool-dot tool-${dot}`} aria-hidden="true" />
         <span className="tool-name">{label}</span>
         <span className="tool-arg">{arg}</span>
@@ -137,7 +154,12 @@ function ApprovalDetail({ payload }: { payload: Record<string, any> }) {
   const parts: { label: string; text: string }[] = [];
   const command = detail.command ?? input.command;
   if (typeof command === "string" && command) parts.push({ label: "Command", text: command });
-  const paths = [detail.path, input.file_path, input.notebook_path, ...(Array.isArray(detail.paths) ? detail.paths : [])];
+  const paths = [
+    detail.path,
+    input.file_path,
+    input.notebook_path,
+    ...(Array.isArray(detail.paths) ? detail.paths : []),
+  ];
   const shownPaths = paths.filter((v): v is string => typeof v === "string" && !!v);
   if (shownPaths.length) parts.push({ label: shownPaths.length > 1 ? "Paths" : "Path", text: shownPaths.join("\n") });
   const web = input.url ?? input.query;

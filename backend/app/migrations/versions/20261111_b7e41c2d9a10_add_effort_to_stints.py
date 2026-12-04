@@ -13,16 +13,15 @@ import sqlalchemy as sa
 import sqlmodel
 from alembic import op
 
-
-revision: str = 'b7e41c2d9a10'
-down_revision: str | None = '95160a18dfff'
+revision: str = "b7e41c2d9a10"
+down_revision: str | None = "95160a18dfff"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column('stints', sa.Column('effort', sqlmodel.sql.sqltypes.AutoString(), nullable=True))
+    op.add_column("stints", sa.Column("effort", sqlmodel.sql.sqltypes.AutoString(), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column('stints', 'effort')
+    op.drop_column("stints", "effort")

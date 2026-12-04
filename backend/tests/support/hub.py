@@ -16,10 +16,8 @@ from app.adapters.ollama import OllamaAdapter
 from app.main import create_app
 from app.models import AgentKind, AgentSession, Stint
 from app.orchestrator import AdapterFactory, AgentUnavailable
-
 from support import fake_ollama
 from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
-
 
 TEST_TOKEN = "test-token"
 
@@ -85,21 +83,36 @@ def pr2_seams(tmp_path_factory: pytest.TempPathFactory) -> dict:
     import inspect
 
     accepted = inspect.signature(create_app).parameters
-    seams = {"office_command": [sys.executable, str(FAKE_OFFICE), "missing"],
-             "tools_bin": tmp_path_factory.mktemp("bin")}
+    seams = {
+        "office_command": [sys.executable, str(FAKE_OFFICE), "missing"],
+        "tools_bin": tmp_path_factory.mktemp("bin"),
+    }
     return {name: value for name, value in seams.items() if name in accepted}
 
 
 @contextmanager
-def hub_app(engine, tmp_path_factory: pytest.TempPathFactory,
-            factory: AdapterFactory = fake_adapter_factory) -> Iterator[TestClient]:
+def hub_app(
+    engine, tmp_path_factory: pytest.TempPathFactory, factory: AdapterFactory = fake_adapter_factory
+) -> Iterator[TestClient]:
     """A running test app on `engine`: fake agents (the session title picks each fake's mode, unless `factory` says
     otherwise) and fresh temp folders, so it never touches the user's real data, ~/.codex, skills or Office."""
-    folders = {name: tmp_path_factory.mktemp(name) for name in
-               ("worktrees", "chats", "codex-home", "skills", "claude-home", "attachments")}
-    app = create_app(engine, factory, token=TEST_TOKEN, worktrees_dir=folders["worktrees"], chats_dir=folders["chats"],
-                     codex_home=folders["codex-home"], skills_dir=folders["skills"], claude_home=folders["claude-home"],
-                     discover_native=False, attachments_dir=folders["attachments"], open_file=opened_files.append_call,
-                     **pr2_seams(tmp_path_factory))
+    folders = {
+        name: tmp_path_factory.mktemp(name)
+        for name in ("worktrees", "chats", "codex-home", "skills", "claude-home", "attachments")
+    }
+    app = create_app(
+        engine,
+        factory,
+        token=TEST_TOKEN,
+        worktrees_dir=folders["worktrees"],
+        chats_dir=folders["chats"],
+        codex_home=folders["codex-home"],
+        skills_dir=folders["skills"],
+        claude_home=folders["claude-home"],
+        discover_native=False,
+        attachments_dir=folders["attachments"],
+        open_file=opened_files.append_call,
+        **pr2_seams(tmp_path_factory),
+    )
     with make_client(app) as client:
         yield client

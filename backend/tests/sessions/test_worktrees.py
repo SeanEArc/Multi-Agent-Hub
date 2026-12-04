@@ -5,7 +5,6 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.handoff import git_state
-
 from support.sessions import create, event_types, git, wait_until_idle
 
 

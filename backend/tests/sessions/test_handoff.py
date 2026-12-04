@@ -9,7 +9,6 @@ from sqlmodel import Session
 from app.adapters.base import EventType
 from app.handoff import MAX_BRIEF, GitState, build_brief, git_state, next_in_chain
 from app.models import AgentKind, ChainEntry, SessionEvent, StintReason
-
 from support.codex import FAKE_DEFAULT_MODEL
 from support.sessions import create, event_types, events_of, prompts_sent, wait_until_idle
 
@@ -29,11 +28,17 @@ def test_claude_limit_hands_off_to_codex_with_brief(client: TestClient, tmp_path
     assert [(s["agent"], s["reason"]) for s in session["stints"]] == [("claude", "new"), ("codex", "limit")]
     assert session["stints"][0]["ended_at"] is not None
     types = event_types(client, session_id)
-    assert types[types.index("limit_reached"):].count("handoff") == 1
+    assert types[types.index("limit_reached") :].count("handoff") == 1
     handoff = next(e for e in events_of(client, session_id) if e["type"] == "handoff")
     assert handoff["payload"] == {
-        "from_agent": "claude", "to_agent": "codex", "model": None, "reason": "limit",
-        "from_stint_id": session["stints"][0]["id"], "brief": True, "messages": False, "waiting": False,
+        "from_agent": "claude",
+        "to_agent": "codex",
+        "model": None,
+        "reason": "limit",
+        "from_stint_id": session["stints"][0]["id"],
+        "brief": True,
+        "messages": False,
+        "waiting": False,
     }
     assert handoff["stint_id"] == session["stints"][1]["id"]
 
@@ -76,8 +81,11 @@ def test_global_settings_apply_to_sessions_without_their_own(client: TestClient,
         "default_effort": "medium",
         "default_access_level": None,
         "resolved_access_level": "ask",
-        "default_chain": [{"agent": "claude", "model": None, "effort": None}, {"agent": "codex", "model": None, "effort": None},
-                          {"agent": "ollama", "model": None, "effort": None}],
+        "default_chain": [
+            {"agent": "claude", "model": None, "effort": None},
+            {"agent": "codex", "model": None, "effort": None},
+            {"agent": "ollama", "model": None, "effort": None},
+        ],
         "limit_policy": "auto",
         "progress_layout": "panel",
         "local_model": None,
@@ -100,8 +108,15 @@ def test_limit_reported_after_turn_hands_off_before_next_turn(client: TestClient
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "first"})
     session = wait_until_idle(client, session_id)
     with Session(engine) as db:
-        db.add(SessionEvent(session_id=session_id, stint_id=session["stints"][0]["id"], agent=AgentKind.CODEX,
-                            type=EventType.RATE_LIMIT, payload={"status": "rejected", "resets_at": 4102444800}))
+        db.add(
+            SessionEvent(
+                session_id=session_id,
+                stint_id=session["stints"][0]["id"],
+                agent=AgentKind.CODEX,
+                type=EventType.RATE_LIMIT,
+                payload={"status": "rejected", "resets_at": 4102444800},
+            )
+        )
         db.commit()
 
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "second"})
@@ -117,8 +132,15 @@ def test_expired_limit_report_does_not_hand_off(client: TestClient, engine, tmp_
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "first"})
     session = wait_until_idle(client, session_id)
     with Session(engine) as db:
-        db.add(SessionEvent(session_id=session_id, stint_id=session["stints"][0]["id"], agent=AgentKind.CODEX,
-                            type=EventType.RATE_LIMIT, payload={"status": "rejected", "resets_at": 1}))
+        db.add(
+            SessionEvent(
+                session_id=session_id,
+                stint_id=session["stints"][0]["id"],
+                agent=AgentKind.CODEX,
+                type=EventType.RATE_LIMIT,
+                payload={"status": "rejected", "resets_at": 1},
+            )
+        )
         db.commit()
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "second"})
     assert wait_until_idle(client, session_id)["agent"] == "codex"
@@ -189,13 +211,17 @@ def test_manual_handoff_with_note_then_reply_resumes_new_agent(client: TestClien
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "write the parser"})
     wait_until_idle(client, session_id)
 
-    response = client.post(f"/api/sessions/{session_id}/handoff",
-                           json={"agent": "codex", "model": "gpt-6-sol", "note": "now add tests"})
+    response = client.post(
+        f"/api/sessions/{session_id}/handoff", json={"agent": "codex", "model": "gpt-6-sol", "note": "now add tests"}
+    )
     assert response.status_code == 202
     session = wait_until_idle(client, session_id)
     assert session["status"] == "waiting_for_input"
     assert (session["agent"], session["model"], session["native_session_id"]) == (
-        "codex", "gpt-6-sol", session["stints"][1]["native_session_id"])
+        "codex",
+        "gpt-6-sol",
+        session["stints"][1]["native_session_id"],
+    )
     user_messages = [e["payload"]["text"] for e in events_of(client, session_id) if e["type"] == "user_message"]
     assert user_messages == ["write the parser", "now add tests"]
     [brief] = prompts_sent(client, session_id, "codex")
@@ -253,8 +279,9 @@ def test_switch_with_brief_waits_for_next_message(client: TestClient, tmp_path: 
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "write the parser"})
     wait_until_idle(client, session_id)
 
-    response = client.post(f"/api/sessions/{session_id}/handoff",
-                           json={"agent": "codex", "wait": True, "note": "ignored when waiting"})
+    response = client.post(
+        f"/api/sessions/{session_id}/handoff", json={"agent": "codex", "wait": True, "note": "ignored when waiting"}
+    )
     assert response.status_code == 202
     session = wait_until_idle(client, session_id)
     assert (session["status"], session["agent"]) == ("ready", "codex")
@@ -302,8 +329,9 @@ def test_switch_with_only_the_users_messages(client: TestClient, tmp_path: Path)
         client.post(f"/api/sessions/{session_id}/messages", json={"text": text})
         wait_until_idle(client, session_id)
 
-    client.post(f"/api/sessions/{session_id}/handoff",
-                json={"agent": "codex", "brief": False, "messages": True, "wait": True})
+    client.post(
+        f"/api/sessions/{session_id}/handoff", json={"agent": "codex", "brief": False, "messages": True, "wait": True}
+    )
     session = wait_until_idle(client, session_id)
     handoff = next(e for e in events_of(client, session_id) if e["type"] == "handoff")
     assert (handoff["payload"]["brief"], handoff["payload"]["messages"]) == (False, True)
@@ -392,8 +420,9 @@ def test_brief_lists_task_messages_files_and_commands() -> None:
 
 def test_brief_cuts_a_huge_diff_to_fit() -> None:
     git = GitState(status="", diff_stat="", diff="+" * 200_000)
-    brief = build_brief([event(1, "user_message", text="t")], 1, AgentKind.CLAUDE, AgentKind.CODEX,
-                        StintReason.LIMIT, git, note="go on")
+    brief = build_brief(
+        [event(1, "user_message", text="t")], 1, AgentKind.CLAUDE, AgentKind.CODEX, StintReason.LIMIT, git, note="go on"
+    )
     assert len(brief) <= MAX_BRIEF
     assert "diff cut off; 200,000 characters" in brief
     assert brief.endswith("go on")
@@ -403,8 +432,9 @@ def test_git_state_reads_repo_and_handles_plain_folder(tmp_path: Path) -> None:
     assert asyncio.run(git_state(tmp_path)) is None
 
     def git(*args: str) -> None:
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path, check=True,
-                       capture_output=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=tmp_path, check=True, capture_output=True
+        )
 
     git("init")
     (tmp_path / "a.txt").write_text("one\n")
@@ -459,8 +489,12 @@ def test_switching_before_the_first_message_has_no_brief(client: TestClient, tmp
 def test_messages_brief_keeps_the_task() -> None:
     from app.handoff import LATER_MESSAGES, messages_brief
 
-    events = [SessionEvent(session_id="s", agent=AgentKind.CLAUDE, type=EventType.USER_MESSAGE, payload={"text": f"message {i}"})
-              for i in range(LATER_MESSAGES + 5)]
+    events = [
+        SessionEvent(
+            session_id="s", agent=AgentKind.CLAUDE, type=EventType.USER_MESSAGE, payload={"text": f"message {i}"}
+        )
+        for i in range(LATER_MESSAGES + 5)
+    ]
     text = messages_brief(events, AgentKind.CODEX)
     assert "- message 0\n" in text
     assert f"- message {LATER_MESSAGES + 4}" in text

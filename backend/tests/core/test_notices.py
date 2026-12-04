@@ -13,20 +13,23 @@ spec.loader.exec_module(notices)
 Entry = notices.Entry
 
 
-@pytest.mark.parametrize("expr, ok", [
-    ("MIT", True),
-    ("MIT OR Apache-2.0", True),
-    ("MIT/Apache-2.0", True),  # Cargo's older spelling of OR
-    ("Apache-2.0 / MIT", True),
-    ("(MIT OR Apache-2.0) AND Unicode-3.0", True),
-    ("GPL-3.0-only OR MIT", True),  # one allowed branch is enough
-    ("MIT AND GPL-3.0-only", False),  # every AND part must be allowed
-    ("GPL-3.0-only", False),
-    ("AGPL-3.0-or-later", False),
-    ("Apache-2.0 WITH LLVM-exception", True),
-    ("(MIT", False),
-    ("", False),
-])
+@pytest.mark.parametrize(
+    "expr, ok",
+    [
+        ("MIT", True),
+        ("MIT OR Apache-2.0", True),
+        ("MIT/Apache-2.0", True),  # Cargo's older spelling of OR
+        ("Apache-2.0 / MIT", True),
+        ("(MIT OR Apache-2.0) AND Unicode-3.0", True),
+        ("GPL-3.0-only OR MIT", True),  # one allowed branch is enough
+        ("MIT AND GPL-3.0-only", False),  # every AND part must be allowed
+        ("GPL-3.0-only", False),
+        ("AGPL-3.0-or-later", False),
+        ("Apache-2.0 WITH LLVM-exception", True),
+        ("(MIT", False),
+        ("", False),
+    ],
+)
 def test_allowed_license_expressions(expr, ok):
     assert notices.allowed(expr) is ok
 
@@ -39,12 +42,14 @@ def test_exceptions_apply_only_to_their_package():
 
 def test_two_shipped_versions_with_different_licenses_both_count(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
-    merged = notices.merge_versions([
-        Entry("rust", "foo", "0.9.0", "MIT", files={"LICENSE": a}),
-        Entry("rust", "foo", "1.0.0", "GPL-3.0-only", files={"LICENSE": b}),
-        Entry("rust", "bar", "1.0.0", "MIT", files={"LICENSE": a}),
-        Entry("rust", "bar", "1.1.0", "MIT", files={"LICENSE": b}),
-    ])
+    merged = notices.merge_versions(
+        [
+            Entry("rust", "foo", "0.9.0", "MIT", files={"LICENSE": a}),
+            Entry("rust", "foo", "1.0.0", "GPL-3.0-only", files={"LICENSE": b}),
+            Entry("rust", "bar", "1.0.0", "MIT", files={"LICENSE": a}),
+            Entry("rust", "bar", "1.1.0", "MIT", files={"LICENSE": b}),
+        ]
+    )
     foo, bar = merged
     assert (foo.version, foo.license) == ("0.9.0, 1.0.0", "(MIT) AND (GPL-3.0-only)")
     assert not notices.allowed(foo.license)
@@ -54,13 +59,22 @@ def test_two_shipped_versions_with_different_licenses_both_count(tmp_path):
 
 def test_prereleases_sort_before_their_release():
     assert sorted(["1.0.0", "1.0.0-rc.1", "0.9.10", "0.9.2"], key=notices.version_key) == [
-        "0.9.2", "0.9.10", "1.0.0-rc.1", "1.0.0"]
+        "0.9.2",
+        "0.9.10",
+        "1.0.0-rc.1",
+        "1.0.0",
+    ]
 
 
-@pytest.mark.parametrize("value, expected", [
-    ("MIT", "MIT"), ({"type": "MIT", "url": "x"}, "MIT"), ([{"type": "MIT"}, {"type": "Apache-2.0"}], "MIT OR Apache-2.0"),
-    (None, ""),
-])
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("MIT", "MIT"),
+        ({"type": "MIT", "url": "x"}, "MIT"),
+        ([{"type": "MIT"}, {"type": "Apache-2.0"}], "MIT OR Apache-2.0"),
+        (None, ""),
+    ],
+)
 def test_old_npm_license_fields(value, expected):
     assert notices.npm_license(value) == expected
 
@@ -115,8 +129,10 @@ def test_check_passes_when_complete(repo, capsys):
 def test_check_fails_when_an_entry_is_removed(repo, capsys):
     root, _ = repo
     path = root / "THIRD-PARTY-NOTICES.md"
-    path.write_text("\n".join(l for l in path.read_text(encoding="utf-8").splitlines()
-                              if not l.startswith("| react |")), encoding="utf-8")
+    path.write_text(
+        "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("| react |")),
+        encoding="utf-8",
+    )
     assert notices.check() == 1
     assert "npm react 19.3.1 ships but has no entry" in capsys.readouterr().err
 

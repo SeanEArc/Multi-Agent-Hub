@@ -120,7 +120,7 @@ class AgentAdapter(ABC):
         `timeout` seconds."""
         raise NotImplementedError(f"The {self.kind} agent has no MCP servers")
 
-    async def answer_approval(self, approval_id: str, decision: Decision) -> None:
+    async def answer_approval(self, approval_id: str, decision: Decision) -> None:  # noqa: ARG002 (the interface)
         """Send the user's answer to a pending APPROVAL_REQUEST of the running turn, in the agent's own form; the turn's
         events keep streaming meanwhile. Only the orchestrator calls it, for the user's API call, a timeout or a stop
         (never for anything parsed from the agent's output). KeyError if the request isn't pending."""
@@ -130,7 +130,7 @@ class AgentAdapter(ABC):
     async def stop(self) -> None:
         """Stop the running turn, including any child processes."""
 
-    async def close(self) -> None:
+    async def close(self) -> None:  # noqa: B027 (optional hook: most adapters keep nothing)
         """Release what the adapter keeps between turns (Codex's app server). The orchestrator calls it when the
         session is deleted or hands off to another agent, and when the backend stops."""
 
@@ -140,13 +140,23 @@ class AgentAdapter(ABC):
         """The agent's own session id, once known, so the task can be resumed."""
 
 
-def approval_request(agent: AgentKind, kind: str, title: str, detail: dict[str, Any], reason: str | None,
-                     remembered: bool) -> AgentEvent:
+def approval_request(
+    agent: AgentKind, kind: str, title: str, detail: dict[str, Any], reason: str | None, remembered: bool
+) -> AgentEvent:
     """An APPROVAL_REQUEST with a new id. `remembered`: the agent keeps "allow for this session", so it is offered."""
     choices = ["allow", "allow_session", "deny"] if remembered else ["allow", "deny"]
-    return AgentEvent(EventType.APPROVAL_REQUEST, {
-        "approval_id": uuid.uuid4().hex, "agent": agent, "kind": kind, "title": clip(title, 200),
-        "detail": clip(detail), "reason": clip(reason) if reason else None, "choices": choices})
+    return AgentEvent(
+        EventType.APPROVAL_REQUEST,
+        {
+            "approval_id": uuid.uuid4().hex,
+            "agent": agent,
+            "kind": kind,
+            "title": clip(title, 200),
+            "detail": clip(detail),
+            "reason": clip(reason) if reason else None,
+            "choices": choices,
+        },
+    )
 
 
 def clip(value: Any, limit: int = CLIP) -> Any:

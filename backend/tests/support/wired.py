@@ -21,11 +21,10 @@ from fastapi.testclient import TestClient
 from app.adapters.runner import HostRunner, RunningProcess
 from app.main import create_app
 from app.orchestrator import default_adapter_factory
-
 from support import fake_ollama
+from support.attachments import upload
 from support.hub import TEST_TOKEN, opened_files
 from support.paths import FAKE_CLAUDE, FAKE_CODEX, FAKE_OFFICE
-from support.attachments import upload
 from support.sessions import wait_until_idle
 
 
@@ -85,7 +84,9 @@ class OllamaServer:
 
                 response = asyncio.run(forward())
                 self.send_response(response.status_code)
-                self.send_header("Content-Type", "application/x-ndjson" if self.path == "/api/chat" else "application/json")
+                self.send_header(
+                    "Content-Type", "application/x-ndjson" if self.path == "/api/chat" else "application/json"
+                )
                 self.send_header("Content-Length", str(len(response.content)))
                 self.end_headers()
                 self.wfile.write(response.content)
@@ -125,8 +126,9 @@ class WiredHub:
         return response.json()["id"]
 
     def send(self, session_id: str, text: str, attachments: Sequence[str] = ()) -> dict:
-        response = self.client.post(f"/api/sessions/{session_id}/messages",
-                                    json={"text": text, "attachments": list(attachments)})
+        response = self.client.post(
+            f"/api/sessions/{session_id}/messages", json={"text": text, "attachments": list(attachments)}
+        )
         assert response.status_code == 202, response.text
         return wait_until_idle(self.client, session_id)
 
@@ -138,7 +140,7 @@ class WiredHub:
         for event in reversed(self.events(session_id)):
             try:
                 echoed = json.loads((event.get("payload") or {}).get("text") or "")
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError, TypeError:
                 continue
             if isinstance(echoed, dict) and "args" in echoed:
                 return echoed
@@ -205,8 +207,9 @@ def make_chat_with_original(client: TestClient) -> tuple[str, dict, Path]:
     return session_id, note, outputs
 
 
-def wired_app(engine: Any, base: Path, attachments: Path, ollama_url: str, launches: list[Launch],
-              modes: dict[str, str]) -> FastAPI:
+def wired_app(
+    engine: Any, base: Path, attachments: Path, ollama_url: str, launches: list[Launch], modes: dict[str, str]
+) -> FastAPI:
     """The real app and wiring (`default_adapter_factory`) with only the CLI programs swapped for the fakes, in the
     mode `modes` names for each agent at launch time. The `wired` fixture (conftest.py) patches the settings first."""
 
@@ -215,13 +218,23 @@ def wired_app(engine: Any, base: Path, attachments: Path, ollama_url: str, launc
         kind = getattr(adapter, "kind", None)
         name = getattr(kind, "value", "")
         if name in ("claude", "codex"):
-            adapter.runner = SwapProgramRunner(FAKE_CLAUDE if name == "claude" else FAKE_CODEX, modes[name],
-                                               attachments, launches)
+            adapter.runner = SwapProgramRunner(
+                FAKE_CLAUDE if name == "claude" else FAKE_CODEX, modes[name], attachments, launches
+            )
         return adapter
 
-    return create_app(engine, factory, token=TEST_TOKEN, worktrees_dir=base / "worktrees", chats_dir=base / "chats",
-                      codex_home=base / "codex-home", skills_dir=base / "skills", claude_home=base / "claude-home",
-                      discover_native=False, attachments_dir=attachments, open_file=opened_files.append_call,
-                      ollama_url=ollama_url,
-                      **optional_seams(tools_bin=base / "bin",
-                                       office_command=[sys.executable, str(FAKE_OFFICE), "missing"]))
+    return create_app(
+        engine,
+        factory,
+        token=TEST_TOKEN,
+        worktrees_dir=base / "worktrees",
+        chats_dir=base / "chats",
+        codex_home=base / "codex-home",
+        skills_dir=base / "skills",
+        claude_home=base / "claude-home",
+        discover_native=False,
+        attachments_dir=attachments,
+        open_file=opened_files.append_call,
+        ollama_url=ollama_url,
+        **optional_seams(tools_bin=base / "bin", office_command=[sys.executable, str(FAKE_OFFICE), "missing"]),
+    )

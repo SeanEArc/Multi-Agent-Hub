@@ -42,7 +42,7 @@ MAX_TEXT_CHARS = 2_000_000
 ACTIVE_PROCESSES = 2
 CONCURRENT = 2
 # One semaphore per event loop (a semaphore can't be shared between loops; tests run several).
-_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+_slots: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()
 
 
 def _gate() -> asyncio.Semaphore:
@@ -50,6 +50,8 @@ def _gate() -> asyncio.Semaphore:
     if loop not in _slots:
         _slots[loop] = asyncio.Semaphore(CONCURRENT)
     return _slots[loop]
+
+
 WORKER = Path(__file__).with_name("extract_worker.py")
 # The bundled backend (PyInstaller) has no Python to run the worker file with; hub_backend.py runs it instead.
 WORKER_FLAG = "--extract-worker"
@@ -72,13 +74,20 @@ def worker_command() -> list[str]:
     return [sys.executable, "-I", str(WORKER)]
 
 
-async def make_text_copy(kind: str, original: Path, *, timeout: float = TIMEOUT,
-                         memory_limit: int = MEMORY_LIMIT, max_chars: int = MAX_TEXT_CHARS) -> TextCopy:
+async def make_text_copy(
+    kind: str,
+    original: Path,
+    *,
+    timeout: float = TIMEOUT,
+    memory_limit: int = MEMORY_LIMIT,
+    max_chars: int = MAX_TEXT_CHARS,
+) -> TextCopy:
     """Write `<original>.txt` beside the file. Never raises: a failure is returned as `error`, with no file left."""
     final = text_copy_path(original)
     tmp = final.with_name(final.name + ".part")
-    request = json.dumps({"kind": kind, "src": str(original), "dst": str(tmp), "max_chars": max_chars,
-                          "memory_limit": memory_limit}).encode()
+    request = json.dumps(
+        {"kind": kind, "src": str(original), "dst": str(tmp), "max_chars": max_chars, "memory_limit": memory_limit}
+    ).encode()
     try:
         async with _gate():
             result = await _run_worker(request, timeout, memory_limit)
@@ -148,7 +157,7 @@ async def _run_worker(request: bytes, timeout: float, memory_limit: int) -> dict
             job.close()
     try:
         return json.loads(stdout.decode("utf-8", "replace").strip().splitlines()[-1])
-    except (ValueError, IndexError):
+    except ValueError, IndexError:
         if b"MemoryError" in stderr or proc.returncode in (_STATUS_NO_MEMORY, -9):
             raise _Failed("the file needed more memory than allowed") from None
         raise _Failed(f"the reader stopped unexpectedly (exit code {proc.returncode})") from None

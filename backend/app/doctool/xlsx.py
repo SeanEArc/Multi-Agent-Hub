@@ -22,14 +22,18 @@ from app.doctool.contract import Failed
 # Filled cells one walk reads: a time guard (about 18 s per million cells), reported as `truncated`. Memory is kept
 # lean instead of bounded by it: check keeps only errors, csv streams rows, edit keeps only formula cells.
 FILLED_LIMIT = 1_000_000
-EXPORT_CELLS = 20_000  # cells per structured export (BetterOffice allows 100,000; smaller bands hold ~450 MB less at 1.5M cells)
+EXPORT_CELLS = (
+    20_000  # cells per structured export (BetterOffice allows 100,000; smaller bands hold ~450 MB less at 1.5M cells)
+)
 EXPORT_BYTES = 16 * 1024 * 1024
 CSV_PAD_LIMIT = 5_000_000  # fields in a rectangular CSV; past that, rows end at their last filled cell
 CHANGED_LIMIT = 500  # changed cells listed in a reply; the count is always exact
 ERROR_LIMIT = 500
 MARKDOWN_LIMIT = 200_000
-XLS_WARNING = ("This is an old .xls file, read through a fallback (xlrd) that sees values but not formulas: "
-               "formulas aren't kept, and edits are saved as .xlsx.")
+XLS_WARNING = (
+    "This is an old .xls file, read through a fallback (xlrd) that sees values but not formulas: "
+    "formulas aren't kept, and edits are saved as .xlsx."
+)
 PIVOT_WARNING = "pivot tables are kept, but their values aren't refreshed until Excel refreshes them"
 _CELL = re.compile(r"^\$?([A-Za-z]{1,3})\$?(\d{1,7})$")
 _RANGE = re.compile(r"^\$?([A-Za-z]{1,3})\$?(\d{1,7})(?::\$?([A-Za-z]{1,3})\$?(\d{1,7}))?$")
@@ -115,7 +119,7 @@ class Book:
         self.truncated = False  # FILLED_LIMIT was reached: lists may be incomplete
 
     @classmethod
-    def open(cls, path: str) -> "Book":
+    def open(cls, path: str) -> Book:
         import betteroffice_xlsx as bx
 
         warnings: list[str] = []
@@ -214,8 +218,9 @@ class Book:
         sheet = sheets[0] if sheets else {}
         if sheet.get("truncated") or exported["content"].get("truncated"):
             return True
-        return any(_exported_value(c.get("value") or {}) is not None or c.get("formula")
-                   for c in sheet.get("cells") or [])
+        return any(
+            _exported_value(c.get("value") or {}) is not None or c.get("formula") for c in sheet.get("cells") or []
+        )
 
     def snapshot(self) -> dict[tuple[str, str], tuple[Any, str | None]]:
         """Every filled cell of every sheet. Each snapshot gets the whole FILLED_LIMIT: `edit` takes one before and
@@ -260,8 +265,15 @@ class Book:
         for index, name in enumerate(self.wb.sheet_names):
             used = self.used_range(index)
             sheets.append({"name": name, "used_range": _range_text(used) if used else None})
-        return self._mark({"errors": errors[:ERROR_LIMIT], "error_count": len(errors), "charts": self.charts(),
-                           "sheets": sheets, "warnings": self.warnings})
+        return self._mark(
+            {
+                "errors": errors[:ERROR_LIMIT],
+                "error_count": len(errors),
+                "charts": self.charts(),
+                "sheets": sheets,
+                "warnings": self.warnings,
+            }
+        )
 
     def read(self, sheet: str | None, cells: str | None) -> dict[str, Any]:
         indexes = [self.sheet_index(sheet)] if sheet or cells else range(len(self.wb.sheet_names))
@@ -301,7 +313,7 @@ class Book:
                     before[(name, address)] = (value, f"={formula}" if formula else None)
         for index, address, _value in targets:
             before.setdefault((names[index], address), self._cell(index, address))
-        for item, (index, address, value) in zip(sets, targets):
+        for item, (index, address, value) in zip(sets, targets, strict=False):
             try:
                 self.wb.set(index, address, value)
             except Exception as exc:
@@ -311,9 +323,17 @@ class Book:
         changed = changed_cells(before, after, list(self.wb.sheet_names))
         errors = errors_in(after, list(self.wb.sheet_names))
         self.wb.save_path(output)
-        return self._mark({"output": output, "errors": errors[:ERROR_LIMIT], "error_count": len(errors),
-                           "changed": changed[:CHANGED_LIMIT], "changed_count": len(changed), "charts": self.charts(),
-                           "warnings": self.warnings})
+        return self._mark(
+            {
+                "output": output,
+                "errors": errors[:ERROR_LIMIT],
+                "error_count": len(errors),
+                "changed": changed[:CHANGED_LIMIT],
+                "changed_count": len(changed),
+                "charts": self.charts(),
+                "warnings": self.warnings,
+            }
+        )
 
     def render(self, sheet: str | None, cells: str | None, scale: float, output: str | None) -> dict[str, Any]:
         if output is None:
@@ -324,8 +344,13 @@ class Book:
         except Exception as exc:  # RangeError (bad range), RenderError (too large)
             raise Failed(f"couldn't draw the sheet: {exc}") from None
         png.write(output)
-        return {"output": output, "width": png.width, "height": png.height,
-                "sheet": self.wb.sheet_names[index], "warnings": [*self.warnings, "Charts aren't drawn."]}
+        return {
+            "output": output,
+            "width": png.width,
+            "height": png.height,
+            "sheet": self.wb.sheet_names[index],
+            "warnings": [*self.warnings, "Charts aren't drawn."],
+        }
 
     def csv(self, sheet: str | None, cells: str | None, output: str | None) -> dict[str, Any]:
         if output is None:
@@ -345,7 +370,7 @@ class Book:
                 # rows in between are written; blank rows after the last filled one are not.
                 current, cols = None, {}
 
-                def flush(row: int, cols: dict[int, str]) -> None:
+                def flush(_row: int, cols: dict[int, str]) -> None:
                     end = width if pad else (max(cols) - first_col + 1 if cols else 0)
                     writer.writerow([cols.get(first_col + i, "") for i in range(end)])
 
@@ -363,8 +388,15 @@ class Book:
                     cols[col] = text(value)
                 if current is not None:
                     flush(current, cols)
-        return self._mark({"output": output, "sheet": self.wb.sheet_names[index], "rows": rows,
-                           "range": _range_text(bounds) if bounds else None, "warnings": self.warnings})
+        return self._mark(
+            {
+                "output": output,
+                "sheet": self.wb.sheet_names[index],
+                "rows": rows,
+                "range": _range_text(bounds) if bounds else None,
+                "warnings": self.warnings,
+            }
+        )
 
     def _cell(self, index: int, address: str) -> tuple[Any, str | None]:
         """One cell now, as a snapshot stores it."""
@@ -375,8 +407,10 @@ class Book:
         """Says so when the cell limit cut the work short."""
         if self.truncated:
             reply["truncated"] = True
-            reply["warnings"] = [*reply.get("warnings", []),
-                                 f"Only the first {FILLED_LIMIT:,} filled cells were read; lists may be incomplete."]
+            reply["warnings"] = [
+                *reply.get("warnings", []),
+                f"Only the first {FILLED_LIMIT:,} filled cells were read; lists may be incomplete.",
+            ]
         return reply
 
     def _parse_set(self, item: str) -> tuple[int, str, str]:
@@ -414,11 +448,15 @@ def changed_cells(before: dict, after: dict, order: list[str]) -> list[dict[str,
     for key in before.keys() | after.keys():
         old, new = before.get(key, (None, None)), after.get(key, (None, None))
         if old != new:
-            changed.append({"sheet": key[0], "cell": key[1],
-                            "before": {"value": old[0], "formula": old[1]},
-                            "after": {"value": new[0], "formula": new[1]}})
-    return sorted(changed, key=lambda c: (order.index(c["sheet"]) if c["sheet"] in order else 0,
-                                          *_position(c["cell"])))
+            changed.append(
+                {
+                    "sheet": key[0],
+                    "cell": key[1],
+                    "before": {"value": old[0], "formula": old[1]},
+                    "after": {"value": new[0], "formula": new[1]},
+                }
+            )
+    return sorted(changed, key=lambda c: (order.index(c["sheet"]) if c["sheet"] in order else 0, *_position(c["cell"])))
 
 
 def _position(address: str) -> tuple[int, int]:
@@ -467,4 +505,3 @@ def xls_as_xlsx(path: str) -> bytes:
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
-

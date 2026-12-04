@@ -7,7 +7,6 @@ from app.adapters.base import EventType
 from app.handoff import GitState
 from app.models import AgentKind, PlanItemRead, SessionEvent, Stint, StintReason, summary_headline
 from app.summary import build_summary_prompt, total_tokens
-
 from support.codex import FAKE_TURN_TOKENS
 from support.sessions import create, wait_until_idle
 
@@ -83,8 +82,9 @@ def test_summary_prompt_holds_task_plan_last_turn_and_git() -> None:
     ]
 
     def event(type_: EventType, agent: AgentKind, **payload) -> SessionEvent:
-        return SessionEvent(session_id="s", stint_id=1 if agent is AgentKind.CLAUDE else 2, agent=agent,
-                            type=type_, payload=payload)
+        return SessionEvent(
+            session_id="s", stint_id=1 if agent is AgentKind.CLAUDE else 2, agent=agent, type=type_, payload=payload
+        )
 
     events = [
         event(EventType.USER_MESSAGE, AgentKind.CLAUDE, text="build the parser"),

@@ -20,9 +20,9 @@ from typing import Any, NoReturn
 
 from app.doctool.contract import (
     CHILD_FLAG,
-    OUTPUTS_ENV,
     FAILED,
     OK,
+    OUTPUTS_ENV,
     WORK_TIMEOUT,
     Failed,
     HubDocError,
@@ -76,7 +76,7 @@ class Command:
         return asdict(self)
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "Command":
+    def from_json(cls, data: dict[str, Any]) -> Command:
         return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
 
 
@@ -141,8 +141,10 @@ def check(command: Command) -> Action:
         known = ", ".join(f"{fmt} {name}" for fmt, names in ACTIONS.items() for name in names)
         raise Failed(f"unknown command `{command.format} {command.action}`. Commands: {known}.")
     if len(command.files) != action.inputs:
-        raise Failed(f"`{command.format} {command.action}` takes {action.inputs} file"
-                     f"{'s' if action.inputs != 1 else ''}, got {len(command.files)}.")
+        raise Failed(
+            f"`{command.format} {command.action}` takes {action.inputs} file"
+            f"{'s' if action.inputs != 1 else ''}, got {len(command.files)}."
+        )
     roots = read_roots()
     # Under the hub (an outputs folder is set) a missing read limit doesn't mean "any file": an agent can't widen
     # what it reads by unsetting HUB_DOC_READ_ROOTS. It then reads only the session's folder (the outputs folder's
@@ -152,13 +154,17 @@ def check(command: Command) -> Action:
         path = Path(name)
         # Before anything else, so a refused path doesn't even say whether it exists.
         if roots is not None and not within_any(path, roots):
-            raise Refused(f"{name} is outside the folders hub-doc may read: the session's attached files, its "
-                          "outputs folder and its working folder.")
+            raise Refused(
+                f"{name} is outside the folders hub-doc may read: the session's attached files, its "
+                "outputs folder and its working folder."
+            )
         if not path.is_file():
             raise Failed(f"{name} doesn't exist (or isn't a file).")
         if fallback is not None and not within_any(path, [fallback]):
-            raise Refused(f"{name} is outside the folders hub-doc may read: HUB_DOC_READ_ROOTS isn't set, so only "
-                          "the session's own folder (attached files and outputs) can be read.")
+            raise Refused(
+                f"{name} is outside the folders hub-doc may read: HUB_DOC_READ_ROOTS isn't set, so only "
+                "the session's own folder (attached files and outputs) can be read."
+            )
         # From here on the file is used by its resolved name: an 8.3 short name cuts `.xlsx` to `.XLS`, and a
         # `\\?\` prefix or a junction would otherwise reach the libraries and Word as typed.
         path = real(path)
@@ -204,8 +210,14 @@ def run_child(request: dict[str, Any], limit: int, timeout: float = WORK_TIMEOUT
     """Run one job in the capped child and return its reply. Raises Failed when it dies or runs too long."""
     env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "PYTHONIOENCODING": "utf-8"}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    proc = subprocess.Popen(child_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=env, creationflags=flags)
+    proc = subprocess.Popen(
+        child_command(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        creationflags=flags,
+    )
     job = None
     try:
         if os.name == "nt":
@@ -238,9 +250,13 @@ def run_child(request: dict[str, Any], limit: int, timeout: float = WORK_TIMEOUT
     text = stderr.decode("utf-8", "replace")
     code = (proc.returncode or 0) & 0xFFFFFFFF
     if "memory allocation" in text or "MemoryError" in text or code in OUT_OF_MEMORY_CODES:
-        raise Failed(f"the file is too large: the work needed more memory than hub-doc allows "
-                     f"({limit // (1024 * 1024)} MB), so it was stopped and nothing was written.")
-    raise Failed(f"hub-doc's worker stopped unexpectedly (exit code {proc.returncode}): {short(text[-600:]) or 'no output'}")
+        raise Failed(
+            f"the file is too large: the work needed more memory than hub-doc allows "
+            f"({limit // (1024 * 1024)} MB), so it was stopped and nothing was written."
+        )
+    raise Failed(
+        f"hub-doc's worker stopped unexpectedly (exit code {proc.returncode}): {short(text[-600:]) or 'no output'}"
+    )
 
 
 # STATUS_NO_MEMORY, and the abort a Rust allocation failure ends in (STATUS_STACK_BUFFER_OVERRUN from abort()); 3 is
@@ -305,7 +321,7 @@ def main() -> NoReturn:
     # Agents read the reply as UTF-8 whatever the console's code page.
     try:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-    except (AttributeError, ValueError):
+    except AttributeError, ValueError:
         pass
     argv = sys.argv[1:]
     if argv[:1] == [CHILD_FLAG]:

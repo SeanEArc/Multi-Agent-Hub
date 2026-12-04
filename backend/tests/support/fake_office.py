@@ -42,8 +42,14 @@ def start_detached(command: list[str]) -> subprocess.Popen:
     flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     for extra in (CREATE_BREAKAWAY_FROM_JOB, 0):  # breakaway fails inside a job that doesn't allow it
         try:
-            return subprocess.Popen(command, creationflags=flags | extra, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            return subprocess.Popen(
+                command,
+                creationflags=flags | extra,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
         except OSError:
             continue
     raise OSError("couldn't start " + command[0])
@@ -70,8 +76,15 @@ if mode == "spawn":
 if mode == "found":
     answer({"ok": True, "word": True, "excel": True, "version": "16.0.20527.20194", "seconds": 2.6})
 if mode == "missing":
-    answer({"ok": False, "word": False, "excel": False,
-            "error": "Retrieving the COM class factory for component Word.Application failed: Class not registered"}, 1)
+    answer(
+        {
+            "ok": False,
+            "word": False,
+            "excel": False,
+            "error": "Retrieving the COM class factory for component Word.Application failed: Class not registered",
+        },
+        1,
+    )
 if mode == "garbage":
     print("New-Object : Retrieving the COM class factory failed due to the following error: 80080005", flush=True)
     sys.exit(1)

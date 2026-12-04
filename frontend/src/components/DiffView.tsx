@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { diffCounts, parseDiff, type FileDiff } from "../diffs";
+import { type ReactNode, useState } from "react";
+import { diffCounts, type FileDiff, parseDiff } from "../diffs";
 import { relativeTo } from "./Transcript";
 
 const KIND_LABELS: Record<string, string> = { add: "new", delete: "deleted" };
@@ -80,7 +80,12 @@ function FileDiffView({ diff, projectPath, collapsible, label, showPath }: FileP
     // A new file has no old line numbers, so that column is hidden.
     <div className={`diff${diff.kind === "add" ? " new-file" : ""}${open ? "" : " closed"}`}>
       {collapsible ? (
-        <button className="diff-header diff-toggle" onClick={() => setToggled(!open)} aria-expanded={open}>
+        <button
+          type="button"
+          className="diff-header diff-toggle"
+          onClick={() => setToggled(!open)}
+          aria-expanded={open}
+        >
           <span className="tool-toggle" aria-hidden="true">
             {open ? "▾" : "▸"}
           </span>

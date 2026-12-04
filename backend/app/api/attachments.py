@@ -16,9 +16,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlmodel import Session
 
+from app.db import get_session
 from app.files.attachments import Attachment, AttachmentError, AttachmentStore, openable, safe_name
 from app.files.outputs import save_copy
-from app.db import get_session
 from app.models import AgentSession
 from app.orchestrator import AgentUnavailable, session_workdir
 
@@ -64,14 +64,20 @@ def default_open_file(path: Path | str, reveal: bool) -> None:
         os.startfile(path)  # type: ignore[attr-defined]
 
 
-def file_response(path: Path, name: str, kind: str | None, mime: str,
-                  cache: str = "private, max-age=3600") -> FileResponse:
+def file_response(
+    path: Path, name: str, kind: str | None, mime: str, cache: str = "private, max-age=3600"
+) -> FileResponse:
     """A stored file for the UI. Only images and PDFs go as themselves; text, CSV and code as plain text; anything
     else (`kind` None included) as a download, so nothing in a file can run as a page. Always `nosniff`."""
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": cache}
     if kind in ("text", "csv"):
-        return FileResponse(path, media_type="text/plain; charset=utf-8", headers=headers, filename=name,
-                            content_disposition_type="inline")
+        return FileResponse(
+            path,
+            media_type="text/plain; charset=utf-8",
+            headers=headers,
+            filename=name,
+            content_disposition_type="inline",
+        )
     if kind in ("image", "pdf"):
         return FileResponse(path, media_type=mime, headers=headers, filename=name, content_disposition_type="inline")
     return FileResponse(path, media_type="application/octet-stream", headers=headers, filename=name)
@@ -93,8 +99,9 @@ async def upload(session_id: str, name: str, request: Request, db: DbSession, st
     db.close()  # the upload and text copy can take a while; don't hold a connection
     length = request.headers.get("content-length")
     try:
-        return await store.save(session_id, name, request.stream(),
-                                declared_size=int(length) if length and length.isdigit() else None)
+        return await store.save(
+            session_id, name, request.stream(), declared_size=int(length) if length and length.isdigit() else None
+        )
     except AttachmentError as exc:
         raise _http(exc) from None
 
@@ -124,8 +131,9 @@ def get_file(session_id: str, attachment_id: str, store: Store, text: bool = Fal
         attachment, path = store.file(session_id, attachment_id, text=text)
     except AttachmentError as exc:
         raise _http(exc) from None
-    return file_response(path, path.name if text else attachment.name, "text" if text else attachment.kind,
-                         attachment.mime)
+    return file_response(
+        path, path.name if text else attachment.name, "text" if text else attachment.kind, attachment.mime
+    )
 
 
 @router.post("/{attachment_id}/open", response_model=OpenResult)

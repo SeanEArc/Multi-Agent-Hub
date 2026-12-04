@@ -26,9 +26,7 @@ def test_session_lifecycle(client: TestClient, tmp_path: Path) -> None:
 
 
 def test_rejects_unknown_agent(client: TestClient, tmp_path: Path) -> None:
-    response = client.post(
-        "/api/sessions", json={"title": "x", "project_path": str(tmp_path), "agent": "gemini"}
-    )
+    response = client.post("/api/sessions", json={"title": "x", "project_path": str(tmp_path), "agent": "gemini"})
     assert response.status_code == 422
 
 

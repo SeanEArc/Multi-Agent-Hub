@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { MarkdownText } from "./MarkdownText";
-import { api, type AgentSession, type SessionEvent, type SessionSummary } from "../api";
+import { type AgentSession, api, type SessionEvent, type SessionSummary } from "../api";
 import { formatTime } from "../format";
 import { formatTokens, type StintHistory, type TurnOutcome } from "../history";
-import { planCounts, type PlanItem } from "../progress";
+import { type PlanItem, planCounts } from "../progress";
+import { MarkdownText } from "./MarkdownText";
 import { agentName, truncate } from "./Transcript";
 
 interface Props {
@@ -41,7 +41,10 @@ export function SummaryPanel({ session, events, history, onWritten }: Props) {
   const turnKey = `${turns.length}:${lastTurn?.outcome ?? ""}`;
   useEffect(() => {
     let live = true;
-    api.getSummary(session.id).then((next) => live && setInfo(next)).catch(() => {});
+    api
+      .getSummary(session.id)
+      .then((next) => live && setInfo(next))
+      .catch(() => {});
     return () => {
       live = false;
     };
@@ -51,10 +54,13 @@ export function SummaryPanel({ session, events, history, onWritten }: Props) {
   useEffect(() => {
     if (!info?.summarizing || writing) return;
     const timer = setTimeout(() => {
-      api.getSummary(session.id).then((next) => {
-        setInfo(next);
-        if (!next.summarizing) onWritten();
-      }).catch(() => {});
+      api
+        .getSummary(session.id)
+        .then((next) => {
+          setInfo(next);
+          if (!next.summarizing) onWritten();
+        })
+        .catch(() => {});
     }, POLL_MS);
     return () => clearTimeout(timer);
   }, [info, writing, session.id]);
@@ -92,6 +98,7 @@ export function SummaryPanel({ session, events, history, onWritten }: Props) {
       <header className="summary-header">
         <h2>Summary</h2>
         <button
+          type="button"
           className="button"
           onClick={() => void write()}
           disabled={busy}

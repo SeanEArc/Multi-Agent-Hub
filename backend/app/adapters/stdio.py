@@ -43,8 +43,12 @@ class StdioProcess:
 
     @property
     def alive(self) -> bool:
-        return (self._proc is not None and self._proc.returncode is None
-                and self._reader is not None and not self._reader.done())
+        return (
+            self._proc is not None
+            and self._proc.returncode is None
+            and self._reader is not None
+            and not self._reader.done()
+        )
 
     async def kill(self) -> None:
         """Kill the process and everything it started (also what it left running after it exited itself)."""

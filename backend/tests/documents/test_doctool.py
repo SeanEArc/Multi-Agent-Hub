@@ -11,14 +11,13 @@ from pathlib import Path
 
 import pytest
 
-from app.files.attachments import make_read_only
 from app.doctool import cli, contract
 from app.doctool.contract import Failed, Refused
 from app.doctool.docx_edit import diff, replace
 from app.doctool.docx_report import report
 from app.doctool.outputs import OutputsFolder, Staging
 from app.doctool.xlsx import parse_range
-
+from app.files.attachments import make_read_only
 from support import document_samples as samples
 from support.documents import HubDoc, make_session, png_size
 
@@ -40,8 +39,20 @@ def test_target_accepts_names_and_subfolders_inside(outputs: Path, tmp_path: Pat
     assert folder.target(None, "default.csv", [], (".csv",)).name == "default.csv"
 
 
-@pytest.mark.parametrize("name", ["../x.csv", "..\\x.csv", "C:/x.csv", "/x.csv", "a.csv:stream", "NUL", ".",
-                                  "sub/../../x.csv", ".~hub-doc-abc/x.csv"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../x.csv",
+        "..\\x.csv",
+        "C:/x.csv",
+        "/x.csv",
+        "a.csv:stream",
+        "NUL",
+        ".",
+        "sub/../../x.csv",
+        ".~hub-doc-abc/x.csv",
+    ],
+)
 def test_target_refuses_everything_that_leaves_the_folder(outputs: Path, name: str) -> None:
     with pytest.raises((Refused, Failed)):
         OutputsFolder(str(outputs)).target(name, "x.csv", [], ())
@@ -176,8 +187,12 @@ def test_pdf_pages(hub_doc_exe: str, tmp_path: Path) -> None:
 def test_the_child_caps_its_memory_before_reading(tmp_path: Path) -> None:
     """The worker refuses to open anything when it can't be capped (fail closed), like PR 1's extract worker."""
     request = {"command": cli.Command("xlsx", "check", [str(tmp_path / "x.xlsx")]).to_json(), "memory_limit": "x"}
-    done = subprocess.run([sys.executable, "-I", "-m", "app.doctool", contract.CHILD_FLAG],
-                          input=json.dumps(request).encode(), capture_output=True, timeout=60)
+    done = subprocess.run(
+        [sys.executable, "-I", "-m", "app.doctool", contract.CHILD_FLAG],
+        input=json.dumps(request).encode(),
+        capture_output=True,
+        timeout=60,
+    )
     reply = json.loads(done.stdout.decode().strip().splitlines()[-1])
     assert reply["ok"] is False and "memory limit" in reply["error"]
 
@@ -259,8 +274,12 @@ def test_tracked_text_is_in_the_report_but_deleted_text_is_marked(tmp_path: Path
 
     def build(document) -> None:
         paragraph = document.add_paragraph("Kept ")
-        paragraph._p.append(parse_xml(f'<w:del {nsdecls("w")} w:id="5" w:author="Bob" w:date="2026-11-01T10:00:00Z">'
-                                      '<w:r><w:delText>gone</w:delText></w:r></w:del>'))
+        paragraph._p.append(
+            parse_xml(
+                f'<w:del {nsdecls("w")} w:id="5" w:author="Bob" w:date="2026-11-01T10:00:00Z">'
+                "<w:r><w:delText>gone</w:delText></w:r></w:del>"
+            )
+        )
 
     paragraph = report(str(_docx(tmp_path, build)))["paragraphs"][0]
     assert paragraph["text"] == "Kept "
@@ -277,8 +296,12 @@ def test_report_counts_paragraphs_in_tables(tmp_path: Path) -> None:
         document.add_paragraph("After")
 
     paragraphs = report(str(_docx(tmp_path, build)))["paragraphs"]
-    assert [(p["text"], p["in_table"]) for p in paragraphs] == [("Before", False), ("A", True), ("B", True),
-                                                                ("After", False)]
+    assert [(p["text"], p["in_table"]) for p in paragraphs] == [
+        ("Before", False),
+        ("A", True),
+        ("B", True),
+        ("After", False),
+    ]
 
 
 def test_saved_copies_keep_every_part(tmp_path: Path, outputs: Path) -> None:

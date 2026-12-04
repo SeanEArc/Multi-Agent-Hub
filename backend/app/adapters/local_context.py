@@ -94,7 +94,7 @@ def fit(messages: list[dict[str, Any]], budget: int) -> Fitted:
     #    first their tool steps, keeping each turn's request and final answer (a short record of what
     #    was done), then whole turns.
     first = users[0] if users else current
-    removable = [i for i in range(first + 1, current)]
+    removable = list(range(first + 1, current))
     turns = list(_turns(removable, users, current))
     dropped: set[int] = set()
 
@@ -115,9 +115,14 @@ def fit(messages: list[dict[str, Any]], budget: int) -> Fitted:
         kept_sizes = [s for i, s in enumerate(sizes) if i not in dropped]
         current -= len([i for i in dropped if i < current])
         msgs[:], sizes[:] = kept, kept_sizes
-        msgs[0] = {**msgs[0], "content": msgs[0]["content"] + (
-            f"\n\nNote: {result.dropped} earlier messages of this conversation were left out to fit your "
-            "context. The first user message is the original task.")}
+        msgs[0] = {
+            **msgs[0],
+            "content": msgs[0]["content"]
+            + (
+                f"\n\nNote: {result.dropped} earlier messages of this conversation were left out to fit your "
+                "context. The first user message is the original task."
+            ),
+        }
         sizes[0] = estimate_tokens(msgs[0])
 
     # 3. The current turn: its tool outputs (all but the last), then its message.
@@ -166,24 +171,35 @@ def _stubbable(message: dict[str, Any]) -> bool:
     if message.get("role") == "tool":
         return len(message.get("content") or "") > MIN_CUT
     if message.get("role") == "assistant" and message.get("tool_calls"):
-        return any(len(str(call["function"].get("arguments", {}).get(key, ""))) > MIN_CUT
-                   for call in message["tool_calls"] if isinstance(call["function"].get("arguments"), dict)
-                   for key in CONTENT_ARGS)
+        return any(
+            len(str(call["function"].get("arguments", {}).get(key, ""))) > MIN_CUT
+            for call in message["tool_calls"]
+            if isinstance(call["function"].get("arguments"), dict)
+            for key in CONTENT_ARGS
+        )
     return False
 
 
 def _stubbed(message: dict[str, Any]) -> dict[str, Any]:
     if message.get("role") == "tool":
         content = message.get("content") or ""
-        return {**message, "content": content[:STUB_CHARS] +
-                f"\n[… {len(content) - STUB_CHARS} more characters left out to save space; run the tool again if needed]"}
+        return {
+            **message,
+            "content": content[:STUB_CHARS]
+            + f"\n[… {len(content) - STUB_CHARS} more characters left out to save space; run the tool again if needed]",
+        }
     calls = []
     for call in message["tool_calls"]:
         args = call["function"].get("arguments")
         if isinstance(args, dict):
-            args = {key: (f"[{len(value)} characters, left out to save space]"
-                          if key in CONTENT_ARGS and isinstance(value, str) and len(value) > MIN_CUT else value)
-                    for key, value in args.items()}
+            args = {
+                key: (
+                    f"[{len(value)} characters, left out to save space]"
+                    if key in CONTENT_ARGS and isinstance(value, str) and len(value) > MIN_CUT
+                    else value
+                )
+                for key, value in args.items()
+            }
         calls.append({**call, "function": {**call["function"], "arguments": args}})
     return {**message, "tool_calls": calls}
 
@@ -191,5 +207,7 @@ def _stubbed(message: dict[str, Any]) -> dict[str, Any]:
 def _keep_ends(text: str, keep: int) -> str:
     head = keep // 2
     tail = keep - head
-    return (f"{text[:head]}\n\n[… {len(text) - keep} characters left out here to fit the local model's "
-            f"context …]\n\n{text[-tail:]}")
+    return (
+        f"{text[:head]}\n\n[… {len(text) - keep} characters left out here to fit the local model's "
+        f"context …]\n\n{text[-tail:]}"
+    )

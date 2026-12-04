@@ -16,7 +16,6 @@ Seams assumed (one place each, see the report):
   `POST /api/office/check` runs the check now and answers with the same shape once it has finished.
 """
 
-import json
 import subprocess
 import sys
 import time
@@ -113,13 +112,18 @@ def test_startup_check_runs_in_the_background(engine: Engine, tmp: Path) -> None
 
 
 def start(exe: Path, *args: str) -> subprocess.Popen:
-    return subprocess.Popen([str(exe), "-c", "import time; time.sleep(180)", *args], stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(
+        [str(exe), "-c", "import time; time.sleep(180)", *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 @pytest.mark.parametrize("mode", ["leftover", "found-leftover"])
-def test_cleanup_kills_only_office_that_the_check_started(engine: Engine, tmp: Path, office_fakes: Path,
-                                                          tmp_path: Path, mode: str) -> None:
+def test_cleanup_kills_only_office_that_the_check_started(
+    engine: Engine, tmp: Path, office_fakes: Path, tmp_path: Path, mode: str
+) -> None:
     """Plan: Decided 2026-11-23 ("Cleanup kills only Office processes started by automation (-Embedding//Automation
     in the command line)") and PR 2 > Office detection ("stuck processes killed"). Probe s.4: Excel was still running
     1.5 s after Quit(); COM starts Office from DCOM's launcher, not as a child of the script, so killing the script's

@@ -20,7 +20,12 @@ from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls
 
 # Sheet "Sales": what the errors are before any fix, as (cell, error).
-SALES_ERRORS = {("Sales", "E3", "#DIV/0!"), ("Sales", "F4", "#REF!"), ("Sales", "F5", "#N/A"), ("Sales", "E7", "#DIV/0!")}
+SALES_ERRORS = {
+    ("Sales", "E3", "#DIV/0!"),
+    ("Sales", "F4", "#REF!"),
+    ("Sales", "F5", "#N/A"),
+    ("Sales", "E7", "#DIV/0!"),
+}
 # Fixes that clear every error (E7 is a SUM over E2:E5, so it clears with E3).
 SALES_FIXES = {
     "Sales!E3": "=IF(B3=0,0,D3/B3)",
@@ -116,21 +121,34 @@ def _ole2(stream_name: str, stream: bytes) -> bytes:
     stream = stream + b"\x00" * (-len(stream) % sector)
     data_sectors = len(stream) // sector
     assert data_sectors <= 126
-    header = (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 16
-              + struct.pack("<HHHHH", 0x003E, 0x0003, 0xFFFE, 9, 6) + b"\x00" * 6
-              + struct.pack("<IIIIIIIII", 0, 1, 1, 0, 4096, end, 0, end, 0)
-              + struct.pack("<109I", 0, *([free] * 108)))
+    header = (
+        b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+        + b"\x00" * 16
+        + struct.pack("<HHHHH", 0x003E, 0x0003, 0xFFFE, 9, 6)
+        + b"\x00" * 6
+        + struct.pack("<IIIIIIIII", 0, 1, 1, 0, 4096, end, 0, end, 0)
+        + struct.pack("<109I", 0, *([free] * 108))
+    )
     fat = [fat_sector, end] + [2 + i + 1 for i in range(data_sectors - 1)] + [end]
     fat += [free] * (128 - len(fat))
 
     def entry(name: str, kind: int, child: int, start: int, size: int) -> bytes:
         encoded = (name + "\x00").encode("utf-16-le") if name else b""
-        return (encoded.ljust(64, b"\x00") + struct.pack("<HBB", len(encoded), kind, 1 if kind else 0)
-                + struct.pack("<III", no_stream, no_stream, child) + b"\x00" * 16 + struct.pack("<I", 0)
-                + b"\x00" * 16 + struct.pack("<IQ", start, size))
+        return (
+            encoded.ljust(64, b"\x00")
+            + struct.pack("<HBB", len(encoded), kind, 1 if kind else 0)
+            + struct.pack("<III", no_stream, no_stream, child)
+            + b"\x00" * 16
+            + struct.pack("<I", 0)
+            + b"\x00" * 16
+            + struct.pack("<IQ", start, size)
+        )
 
-    directory = (entry("Root Entry", 5, 1, end, 0) + entry(stream_name, 2, no_stream, 2, size)
-                 + entry("", 0, no_stream, 0, 0) * 2)
+    directory = (
+        entry("Root Entry", 5, 1, end, 0)
+        + entry(stream_name, 2, no_stream, 2, size)
+        + entry("", 0, no_stream, 0, 0) * 2
+    )
     return header + struct.pack("<128I", *fat) + directory + stream
 
 
@@ -178,20 +196,25 @@ def formatted_docx() -> bytes:
 
     linked = document.add_paragraph(f"See {LINK_WORD} and the ")
     rel = document.part.relate_to("https://example.com/", RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
-    linked._p.append(parse_xml(
-        f'<w:hyperlink {nsdecls("w", "r")} r:id="{rel}"><w:r><w:rPr><w:u w:val="single"/></w:rPr>'
-        f"<w:t>website</w:t></w:r></w:hyperlink>"))
+    linked._p.append(
+        parse_xml(
+            f'<w:hyperlink {nsdecls("w", "r")} r:id="{rel}"><w:r><w:rPr><w:u w:val="single"/></w:rPr>'
+            f"<w:t>website</w:t></w:r></w:hyperlink>"
+        )
+    )
     linked.add_run(" for details.")
 
     field = document.add_paragraph(f"{FIELD_WORD} on page ")
-    field._p.append(parse_xml(
-        f'<w:fldSimple {nsdecls("w")} w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'))
+    field._p.append(parse_xml(f'<w:fldSimple {nsdecls("w")} w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'))
     field.add_run(" of the report.")
 
     tracked = document.add_paragraph("Tracked: ")
-    tracked._p.append(parse_xml(
-        f'<w:ins {nsdecls("w")} w:id="901" w:author="{TRACKED_AUTHOR}" w:date="2026-11-01T10:00:00Z">'
-        f"<w:r><w:t xml:space=\"preserve\">inserted {TRACKED_WORD}</w:t></w:r></w:ins>"))
+    tracked._p.append(
+        parse_xml(
+            f'<w:ins {nsdecls("w")} w:id="901" w:author="{TRACKED_AUTHOR}" w:date="2026-11-01T10:00:00Z">'
+            f'<w:r><w:t xml:space="preserve">inserted {TRACKED_WORD}</w:t></w:r></w:ins>'
+        )
+    )
 
     closing = document.add_paragraph("Closing paragraph with ")
     italic = closing.add_run("italic Times New Roman")

@@ -11,6 +11,8 @@ workflow uses that section as the release notes and refuses a tag without one. S
 ## [Unreleased]
 
 ### Added
+- Lint and format checks for contributors: ruff for the backend and Biome for the UI, both run in CI; the
+  one-time formatting commits are listed in `.git-blame-ignore-revs` so `git blame` skips them.
 - MCP tools in Settings: each agent's MCP servers and tools (a **Refresh** asks Claude Code or Codex without sending a
   prompt; Claude's list also updates as you use it), and an allow list of tools Claude or Codex may run without an
   approval card, off by default. Codex's built-in servers are listed collapsed and can't be allowed; tools whose names can't go safely on

@@ -8,31 +8,42 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.adapters.base import EventType
+from app.adapters.claude import TurnParser
 from app.adapters.codex import CodexAdapter
 from app.adapters.codex_server import AppServer
 from app.adapters.runner import HostRunner
-
-from app.adapters.base import EventType
-from app.adapters.claude import TurnParser
 from app.commands import route
 from app.models import AgentKind
-
 from support.codex import run_turns
 from support.paths import FAKE_CODEX
 from support.sessions import create, events_of, git, prompts_sent, wait_until_idle
 
 CAPABILITIES = {
     "skills": ["fake-skill"],
-    "slash_commands": ["fake-skill", "compact", "context", "usage", "code-review", "clear", "model", "doctor",
-                       "__internal", "hub:greet"],
+    "slash_commands": [
+        "fake-skill",
+        "compact",
+        "context",
+        "usage",
+        "code-review",
+        "clear",
+        "model",
+        "doctor",
+        "__internal",
+        "hub:greet",
+    ],
     "terminal_slash_commands": ["doctor"],
 }
 
 
 def claude_args(client: TestClient, session_id: str) -> list[list[str]]:
     """The arguments of each fake Claude run that echoed them (not compactions, which reply with no text)."""
-    return [json.loads(e["payload"]["text"])["args"] for e in events_of(client, session_id)
-            if e["type"] == "completed" and e["agent"] == "claude" and e["payload"]["text"]]
+    return [
+        json.loads(e["payload"]["text"])["args"]
+        for e in events_of(client, session_id)
+        if e["type"] == "completed" and e["agent"] == "claude" and e["payload"]["text"]
+    ]
 
 
 def notices(client: TestClient, session_id: str) -> list[dict]:
@@ -127,8 +138,13 @@ def test_command_after_a_waiting_handoff_keeps_the_brief_behind_it(client: TestC
 
 def test_parser_reports_claudes_own_compaction() -> None:
     parser = TurnParser()
-    [event] = parser.parse({"type": "system", "subtype": "compact_boundary",
-                            "compact_metadata": {"trigger": "auto", "pre_tokens": 190000, "post_tokens": 900}})
+    [event] = parser.parse(
+        {
+            "type": "system",
+            "subtype": "compact_boundary",
+            "compact_metadata": {"trigger": "auto", "pre_tokens": 190000, "post_tokens": 900},
+        }
+    )
     assert event.type is EventType.NOTICE
     assert event.data["message"] == "Claude compacted the conversation on its own · 190.0k → 900 tokens"
     assert parser.parse({"type": "system", "subtype": "status", "status": "compacting"}) == []
@@ -176,7 +192,9 @@ def test_codex_compacts_through_its_app_server(client: TestClient, tmp_path: Pat
     [notice] = notices(client, session_id)
     assert notice["reason"] == "compacted" and notice["message"] == "Conversation compacted · was 16.8k tokens"
     assert [e["payload"]["text"] for e in events_of(client, session_id) if e["type"] == "user_message"] == [
-        "build the thing", "/compact"]
+        "build the thing",
+        "/compact",
+    ]
 
 
 def test_codex_reports_context_usage_status_and_mcp(client: TestClient, tmp_path: Path) -> None:
@@ -310,17 +328,20 @@ def test_local_compact_replaces_the_saved_conversation(client: TestClient, tmp_p
 
 def test_local_compact_falls_back_to_the_hubs_brief(tmp_path: Path) -> None:
     from app.adapters.ollama import OllamaAdapter, save_history
-
     from support import fake_ollama
 
     conversation = "6f1c1d1e-0000-4000-8000-000000000001"
     history = tmp_path / "history"
-    save_history(history / f"{conversation}.json", "m", [{"role": "user", "content": "task"},
-                                                          {"role": "assistant", "content": "done"}])
+    save_history(
+        history / f"{conversation}.json",
+        "m",
+        [{"role": "user", "content": "task"}, {"role": "assistant", "content": "done"}],
+    )
 
     def adapter(fallback):
-        a = OllamaAdapter(tmp_path, "m", conversation, history_dir=history,
-                          transport=fake_ollama.FakeOllama("error").transport)
+        a = OllamaAdapter(
+            tmp_path, "m", conversation, history_dir=history, transport=fake_ollama.FakeOllama("error").transport
+        )
         a.compact_fallback = fallback
         return a
 
@@ -352,7 +373,8 @@ def test_local_context_and_usage(client: TestClient, tmp_path: Path) -> None:
     fresh = create(client, tmp_path, "ollama:ok", agent="ollama")
     session = send(client, fresh, "/context")
     assert "## Local model context" in last_message(client, fresh) and "Conversation (0 messages)" in last_message(
-        client, fresh)
+        client, fresh
+    )
     assert session["native_session_id"] is None  # nothing was started
 
     (tmp_path / "second").mkdir()
@@ -378,7 +400,8 @@ def test_local_code_review_sends_the_diff(client: TestClient, repo: Path) -> Non
     assert request.startswith("Echo: Review the code changes below for bugs.") and "Focus on: the readme" in request
     assert "+world" in request and "New files, not in the diff (read them): new.py" in request
     assert [e["payload"]["text"] for e in events_of(client, session_id) if e["type"] == "user_message"][-1] == (
-        "/code-review the readme")  # the transcript keeps what was typed
+        "/code-review the readme"
+    )  # the transcript keeps what was typed
 
 
 def test_local_code_review_outside_git(client: TestClient, tmp_path: Path) -> None:
@@ -391,6 +414,10 @@ def test_local_menu_lists_its_commands(client: TestClient, tmp_path: Path) -> No
     session_id = local_session(client, tmp_path)
     body = client.get("/api/skills/commands", params={"agent": "ollama", "session_id": session_id}).json()
     assert [(c["name"], c["kind"]) for c in body["commands"]][:4] == [
-        ("compact", "hub"), ("context", "hub"), ("usage", "hub"), ("code-review", "hub")]
+        ("compact", "hub"),
+        ("context", "hub"),
+        ("usage", "hub"),
+        ("code-review", "hub"),
+    ]
     fresh = client.get("/api/skills/commands", params={"agent": "ollama"}).json()
     assert [c["name"] for c in fresh["commands"]] == ["context", "usage", "code-review"]

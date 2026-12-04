@@ -22,11 +22,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.files import attachments as attachments_module
-from app.files import extract, extract_worker
 from app.adapters.base import EventType
 from app.adapters.claude import user_line
 from app.adapters.codex import CodexAdapter
+from app.files import attachments as attachments_module, extract, extract_worker
 from app.files.attachments import (
     IMAGE_SENT_BYTES,
     MB,
@@ -35,12 +34,11 @@ from app.files.attachments import (
     PDF_BLOCK_PAGES,
     Attachment,
     AttachmentStore,
-    claude_blocks,
     classify,
+    claude_blocks,
     with_files,
 )
 from app.files.extract import make_text_copy
-
 from support import attachment_samples as samples
 from support.attachments import collect, last_echo, stored, upload
 from support.codex import echo as codex_turn_echo, run_turns
@@ -126,23 +124,28 @@ def test_bad_session_ids_and_attachment_ids_are_404(client: TestClient, tmp_path
         assert client.get(f"/api/sessions/not-a-uuid/attachments/{mine['id']}{route}").status_code == 404
     assert client.delete(f"/api/sessions/not-a-uuid/attachments/{mine['id']}").status_code == 404
     assert client.post(f"/api/sessions/not-a-uuid/attachments/{mine['id']}/open").status_code == 404
-    assert client.post("/api/sessions/not-a-uuid/attachments", params={"name": "a.txt"},
-                       content=b"x").status_code == 404
+    assert (
+        client.post("/api/sessions/not-a-uuid/attachments", params={"name": "a.txt"}, content=b"x").status_code == 404
+    )
 
 
-@pytest.mark.parametrize("name, stored_as", [
-    ("..\\..\\..\\evil.txt", "evil.txt"),
-    ("../../etc/passwd.txt", "passwd.txt"),
-    ("C:\\Windows\\win.ini.txt", "win.ini.txt"),
-    ("nul.txt", "_nul.txt"),
-    ("COM1.txt", "_COM1.txt"),
-    ("lpt9.md", "_lpt9.md"),
-    ("résumé 報告 ✓.txt", "résumé 報告 ✓.txt"),
-    ("a,b.png", "a_b.png"),
-    ("trailing dots....txt", "trailing dots....txt"),
-])
-def test_hostile_and_unusual_names_stay_inside_the_session_folder(client: TestClient, tmp_path: Path, name: str,
-                                                                  stored_as: str) -> None:
+@pytest.mark.parametrize(
+    "name, stored_as",
+    [
+        ("..\\..\\..\\evil.txt", "evil.txt"),
+        ("../../etc/passwd.txt", "passwd.txt"),
+        ("C:\\Windows\\win.ini.txt", "win.ini.txt"),
+        ("nul.txt", "_nul.txt"),
+        ("COM1.txt", "_COM1.txt"),
+        ("lpt9.md", "_lpt9.md"),
+        ("résumé 報告 ✓.txt", "résumé 報告 ✓.txt"),
+        ("a,b.png", "a_b.png"),
+        ("trailing dots....txt", "trailing dots....txt"),
+    ],
+)
+def test_hostile_and_unusual_names_stay_inside_the_session_folder(
+    client: TestClient, tmp_path: Path, name: str, stored_as: str
+) -> None:
     session_id = create(client, tmp_path, "ok")
     data = samples.png() if name.endswith(".png") else "contenu ✓\n".encode()
     body = upload(client, session_id, name, data)
@@ -172,16 +175,27 @@ def test_contents_must_match_the_type(client: TestClient, tmp_path: Path) -> Non
     session_id = create(client, tmp_path, "ok")
     url = f"/api/sessions/{session_id}/attachments"
     png = samples.png()
-    for name, data in [("shot.png", samples.pdf()), ("shot.jpg", png), ("anim.gif", png), ("pic.webp", png),
-                       ("report.pdf", png), ("letter.docx", samples.pdf()), ("sheet.xlsx", b"MZ\x90\x00program"),
-                       ("old.xls", samples.xlsx()), ("main.py", b"MZ\x90\x00\x03\x00\x00\x00"),
-                       ("data.csv", b"a,b\n\x00\x00")]:
+    for name, data in [
+        ("shot.png", samples.pdf()),
+        ("shot.jpg", png),
+        ("anim.gif", png),
+        ("pic.webp", png),
+        ("report.pdf", png),
+        ("letter.docx", samples.pdf()),
+        ("sheet.xlsx", b"MZ\x90\x00program"),
+        ("old.xls", samples.xlsx()),
+        ("main.py", b"MZ\x90\x00\x03\x00\x00\x00"),
+        ("data.csv", b"a,b\n\x00\x00"),
+    ]:
         response = client.post(url, params={"name": name}, content=data)
         assert response.status_code == 415, (name, response.text)
     # Real headers of each image type, and UTF-16 text with its BOM, are fine.
-    for name, data in [("a.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 20), ("a.gif", b"GIF89a" + b"\x00" * 20),
-                       ("a.webp", b"RIFF\x10\x00\x00\x00WEBPVP8 " + b"\x00" * 8),
-                       ("utf16.txt", "hello".encode("utf-16"))]:
+    for name, data in [
+        ("a.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 20),
+        ("a.gif", b"GIF89a" + b"\x00" * 20),
+        ("a.webp", b"RIFF\x10\x00\x00\x00WEBPVP8 " + b"\x00" * 8),
+        ("utf16.txt", "hello".encode("utf-16")),
+    ]:
         assert client.post(url, params={"name": name}, content=data).status_code == 201, name
     # A Word file renamed .xlsx passes the zip check but simply gets no text copy.
     renamed = upload(client, session_id, "really-a-letter.xlsx", samples.docx())
@@ -264,8 +278,15 @@ def test_files_are_served_so_nothing_runs_as_a_page(client: TestClient, tmp_path
 def test_open_never_starts_code_and_needs_the_file(client: TestClient, tmp_path: Path) -> None:
     session_id = create(client, tmp_path, "ok")
     base = f"/api/sessions/{session_id}/attachments"
-    expected = {"page.html": "revealed", "run.bat": "revealed", "tool.cmd": "revealed", "x.ps1": "revealed",
-                "app.js": "revealed", "notes.md": "opened", "table.csv": "opened"}
+    expected = {
+        "page.html": "revealed",
+        "run.bat": "revealed",
+        "tool.cmd": "revealed",
+        "x.ps1": "revealed",
+        "app.js": "revealed",
+        "notes.md": "opened",
+        "table.csv": "opened",
+    }
     opened_files.clear()
     bodies = {}
     for name, action in expected.items():
@@ -297,15 +318,18 @@ def _encrypted_pdf(user_password: str) -> bytes:
     return buffer.getvalue()
 
 
-@pytest.mark.parametrize("name, data", [
-    ("truncated.pdf", samples.pdf()[:120]),
-    ("garbage.docx", b"PK\x03\x04" + os.urandom(2000)),
-    ("truncated.docx", samples.docx()[:400]),
-    ("not-word.docx", _zip({"hello.txt": b"just a zip"})),
-    ("garbage.xlsx", b"PK\x03\x04" + b"\xff" * 2000),
-    ("truncated.xlsx", samples.xlsx()[:400]),
-    ("garbage.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600),
-])
+@pytest.mark.parametrize(
+    "name, data",
+    [
+        ("truncated.pdf", samples.pdf()[:120]),
+        ("garbage.docx", b"PK\x03\x04" + os.urandom(2000)),
+        ("truncated.docx", samples.docx()[:400]),
+        ("not-word.docx", _zip({"hello.txt": b"just a zip"})),
+        ("garbage.xlsx", b"PK\x03\x04" + b"\xff" * 2000),
+        ("truncated.xlsx", samples.xlsx()[:400]),
+        ("garbage.xls", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600),
+    ],
+)
 def test_broken_documents_upload_without_a_text_copy(tmp_path: Path, name: str, data: bytes) -> None:
     attachment = save(AttachmentStore(tmp_path), name, data)
     assert attachment.text_path is None and attachment.pages is None and attachment.note, attachment
@@ -335,8 +359,9 @@ def test_csv_text_copy_handles_encodings_and_huge_cells(tmp_path: Path) -> None:
 def test_a_huge_csv_is_cut_at_the_character_cap(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(extract, "MAX_TEXT_CHARS", 5_000)
     # make_text_copy's default was bound at import; the store passes none, so set the default too.
-    monkeypatch.setattr(extract.make_text_copy, "__kwdefaults__",
-                        {**extract.make_text_copy.__kwdefaults__, "max_chars": 5_000})
+    monkeypatch.setattr(
+        extract.make_text_copy, "__kwdefaults__", {**extract.make_text_copy.__kwdefaults__, "max_chars": 5_000}
+    )
     rows = "".join(f"{i},value {i},{i * 3}\n" for i in range(200_000)).encode()  # about 4 MB
     attachment = save(AttachmentStore(tmp_path), "big.csv", rows)
     text = Path(attachment.text_path).read_text(encoding="utf-8")
@@ -347,8 +372,10 @@ def test_a_huge_csv_is_cut_at_the_character_cap(tmp_path: Path, monkeypatch) -> 
 def _fake_worker(tmp_path: Path, monkeypatch, body: str) -> None:
     """Replace the worker with a script; it gets the same request on stdin."""
     script = tmp_path / "worker_script.py"
-    script.write_text("import json, sys, time\nrequest = json.loads(sys.stdin.buffer.read())\n"
-                      + textwrap.dedent(body), encoding="utf-8")
+    script.write_text(
+        "import json, sys, time\nrequest = json.loads(sys.stdin.buffer.read())\n" + textwrap.dedent(body),
+        encoding="utf-8",
+    )
     monkeypatch.setattr(extract, "worker_command", lambda: [sys.executable, "-I", str(script)])
 
 
@@ -362,13 +389,17 @@ def _original(tmp_path: Path) -> Path:
 
 def test_a_worker_killed_at_the_timeout_leaves_no_partial_copy(tmp_path: Path, monkeypatch) -> None:
     # The worker has its output file open when it is killed.
-    _fake_worker(tmp_path, monkeypatch, """
+    _fake_worker(
+        tmp_path,
+        monkeypatch,
+        """
         out = open(request["dst"], "w")
         out.write("partial text")
         out.flush()
         print("started", file=sys.stderr, flush=True)
         time.sleep(60)
-    """)
+    """,
+    )
     original = _original(tmp_path)
     copy = asyncio.run(make_text_copy("pdf", original, timeout=3))
     assert copy.path is None and "longer than 3 seconds" in copy.error
@@ -376,22 +407,29 @@ def test_a_worker_killed_at_the_timeout_leaves_no_partial_copy(tmp_path: Path, m
 
 
 def test_a_worker_that_crashes_mid_write_leaves_no_partial_copy(tmp_path: Path, monkeypatch) -> None:
-    _fake_worker(tmp_path, monkeypatch, """
+    _fake_worker(
+        tmp_path,
+        monkeypatch,
+        """
         open(request["dst"], "w").write("half a document")
         sys.exit(3)
-    """)
+    """,
+    )
     original = _original(tmp_path)
     copy = asyncio.run(make_text_copy("pdf", original))
     assert copy.path is None and "exit code 3" in copy.error
     assert sorted(p.name for p in original.parent.iterdir()) == ["report.pdf"]
 
 
-@pytest.mark.parametrize("body, error", [
-    ('print(json.dumps({"ok": True, "pages": 2}))', "wrote nothing"),
-    ('open(request["dst"], "w").write("x")\nprint(json.dumps({"ok": False, "error": "bad xref"}))', "bad xref"),
-    ('print("not json at all")', "stopped unexpectedly"),
-    ('raise MemoryError()', "more memory"),
-])
+@pytest.mark.parametrize(
+    "body, error",
+    [
+        ('print(json.dumps({"ok": True, "pages": 2}))', "wrote nothing"),
+        ('open(request["dst"], "w").write("x")\nprint(json.dumps({"ok": False, "error": "bad xref"}))', "bad xref"),
+        ('print("not json at all")', "stopped unexpectedly"),
+        ("raise MemoryError()", "more memory"),
+    ],
+)
 def test_worker_failures_become_notes(tmp_path: Path, monkeypatch, body: str, error: str) -> None:
     _fake_worker(tmp_path, monkeypatch, body)
     original = _original(tmp_path)
@@ -401,10 +439,14 @@ def test_worker_failures_become_notes(tmp_path: Path, monkeypatch, body: str, er
 
 
 def test_a_worker_reporting_success_gets_its_copy_renamed(tmp_path: Path, monkeypatch) -> None:
-    _fake_worker(tmp_path, monkeypatch, """
+    _fake_worker(
+        tmp_path,
+        monkeypatch,
+        """
         open(request["dst"], "w", encoding="utf-8").write("the text")
         print(json.dumps({"ok": True, "pages": "seven"}))
-    """)
+    """,
+    )
     original = _original(tmp_path)
     copy = asyncio.run(make_text_copy("pdf", original))
     assert copy.path.read_text(encoding="utf-8") == "the text"
@@ -425,11 +467,15 @@ def test_no_text_copy_when_the_memory_limit_cant_be_set(tmp_path: Path, monkeypa
             pass
 
     ran = tmp_path / "parsed"
-    _fake_worker(tmp_path, monkeypatch, f"""
+    _fake_worker(
+        tmp_path,
+        monkeypatch,
+        f"""
         open({str(ran)!r}, "w").write("parsed")
         open(request["dst"], "w").write("text")
         print(json.dumps({{"ok": True}}))
-    """)
+    """,
+    )
     monkeypatch.setattr(extract, "WindowsJob", BrokenJob)
     original = _original(tmp_path)
     copy = asyncio.run(make_text_copy("pdf", original))
@@ -451,8 +497,9 @@ def test_a_failed_text_copy_never_fails_the_message(client: TestClient, tmp_path
     session_id = create(client, tmp_path, "ok")
     broken = upload(client, session_id, "broken.pdf", b"%PDF-1.7\n" + b"\x00garbage" * 50)
     assert broken["text_path"] is None and broken["note"]
-    response = client.post(f"/api/sessions/{session_id}/messages",
-                           json={"text": "Read this", "attachments": [broken["id"]]})
+    response = client.post(
+        f"/api/sessions/{session_id}/messages", json={"text": "Read this", "attachments": [broken["id"]]}
+    )
     assert response.status_code == 202
     assert wait_until_idle(client, session_id)["status"] == "completed"
     sent = claude_echo(client, session_id)
@@ -490,16 +537,19 @@ def test_claude_line_keeps_a_command_first_and_is_one_line(tmp_path: Path) -> No
     assert raw.endswith(b"\n") and raw.count(b"\n") == 1  # a newline in the prompt is escaped, not a new line
     content = json.loads(raw)["message"]["content"]
     assert content[0]["text"].startswith("/review the login page\nplease")
-    assert content[1]["source"] == {"type": "base64", "media_type": "image/png",
-                                    "data": base64.b64encode(samples.png()).decode()}
+    assert content[1]["source"] == {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": base64.b64encode(samples.png()).decode(),
+    }
     # Unicode survives (the line is UTF-8 JSON).
     assert json.loads(user_line("café ✓"))["message"]["content"] == [{"type": "text", "text": "café ✓"}]
 
 
 def test_claude_add_dir_once_the_session_has_files(client: TestClient, tmp_path: Path) -> None:
     from app.adapters.claude import ClaudeAdapter
-    from support.paths import FAKE_CLAUDE
     from support.attachments import echoed
+    from support.paths import FAKE_CLAUDE
 
     files = tmp_path / "attachments" / SESSION
     claude = ClaudeAdapter(tmp_path, command=[sys.executable, str(FAKE_CLAUDE), "ok"], add_dirs=[files])
@@ -562,8 +612,10 @@ def test_local_vision_sends_only_the_newest_images(tmp_path: Path) -> None:
     assert len(with_images) == 1 and with_images[0] is messages[-1]
     assert with_images[0]["images"] == [base64.b64encode(samples.png((0, 0, 255))).decode()]
     assert not any("hub_images" in m for m in messages)
-    assert [m.get("hub_images") for m in saved_messages(tmp_path, local.native_session_id)
-            if m["role"] == "user"] == [[red.path], [blue.path]]
+    assert [m.get("hub_images") for m in saved_messages(tmp_path, local.native_session_id) if m["role"] == "user"] == [
+        [red.path],
+        [blue.path],
+    ]
 
 
 def test_local_vision_with_a_deleted_image_still_runs(tmp_path: Path) -> None:
@@ -604,8 +656,9 @@ def test_commands_that_have_nowhere_to_put_files_refuse_them(client: TestClient,
 def test_claude_pass_through_commands_take_files(client: TestClient, tmp_path: Path) -> None:
     session_id = create(client, tmp_path, "ok")
     image = upload(client, session_id, "shot.png", samples.png())
-    response = client.post(f"/api/sessions/{session_id}/messages",
-                           json={"text": "/code-review the UI", "attachments": [image["id"]]})
+    response = client.post(
+        f"/api/sessions/{session_id}/messages", json={"text": "/code-review the UI", "attachments": [image["id"]]}
+    )
     assert response.status_code == 202, response.text
     wait_until_idle(client, session_id)
     sent = claude_echo(client, session_id)
@@ -617,8 +670,9 @@ def test_a_manual_handoff_sends_recent_images_with_the_brief(client: TestClient,
     session_id = create(client, tmp_path, "ok")
     image = upload(client, session_id, "shot.png", samples.png())
     sheet = upload(client, session_id, "fruit.xlsx", samples.xlsx())
-    client.post(f"/api/sessions/{session_id}/messages",
-                json={"text": "Look", "attachments": [image["id"], sheet["id"]]})
+    client.post(
+        f"/api/sessions/{session_id}/messages", json={"text": "Look", "attachments": [image["id"], sheet["id"]]}
+    )
     wait_until_idle(client, session_id)
     response = client.post(f"/api/sessions/{session_id}/handoff", json={"agent": "codex", "note": "go on"})
     assert response.status_code == 202, response.text
@@ -634,8 +688,9 @@ def test_a_clean_handoff_sends_no_images(client: TestClient, tmp_path: Path) -> 
     image = upload(client, session_id, "shot.png", samples.png())
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "Look", "attachments": [image["id"]]})
     wait_until_idle(client, session_id)
-    response = client.post(f"/api/sessions/{session_id}/handoff",
-                           json={"agent": "codex", "brief": False, "note": "start fresh"})
+    response = client.post(
+        f"/api/sessions/{session_id}/handoff", json={"agent": "codex", "brief": False, "note": "start fresh"}
+    )
     assert response.status_code == 202, response.text
     wait_until_idle(client, session_id)
     sent = last_echo(client, session_id)
@@ -648,8 +703,7 @@ def test_a_handoff_skips_images_deleted_from_disk(client: TestClient, tmp_path: 
     kept = upload(client, session_id, "kept.png", samples.png((0, 255, 0)))
     gone = upload(client, session_id, "gone.png", samples.png())
     delete_stored(Path(gone["path"]))
-    client.post(f"/api/sessions/{session_id}/messages",
-                json={"text": "Look", "attachments": [kept["id"], gone["id"]]})
+    client.post(f"/api/sessions/{session_id}/messages", json={"text": "Look", "attachments": [kept["id"], gone["id"]]})
     body = wait_until_idle(client, session_id)
     assert body["agent"] == "codex" and body["status"] == "completed", body
     sent = last_echo(client, session_id)
@@ -689,8 +743,7 @@ def test_a_plain_message_has_no_attachment_section(client: TestClient, tmp_path:
     events = events_of(client, session_id)
     assert events[0]["payload"] == {"text": "plain hello"}  # no empty attachments key
     sent = claude_echo(client, session_id)
-    assert sent["prompt"] == "plain hello" and sent["blocks"] == [{"type": "text", "media_type": None,
-                                                                   "bytes": None}]
+    assert sent["prompt"] == "plain hello" and sent["blocks"] == [{"type": "text", "media_type": None, "bytes": None}]
     codex = create(client, tmp_path, "ok", agent="codex")
     client.post(f"/api/sessions/{codex}/messages", json={"text": "plain hello"})
     wait_until_idle(client, codex)
@@ -718,7 +771,7 @@ def test_the_composer_allows_exactly_what_the_backend_allows() -> None:
     text_block = re.search(r"const TEXT = new Set\((.*?)\.split", source, re.S).group(1)
     text = set("".join(re.findall(r'"([^"]*)"', text_block)).split())
     assert text == {suffix[1:] for suffix in attachments_module.TEXT_EXTENSIONS}
-    names = set(re.findall(r'"([^"]+)"', re.search(r"const TEXT_NAMES = new Set\(\[(.*?)\]", source).group(1)))
+    names = set(re.findall(r'"([^"]+)"', re.search(r"const TEXT_NAMES = new Set\(\[(.*?)\]", source, re.S).group(1)))
     assert names == attachments_module.TEXT_NAMES
 
 
@@ -733,8 +786,11 @@ def test_codex_images_are_local_image_items_on_new_and_resumed_turns(tmp_path: P
     images = [stored(files, f"shot{i}.png", samples.png((i, 0, 0))) for i in range(count)]
     note = stored(files, "notes.txt", b"not an image")
     codex = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"], **options)
-    first, again = run_turns(codex, lambda a: a.start_task("Look", attachments=[note, *images]),
-                             lambda a: a.send_reply("Again", attachments=[*images, note]))
+    first, again = run_turns(
+        codex,
+        lambda a: a.start_task("Look", attachments=[note, *images]),
+        lambda a: a.send_reply("Again", attachments=[*images, note]),
+    )
     for turn in (first, again):
         sent = codex_turn_echo(turn)
         assert sent["images"] == [a.path for a in images] and sent["image_errors"] == []
@@ -751,8 +807,9 @@ def test_codex_images_named_like_flags_are_still_images(tmp_path: Path, monkeypa
         assert Path(attachment.path).is_absolute() and not attachment.path.startswith("-")
         assert Path(attachment.path).name == attachment.name
     codex = CodexAdapter(tmp_path, command=[sys.executable, str(FAKE_CODEX), "ok"])
-    first, again = run_turns(codex, lambda a: a.start_task("Look", attachments=weird),
-                             lambda a: a.send_reply("Again", attachments=weird[:1]))
+    first, again = run_turns(
+        codex, lambda a: a.start_task("Look", attachments=weird), lambda a: a.send_reply("Again", attachments=weird[:1])
+    )
     assert codex_turn_echo(first)["images"] == [a.path for a in weird]
     assert codex_turn_echo(again)["images"] == [weird[0].path] and codex_turn_echo(again)["image_errors"] == []
 
@@ -761,8 +818,9 @@ def test_codex_images_through_the_api_on_new_and_resumed_turns(client: TestClien
     session_id = create(client, tmp_path, "ok", agent="codex")
     shots = [upload(client, session_id, f"shot{i}.png", samples.png((0, i, 0))) for i in range(3)]
     for text in ("first", "second"):
-        client.post(f"/api/sessions/{session_id}/messages",
-                    json={"text": text, "attachments": [s["id"] for s in shots]})
+        client.post(
+            f"/api/sessions/{session_id}/messages", json={"text": text, "attachments": [s["id"] for s in shots]}
+        )
         wait_until_idle(client, session_id)
         events = client.get(f"/api/sessions/{session_id}/events").json()
         sent = json.loads([e for e in events if e["type"] == "message"][-1]["payload"]["text"])
@@ -787,18 +845,25 @@ def parsed(monkeypatch) -> list[str]:
         writer.write("parsed")
         return 1
 
-    monkeypatch.setattr(extract_worker, "READERS", {kind: reader for kind in extract_worker.READERS})
+    monkeypatch.setattr(extract_worker, "READERS", dict.fromkeys(extract_worker.READERS, reader))
     return calls
 
 
 def _request(tmp_path: Path, **extra) -> dict:
-    return {"kind": "csv", "src": str(tmp_path / "in.csv"), "dst": str(tmp_path / "out.txt"), "max_chars": 1000,
-            "memory_limit": 256 * MB, **extra}
+    return {
+        "kind": "csv",
+        "src": str(tmp_path / "in.csv"),
+        "dst": str(tmp_path / "out.txt"),
+        "max_chars": 1000,
+        "memory_limit": 256 * MB,
+        **extra,
+    }
 
 
 @pytest.mark.parametrize("failure", ["create", "assign"])
-def test_the_worker_parses_nothing_when_it_cant_cap_itself(tmp_path: Path, monkeypatch, capsys, parsed,
-                                                           failure: str) -> None:
+def test_the_worker_parses_nothing_when_it_cant_cap_itself(
+    tmp_path: Path, monkeypatch, capsys, parsed, failure: str
+) -> None:
     class FailingJob:
         def __init__(self, memory_limit: int, **options) -> None:
             if failure == "create":
@@ -815,8 +880,7 @@ def test_the_worker_parses_nothing_when_it_cant_cap_itself(tmp_path: Path, monke
 
 
 @pytest.mark.parametrize("limit", ["missing", None, "lots", -1])
-def test_the_worker_parses_nothing_without_a_usable_limit(tmp_path: Path, monkeypatch, capsys, parsed,
-                                                          limit) -> None:
+def test_the_worker_parses_nothing_without_a_usable_limit(tmp_path: Path, monkeypatch, capsys, parsed, limit) -> None:
     capped: list[int] = []
 
     def cap(value: int) -> None:
@@ -834,8 +898,9 @@ def test_the_worker_parses_nothing_without_a_usable_limit(tmp_path: Path, monkey
     assert result["ok"] is False and parsed == [] and capped == []
 
 
-def test_the_worker_caps_itself_with_the_requested_limit_before_parsing(tmp_path: Path, monkeypatch, capsys,
-                                                                         parsed) -> None:
+def test_the_worker_caps_itself_with_the_requested_limit_before_parsing(
+    tmp_path: Path, monkeypatch, capsys, parsed
+) -> None:
     order: list[str] = []
     jobs: list[dict] = []
 
@@ -849,7 +914,9 @@ def test_the_worker_caps_itself_with_the_requested_limit_before_parsing(tmp_path
     monkeypatch.setattr(extract_worker, "WindowsJob", RecordingJob)
     monkeypatch.setattr(extract_worker.os, "name", "nt")
     original_reader = extract_worker.READERS["csv"]
-    monkeypatch.setitem(extract_worker.READERS, "csv", lambda src, w: (order.append("parsed"), original_reader(src, w))[1])
+    monkeypatch.setitem(
+        extract_worker.READERS, "csv", lambda src, w: (order.append("parsed"), original_reader(src, w))[1]
+    )
     result = run_worker_main(monkeypatch, capsys, _request(tmp_path, memory_limit=123 * MB))
     assert result["ok"] is True and order == ["capped", "parsed"]
     # Its own job: the requested limit, one process, and not killed when the handle closes (it lives with the process).
@@ -865,12 +932,15 @@ def test_the_hub_passes_the_memory_limit_to_the_worker_and_its_job(tmp_path: Pat
         return real_job(memory_limit, **options)
 
     script = tmp_path / "echo_worker.py"
-    script.write_text(textwrap.dedent("""
+    script.write_text(
+        textwrap.dedent("""
         import json, sys
         request = json.loads(sys.stdin.buffer.read())
         open(request["dst"], "w").write(str(request["memory_limit"]))
         print(json.dumps({"ok": True}))
-    """), encoding="utf-8")
+    """),
+        encoding="utf-8",
+    )
     monkeypatch.setattr(extract, "worker_command", lambda: [sys.executable, "-I", str(script)])
     if os.name == "nt":
         monkeypatch.setattr(extract, "WindowsJob", recording_job)
@@ -907,7 +977,8 @@ def test_a_self_capped_worker_is_still_killed_at_the_timeout(tmp_path: Path, mon
     in a venv is the launcher's child."""
     pid_file = tmp_path / "pid"
     script = tmp_path / "stuck_worker.py"
-    script.write_text(textwrap.dedent(f"""
+    script.write_text(
+        textwrap.dedent(f"""
         import json, os, sys, time
         sys.path.insert(0, {str(BACKEND)!r})
         from app.files.extract_worker import cap_memory
@@ -916,7 +987,9 @@ def test_a_self_capped_worker_is_still_killed_at_the_timeout(tmp_path: Path, mon
         open({str(pid_file)!r}, "w").write(str(os.getpid()))
         open(request["dst"], "w").write("partial")
         time.sleep(120)
-    """), encoding="utf-8")
+    """),
+        encoding="utf-8",
+    )
     monkeypatch.setattr(extract, "worker_command", lambda: [sys.executable, "-I", str(script)])
     original = tmp_path / "data.csv"
     original.write_text("a,b\n")
@@ -941,29 +1014,53 @@ def test_hub_backend_extract_worker_entry_point(tmp_path: Path) -> None:
     source = tmp_path / "data.csv"
     source.write_text("name;qty\napple;3\n", encoding="utf-8")
     destination = tmp_path / "data.csv.txt.part"
-    request = {"kind": "csv", "src": str(source), "dst": str(destination), "max_chars": 10_000,
-               "memory_limit": 256 * MB}
-    result = subprocess.run([sys.executable, "hub_backend.py", "--extract-worker"], cwd=BACKEND,
-                            input=json.dumps(request).encode(), capture_output=True, timeout=60)
+    request = {
+        "kind": "csv",
+        "src": str(source),
+        "dst": str(destination),
+        "max_chars": 10_000,
+        "memory_limit": 256 * MB,
+    }
+    result = subprocess.run(
+        [sys.executable, "hub_backend.py", "--extract-worker"],
+        cwd=BACKEND,
+        input=json.dumps(request).encode(),
+        capture_output=True,
+        timeout=60,
+    )
     reply = json.loads(result.stdout.decode().strip().splitlines()[-1])
     assert reply["ok"] is True, (reply, result.stderr.decode())
     assert "apple\t3" in destination.read_text(encoding="utf-8")
     # Without a limit it refuses, as the worker file does.
     del request["memory_limit"]
-    result = subprocess.run([sys.executable, "hub_backend.py", "--extract-worker"], cwd=BACKEND,
-                            input=json.dumps(request).encode(), capture_output=True, timeout=60)
+    result = subprocess.run(
+        [sys.executable, "hub_backend.py", "--extract-worker"],
+        cwd=BACKEND,
+        input=json.dumps(request).encode(),
+        capture_output=True,
+        timeout=60,
+    )
     assert json.loads(result.stdout.decode().strip().splitlines()[-1])["ok"] is False
 
 
 def test_importing_the_extract_worker_loads_no_other_hub_or_server_modules() -> None:
     """hub-doc and hub_backend.py import `app.files.extract_worker` inside the capped process, so neither
     `app/files/__init__.py` nor the worker may pull in the rest of the hub, the server or the database."""
-    probe = subprocess.run([sys.executable, "-I", "-c", "import sys, app.files.extract_worker; print(*sorted(sys.modules))"],
-                           cwd=BACKEND, capture_output=True, text=True, timeout=60)
+    probe = subprocess.run(
+        [sys.executable, "-I", "-c", "import sys, app.files.extract_worker; print(*sorted(sys.modules))"],
+        cwd=BACKEND,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert probe.returncode == 0, probe.stderr
     loaded = probe.stdout.split()
     hub = [m for m in loaded if m.split(".")[0] == "app" and m not in ("app", "app.files", "app.files.extract_worker")]
-    server = [m for m in loaded if m.split(".")[0] in ("fastapi", "starlette", "uvicorn", "sqlmodel", "sqlalchemy", "pydantic")]
+    server = [
+        m
+        for m in loaded
+        if m.split(".")[0] in ("fastapi", "starlette", "uvicorn", "sqlmodel", "sqlalchemy", "pydantic")
+    ]
     assert hub == [] and server == [], (hub, server)
 
 
@@ -974,8 +1071,17 @@ def fake(name: str, size: int, pages: int | None = None, folder: Path | None = N
     path = (folder / name) if folder else Path(f"C:/x/{name}")
     if folder:
         path.write_bytes(samples.png() if kind == "image" else samples.pdf())
-    return Attachment(id=uuid.uuid4().hex[:12], name=name, mime=mime, size=size, path=str(path),
-                      text_path=extra.pop("text_path", None), kind=kind, pages=pages, **extra)
+    return Attachment(
+        id=uuid.uuid4().hex[:12],
+        name=name,
+        mime=mime,
+        size=size,
+        path=str(path),
+        text_path=extra.pop("text_path", None),
+        kind=kind,
+        pages=pages,
+        **extra,
+    )
 
 
 def b64(size: int) -> int:
@@ -1118,7 +1224,7 @@ def _workbook_with_sheet(sheet_xml: bytes) -> bytes:
 def test_formula_fallback_covers_shared_and_array_formulas_and_prefers_values(tmp_path: Path) -> None:
     attachment = save(AttachmentStore(tmp_path), "calc.xlsx", _workbook_with_sheet(SHEET_XML))
     lines = Path(attachment.text_path).read_text(encoding="utf-8").splitlines()
-    rows = lines[lines.index("--- Sheet: Sheet ---") + 1:]
+    rows = lines[lines.index("--- Sheet: Sheet ---") + 1 :]
     assert rows[0] == "n\tdouble"
     assert rows[1] == "1\t=A2*2"  # a shared formula's first cell
     assert rows[2] == "2\t=A3*2"  # the shared formula, translated to its own row
@@ -1171,8 +1277,9 @@ def test_sweep_leaves_an_upload_in_progress_alone(tmp_path: Path) -> None:
         yield b"second half"
 
     result: list[Attachment] = []
-    upload_thread = threading.Thread(target=lambda: result.append(asyncio.run(store.save(SESSION, "live.txt",
-                                                                                          slow_chunks()))))
+    upload_thread = threading.Thread(
+        target=lambda: result.append(asyncio.run(store.save(SESSION, "live.txt", slow_chunks())))
+    )
     upload_thread.start()
     assert halfway.wait(10)
     # No metadata yet and a fresh folder: even a sweep with a short max age leaves it.
@@ -1191,19 +1298,30 @@ def test_sweep_at_startup_never_stops_the_app(engine, tmp_path: Path) -> None:
     attachment = save(store, "odd.txt", b"x")
     (Path(attachment.path).parent / META_FILE).write_text("[]", encoding="utf-8")
     _age(attachment, 3 * 24 * 3600)
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, attachments_dir=tmp_path / "attachments",
-                     chats_dir=tmp_path / "chats", skills_dir=tmp_path / "skills", codex_home=tmp_path / "codex",
-                     claude_home=tmp_path / "claude", discover_native=False)
+    app = create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        attachments_dir=tmp_path / "attachments",
+        chats_dir=tmp_path / "chats",
+        skills_dir=tmp_path / "skills",
+        codex_home=tmp_path / "codex",
+        claude_home=tmp_path / "claude",
+        discover_native=False,
+    )
     with make_client(app) as client:
         assert client.get("/api/health").status_code == 200
 
 
-@pytest.mark.parametrize("content, fence", [
-    (b"no backticks at all\n", "```"),
-    (b"inline `code` only\n", "```"),
-    (b"seven ``````` in a row\n", "````````"),
-    (b"ends with a fence\n````", "`````"),
-])
+@pytest.mark.parametrize(
+    "content, fence",
+    [
+        (b"no backticks at all\n", "```"),
+        (b"inline `code` only\n", "```"),
+        (b"seven ``````` in a row\n", "````````"),
+        (b"ends with a fence\n````", "`````"),
+    ],
+)
 def test_inline_fence_is_longer_than_any_run(tmp_path: Path, content: bytes, fence: str) -> None:
     note = stored(tmp_path, "notes.md", content)
     text = with_files("Look", [note], inline_text=True)
@@ -1218,7 +1336,8 @@ def test_a_third_extraction_waits_for_a_slot(tmp_path: Path, monkeypatch, attemp
     log_dir = tmp_path / "log"
     log_dir.mkdir()
     script = tmp_path / "slow_worker.py"
-    script.write_text(textwrap.dedent(f"""
+    script.write_text(
+        textwrap.dedent(f"""
         import json, os, sys, time
         request = json.loads(sys.stdin.buffer.read())
         name = os.path.basename(request["src"])
@@ -1227,7 +1346,9 @@ def test_a_third_extraction_waits_for_a_slot(tmp_path: Path, monkeypatch, attemp
         open(os.path.join({str(log_dir)!r}, name), "w").write(json.dumps([start, time.time()]))
         open(request["dst"], "w").write("done")
         print(json.dumps({{"ok": True}}))
-    """), encoding="utf-8")
+    """),
+        encoding="utf-8",
+    )
     monkeypatch.setattr(extract, "worker_command", lambda: [sys.executable, "-I", str(script)])
     originals = []
     for index in range(3):

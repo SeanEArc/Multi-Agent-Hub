@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from app.server import AlreadyRunning, acquire_lock
-
 from support.paths import BACKEND
 
 

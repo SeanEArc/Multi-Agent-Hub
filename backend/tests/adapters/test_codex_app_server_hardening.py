@@ -21,7 +21,6 @@ from app.adapters.claude import ClaudeAdapter
 from app.adapters.codex import CodexAdapter
 from app.adapters.runner import HostRunner, RunningProcess
 from app.models import AgentKind
-
 from support.codex import CodexLog, alive, codex_adapter, collect_turn, run_turns, types, wait_dead, wait_for
 from support.hub import fake_adapter_factory, hub_app
 from support.paths import FAKE_CLAUDE, FAKE_CODEX
@@ -48,8 +47,9 @@ async def until_tool_use(events: list[AgentEvent], log: CodexLog | None = None, 
 
 
 @pytest.mark.parametrize("how", ["close", "stop"])
-def test_close_or_stop_in_the_middle_of_a_command_kills_its_process_tree(codex_log: CodexLog, tmp_path: Path,
-                                                                         how: str) -> None:
+def test_close_or_stop_in_the_middle_of_a_command_kills_its_process_tree(
+    codex_log: CodexLog, tmp_path: Path, how: str
+) -> None:
     """The probe's `ping` outlived an interrupted turn. `close()` (session delete, handoff, shutdown, idle) and `stop()`
     both end a turn that is running a command, close its card as an error, and leave no process behind."""
     adapter = codex_adapter("hang", tmp_path)
@@ -73,8 +73,9 @@ def test_close_or_stop_in_the_middle_of_a_command_kills_its_process_tree(codex_l
 
 
 @pytest.mark.parametrize("command", ["/compact", "/review"])
-def test_stop_during_a_command_kills_the_server_and_the_next_message_resumes(codex_log: CodexLog, tmp_path: Path,
-                                                                             command: str) -> None:
+def test_stop_during_a_command_kills_the_server_and_the_next_message_resumes(
+    codex_log: CodexLog, tmp_path: Path, command: str
+) -> None:
     """`/compact` has no turn id to interrupt and `/review` runs a command of its own: a stop kills the server and
     everything under it, reports a stop (not a failure), and the next command resumes the thread on a new server."""
     adapter = codex_adapter("hang", tmp_path, native_session_id="thread-from-before")
@@ -82,8 +83,10 @@ def test_stop_during_a_command_kills_the_server_and_the_next_message_resumes(cod
     async def go() -> list[AgentEvent]:
         events: list[AgentEvent] = []
         task = asyncio.create_task(drain_into(adapter.run_command(command), events))
-        await wait_for(lambda: codex_log.methods() and ({"thread/compact/start", "review/start"} & set(codex_log.methods())),
-                       what="the command to start")
+        await wait_for(
+            lambda: codex_log.methods() and ({"thread/compact/start", "review/start"} & set(codex_log.methods())),
+            what="the command to start",
+        )
         await asyncio.sleep(0.3)
         await adapter.stop()
         await asyncio.wait_for(task, 20)
@@ -128,23 +131,26 @@ def start_hanging_turn(client: TestClient, log: CodexLog, tmp_path: Path) -> str
     return session_id
 
 
-def test_deleting_a_session_in_the_middle_of_a_command_leaves_no_process(engine: Engine, tmp_path_factory,
-                                                                        codex_log: CodexLog, tmp_path: Path) -> None:
+def test_deleting_a_session_in_the_middle_of_a_command_leaves_no_process(
+    engine: Engine, tmp_path_factory, codex_log: CodexLog, tmp_path: Path
+) -> None:
     with hub_app(engine, tmp_path_factory) as client:
         session_id = start_hanging_turn(client, codex_log, tmp_path)
         assert client.delete(f"/api/sessions/{session_id}").status_code == 204
         assert wait_dead([*codex_log.children(), *codex_log.pids()], 10) == []
 
 
-def test_closing_the_app_in_the_middle_of_a_command_leaves_no_process(engine: Engine, tmp_path_factory,
-                                                                     codex_log: CodexLog, tmp_path: Path) -> None:
+def test_closing_the_app_in_the_middle_of_a_command_leaves_no_process(
+    engine: Engine, tmp_path_factory, codex_log: CodexLog, tmp_path: Path
+) -> None:
     with hub_app(engine, tmp_path_factory) as client:
         start_hanging_turn(client, codex_log, tmp_path)
     assert wait_dead([*codex_log.children(), *codex_log.pids()], 10) == []
 
 
-def test_a_handoff_during_a_turn_is_refused_and_leaves_the_server_running(engine: Engine, tmp_path_factory,
-                                                                         codex_log: CodexLog, tmp_path: Path) -> None:
+def test_a_handoff_during_a_turn_is_refused_and_leaves_the_server_running(
+    engine: Engine, tmp_path_factory, codex_log: CodexLog, tmp_path: Path
+) -> None:
     """A manual handoff needs the turn stopped first; the refusal must not close the busy turn's server. Stopping
     through the API then ends it, command included."""
     with hub_app(engine, tmp_path_factory) as client:
@@ -156,14 +162,18 @@ def test_a_handoff_during_a_turn_is_refused_and_leaves_the_server_running(engine
         assert wait_dead([*codex_log.children(), *codex_log.pids()], 10) == []
         body = wait_until_idle(client, session_id)
         assert body["status"] == "ready"
-        assert client.post(f"/api/sessions/{session_id}/handoff", json={"agent": "claude", "wait": True}).status_code == 202
+        assert (
+            client.post(f"/api/sessions/{session_id}/handoff", json={"agent": "claude", "wait": True}).status_code
+            == 202
+        )
 
 
 # === Pipes: a server's output is never trusted =======================================================================
 
 
-def test_garbage_between_replies_a_split_line_and_huge_lines_dont_disturb_a_turn(codex_log: CodexLog,
-                                                                                 tmp_path: Path) -> None:
+def test_garbage_between_replies_a_split_line_and_huge_lines_dont_disturb_a_turn(
+    codex_log: CodexLog, tmp_path: Path
+) -> None:
     """Non-JSON log lines, a blank line, JSON that isn't an object, a half-written line, a 2 MB message (past
     asyncio's default 64 KB limit) and 3 MB on stderr (an undrained pipe would block the server): the turn completes,
     the 2 MB message arrives whole, and the server request in the middle was refused."""
@@ -196,8 +206,9 @@ def test_a_request_after_the_turn_ended_is_still_answered(codex_log: CodexLog, t
     assert len(codex_log.pids()) == 1
 
 
-def test_a_server_that_closes_stdout_but_keeps_running_is_an_error_and_is_killed(codex_log: CodexLog,
-                                                                                 tmp_path: Path) -> None:
+def test_a_server_that_closes_stdout_but_keeps_running_is_an_error_and_is_killed(
+    codex_log: CodexLog, tmp_path: Path
+) -> None:
     """End-of-file on stdout without an exit: the turn ends with an error (not a hang) and the server is killed."""
     began = time.monotonic()
     # The base interpreter, not the venv's python.exe: on Windows that is a launcher that starts the real interpreter
@@ -310,20 +321,24 @@ def test_a_second_turn_while_one_runs_is_refused(codex_log: CodexLog, tmp_path: 
 
 
 @pytest.mark.parametrize("work", ["turn", "command"])
-def test_the_idle_close_never_fires_during_a_running_turn_or_command(codex_log: CodexLog, tmp_path: Path,
-                                                                    work: str) -> None:
+def test_the_idle_close_never_fires_during_a_running_turn_or_command(
+    codex_log: CodexLog, tmp_path: Path, work: str
+) -> None:
     """The idle timer starts when work ends. A turn or command that outlasts the timeout keeps its server (and
     nothing is closed under it), and the timer then runs from its end."""
     # `start_task` needs a session without a thread id; a command needs a resumed one.
-    adapter = codex_adapter("hang", tmp_path, idle_timeout=0.5,
-                            **({} if work == "turn" else {"native_session_id": "thread-from-before"}))
+    adapter = codex_adapter(
+        "hang", tmp_path, idle_timeout=0.5, **({} if work == "turn" else {"native_session_id": "thread-from-before"})
+    )
 
     async def check() -> None:
         events: list[AgentEvent] = []
         stream = adapter.start_task("ping") if work == "turn" else adapter.run_command("/compact")
         task = asyncio.create_task(drain_into(stream, events))
-        await wait_for(lambda: "turn/start" in codex_log.methods() or "thread/compact/start" in codex_log.methods(),
-                       what="the work to start")
+        await wait_for(
+            lambda: "turn/start" in codex_log.methods() or "thread/compact/start" in codex_log.methods(),
+            what="the work to start",
+        )
         await asyncio.sleep(2.0)  # four idle timeouts
         [pid] = codex_log.pids()
         assert alive(pid) and not task.done(), "the idle close fired under running work"
@@ -400,8 +415,9 @@ def test_a_message_sent_while_the_idle_close_is_running_gets_a_new_server(codex_
 # === Restart and resume ==============================================================================================
 
 
-def test_a_server_killed_between_turns_is_replaced_without_losing_the_message(codex_log: CodexLog,
-                                                                              tmp_path: Path) -> None:
+def test_a_server_killed_between_turns_is_replaced_without_losing_the_message(
+    codex_log: CodexLog, tmp_path: Path
+) -> None:
     """The server dies while the session sits idle (taskkill, an out-of-memory kill). The next message starts a new
     server and resumes the thread instead of failing on a broken pipe. (A message in the few milliseconds before the
     hub has seen the exit gets "app server exited" and the one after works; not worth a retry.)"""
@@ -411,8 +427,9 @@ def test_a_server_killed_between_turns_is_replaced_without_losing_the_message(co
         try:
             turns = [await collect_turn(adapter.start_task("one"))]
             for _ in range(2):
-                await asyncio.to_thread(subprocess.run, ["taskkill", "/PID", str(codex_log.pids()[-1]), "/T", "/F"],
-                                        capture_output=True)
+                await asyncio.to_thread(
+                    subprocess.run, ["taskkill", "/PID", str(codex_log.pids()[-1]), "/T", "/F"], capture_output=True
+                )
                 await asyncio.sleep(0.3)  # the hub notices the exit
                 turns.append(await collect_turn(adapter.send_reply("after the kill")))
             return turns
@@ -420,19 +437,23 @@ def test_a_server_killed_between_turns_is_replaced_without_losing_the_message(co
             await adapter.close()
 
     turns = run(go())
-    assert [t[-1].type for t in turns] == [EventType.COMPLETED] * 3, [[(e.type, str(e.data)[:200]) for e in t if e.type is EventType.ERROR] for t in turns]
+    assert [t[-1].type for t in turns] == [EventType.COMPLETED] * 3, [
+        [(e.type, str(e.data)[:200]) for e in t if e.type is EventType.ERROR] for t in turns
+    ]
     assert len(codex_log.pids()) == 3
-    assert all(codex_log.methods(pid=pid)[:3] == ["initialize", "initialized", "thread/resume"]
-               for pid in codex_log.pids()[1:])
+    assert all(
+        codex_log.methods(pid=pid)[:3] == ["initialize", "initialized", "thread/resume"] for pid in codex_log.pids()[1:]
+    )
 
 
 @pytest.mark.parametrize("action", ["turn", "/context", "/review"])
-def test_a_thread_codex_doesnt_know_is_a_clean_error_not_a_hang(codex_log: CodexLog, tmp_path: Path,
-                                                               action: str) -> None:
+def test_a_thread_codex_doesnt_know_is_a_clean_error_not_a_hang(
+    codex_log: CodexLog, tmp_path: Path, action: str
+) -> None:
     """`thread/resume` fails ("no rollout found for thread id", what an old `exec` chat gets): the turn or command
     ends with an ERROR that says why, quickly, sends no `turn/start`, and the next try asks again on a fresh server."""
     adapter = codex_adapter("resumefail", tmp_path, native_session_id="exec-era-thread")
-    step = ((lambda a: a.send_reply("hi")) if action == "turn" else (lambda a: a.run_command(action)))
+    step = (lambda a: a.send_reply("hi")) if action == "turn" else (lambda a: a.run_command(action))
     began = time.monotonic()
     first, second = run_turns(adapter, step, step, timeout=30)
     assert time.monotonic() - began < 20
@@ -440,7 +461,9 @@ def test_a_thread_codex_doesnt_know_is_a_clean_error_not_a_hang(codex_log: Codex
         assert events[-1].type is EventType.ERROR and "no rollout found" in events[-1].data["message"]
         assert EventType.COMPLETED not in types(events)
     methods = [m for pid in codex_log.pids() for m in codex_log.methods(pid=pid)]
-    assert methods.count("thread/resume") == 2 and not {"turn/start", "review/start", "thread/compact/start"} & set(methods)
+    assert methods.count("thread/resume") == 2 and not {"turn/start", "review/start", "thread/compact/start"} & set(
+        methods
+    )
     assert wait_dead(codex_log.pids(), 10) == []
 
 
@@ -456,8 +479,9 @@ def test_close_on_an_adapter_that_never_ran_does_nothing(tmp_path: Path) -> None
     assert run(AgentAdapter.close(claude)) is None
 
 
-def test_a_close_that_raises_never_breaks_a_delete_or_a_shutdown(engine: Engine, tmp_path_factory, tmp_path: Path,
-                                                                caplog: pytest.LogCaptureFixture) -> None:
+def test_a_close_that_raises_never_breaks_a_delete_or_a_shutdown(
+    engine: Engine, tmp_path_factory, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     class BrokenClose(CodexAdapter):
         async def close(self) -> None:
             raise RuntimeError("close failed")
@@ -477,8 +501,9 @@ def test_a_close_that_raises_never_breaks_a_delete_or_a_shutdown(engine: Engine,
     assert "Closing the codex adapter failed" in caplog.text
 
 
-def test_codex_claude_codex_handoffs_end_each_server_and_start_a_new_one(engine: Engine, tmp_path_factory,
-                                                                        codex_log: CodexLog, tmp_path: Path) -> None:
+def test_codex_claude_codex_handoffs_end_each_server_and_start_a_new_one(
+    engine: Engine, tmp_path_factory, codex_log: CodexLog, tmp_path: Path
+) -> None:
     """Codex -> Claude -> Codex: the first server ends with its stint, handing back starts a second Codex server
     (the Claude stint in between starts none), and the session keeps working."""
     with hub_app(engine, tmp_path_factory) as client:
@@ -536,9 +561,9 @@ def recording_jobs(monkeypatch: pytest.MonkeyPatch, fail: str | None = None) -> 
 
 @windows_only
 @pytest.mark.parametrize("fail", [None, "create", "assign"])
-def test_a_job_that_cant_be_made_or_assigned_never_breaks_a_turn(codex_log: CodexLog, tmp_path: Path,
-                                                                 monkeypatch: pytest.MonkeyPatch,
-                                                                 fail: str | None) -> None:
+def test_a_job_that_cant_be_made_or_assigned_never_breaks_a_turn(
+    codex_log: CodexLog, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail: str | None
+) -> None:
     """The kill-on-close job is a safety net: access denied on creating or assigning it leaves the turn working (the
     process tree is still killed by taskkill /T), and the job handle is closed exactly once, with the server."""
     jobs = recording_jobs(monkeypatch, fail)
@@ -549,8 +574,9 @@ def test_a_job_that_cant_be_made_or_assigned_never_breaks_a_turn(codex_log: Code
 
 
 @windows_only
-def test_the_summary_server_is_contained_too_and_its_job_closes_once(codex_log: CodexLog, tmp_path: Path,
-                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_summary_server_is_contained_too_and_its_job_closes_once(
+    codex_log: CodexLog, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every `AppServer` is contained (`start()` calls `contain()`), the summary's short-lived one included; the
     `skills/list` helper in app/skills.py is a bare process that runs no commands, so there is nothing to orphan."""
     jobs = recording_jobs(monkeypatch)
@@ -565,8 +591,9 @@ def test_the_summary_server_is_contained_too_and_its_job_closes_once(codex_log: 
 
 
 @windows_only
-def test_kill_twice_or_after_the_process_exited_closes_the_job_once(tmp_path: Path,
-                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+def test_kill_twice_or_after_the_process_exited_closes_the_job_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     jobs = recording_jobs(monkeypatch)
 
     async def go() -> None:
@@ -592,28 +619,35 @@ def test_kill_twice_or_after_the_process_exited_closes_the_job_once(tmp_path: Pa
 def test_a_backend_inside_another_job_still_contains_the_server(codex_log: CodexLog, tmp_path: Path) -> None:
     """The Tauri shell or a CI runner puts the backend in a job of its own; nested jobs (Windows 8+) must still work,
     so the server's commands die with it. Run in a child Python that first joins a job, as the shell would."""
-    script = "\n".join([
-        "import asyncio, json, sys",
-        "from pathlib import Path",
-        "from app.files.extract_worker import WindowsJob",
-        "from app.adapters.codex_server import AppServer",
-        "from app.adapters.runner import HostRunner",
-        "outer = WindowsJob(None, None, kill_on_close=False)",
-        "outer.assign_current()",
-        "async def main():",
-        "    server = AppServer([sys.executable, sys.argv[1], 'hang'], Path(sys.argv[2]), HostRunner())",
-        "    await server.start()",
-        "    contained = server._proc._job is not None",
-        "    started = await server.request('thread/start', {})",
-        "    await server.request('turn/start', {'threadId': started['thread']['id'],",
-        "                                        'input': [{'type': 'text', 'text': 'go'}]})",
-        "    await asyncio.sleep(1.0)",
-        "    await server.close()",
-        "    print(json.dumps({'contained': contained}))",
-        "asyncio.run(main())",
-    ])
-    result = subprocess.run([sys.executable, "-c", script, str(FAKE_CODEX), str(tmp_path)],
-                            cwd=Path(__file__).parents[2], capture_output=True, text=True, timeout=60)
+    script = "\n".join(
+        [
+            "import asyncio, json, sys",
+            "from pathlib import Path",
+            "from app.files.extract_worker import WindowsJob",
+            "from app.adapters.codex_server import AppServer",
+            "from app.adapters.runner import HostRunner",
+            "outer = WindowsJob(None, None, kill_on_close=False)",
+            "outer.assign_current()",
+            "async def main():",
+            "    server = AppServer([sys.executable, sys.argv[1], 'hang'], Path(sys.argv[2]), HostRunner())",
+            "    await server.start()",
+            "    contained = server._proc._job is not None",
+            "    started = await server.request('thread/start', {})",
+            "    await server.request('turn/start', {'threadId': started['thread']['id'],",
+            "                                        'input': [{'type': 'text', 'text': 'go'}]})",
+            "    await asyncio.sleep(1.0)",
+            "    await server.close()",
+            "    print(json.dumps({'contained': contained}))",
+            "asyncio.run(main())",
+        ]
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(FAKE_CODEX), str(tmp_path)],
+        cwd=Path(__file__).parents[2],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert result.returncode == 0, result.stderr
     assert '"contained": true' in result.stdout
     assert codex_log.children() and wait_dead([*codex_log.children(), *codex_log.pids()], 10) == []
@@ -626,8 +660,10 @@ def test_an_uncapped_job_lets_commands_spawn_and_a_capped_one_still_limits() -> 
     from app.files.extract_worker import WindowsJob
 
     # The process waits a second so it is in the job before it starts its child.
-    script = ("import subprocess, sys, time; time.sleep(1.0); "
-              "sys.exit(subprocess.run([sys.executable, '-c', 'pass']).returncode)")
+    script = (
+        "import subprocess, sys, time; time.sleep(1.0); "
+        "sys.exit(subprocess.run([sys.executable, '-c', 'pass']).returncode)"
+    )
     for active, expected_ok in ((None, True), (1, False)):
         job = WindowsJob(None if active is None else 512 * 1024 * 1024, active_processes=active)
         process = subprocess.Popen([sys.executable, "-c", script], stderr=subprocess.DEVNULL)
@@ -679,8 +715,9 @@ def test_a_stderr_flood_keeps_only_the_tail_and_reports_the_last_lines(codex_log
         server = AppServer([sys.executable, str(FAKE_CODEX), "stderrcrash"], tmp_path, HostRunner())
         await server.start()
         started = await server.request("thread/start", {})
-        await server.request("turn/start", {"threadId": started["thread"]["id"],
-                                            "input": [{"type": "text", "text": "go"}]}, timeout=20)
+        await server.request(
+            "turn/start", {"threadId": started["thread"]["id"], "input": [{"type": "text", "text": "go"}]}, timeout=20
+        )
         async for _ in server.notifications():  # until the server exits
             pass
         code, text = await server.exit_details()
@@ -696,14 +733,18 @@ def test_a_stderr_flood_keeps_only_the_tail_and_reports_the_last_lines(codex_log
 
 
 @pytest.mark.parametrize("command", ["/compact", "/review"])
-@pytest.mark.parametrize(("mode", "expected"), [
-    ("limit", EventType.LIMIT_REACHED),         # the code says it
-    ("reachedlimit", EventType.LIMIT_REACHED),  # the window snapshot says it
-    ("throttle", EventType.ERROR),              # rateLimitExceeded: a short throttle, no handoff
-    ("textlimit", EventType.ERROR),             # only the words say it
-])
-def test_commands_hand_off_on_the_same_limit_rule_as_turns(codex_log: CodexLog, tmp_path: Path, command: str, mode: str,
-                                                          expected: EventType) -> None:
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("limit", EventType.LIMIT_REACHED),  # the code says it
+        ("reachedlimit", EventType.LIMIT_REACHED),  # the window snapshot says it
+        ("throttle", EventType.ERROR),  # rateLimitExceeded: a short throttle, no handoff
+        ("textlimit", EventType.ERROR),  # only the words say it
+    ],
+)
+def test_commands_hand_off_on_the_same_limit_rule_as_turns(
+    codex_log: CodexLog, tmp_path: Path, command: str, mode: str, expected: EventType
+) -> None:
     adapter = codex_adapter(mode, tmp_path, native_session_id="thread-from-before")
     [events] = run_turns(adapter, lambda a: a.run_command(command))
     assert events[-1].type is expected, [(e.type, e.data) for e in events]

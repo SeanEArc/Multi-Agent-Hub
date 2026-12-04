@@ -23,19 +23,23 @@ import pytest
 from sqlalchemy.engine import Engine
 
 from app.main import create_app
-
 from support import document_samples as samples
 from support.documents import HubDoc, fingerprint, make_session, png_size, same_file
 from support.hub import TEST_TOKEN, fake_adapter_factory, make_client, opened_files
 
-pytestmark = pytest.mark.skipif(os.environ.get("HUB_LIVE_OFFICE") != "1", reason="set HUB_LIVE_OFFICE=1 to use real Office")
+pytestmark = pytest.mark.skipif(
+    os.environ.get("HUB_LIVE_OFFICE") != "1", reason="set HUB_LIVE_OFFICE=1 to use real Office"
+)
 
 
 def office_processes() -> set[tuple[int, str]]:
-    script = ("Get-CimInstance Win32_Process -Filter \"Name='WINWORD.EXE' or Name='EXCEL.EXE'\" | "
-              "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }")
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script], capture_output=True, text=True,
-                         timeout=60).stdout
+    script = (
+        "Get-CimInstance Win32_Process -Filter \"Name='WINWORD.EXE' or Name='EXCEL.EXE'\" | "
+        'ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'
+    )
+    out = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=60
+    ).stdout
     return {(int(pid), line) for pid, _, line in (row.partition("\t") for row in out.splitlines() if row.strip())}
 
 
@@ -58,10 +62,19 @@ def wait_for_office_to_close(seconds: float = 15) -> set:
 
 
 def test_real_office_is_found_and_nothing_is_left_running(engine: Engine, tmp_path: Path) -> None:
-    app = create_app(engine, fake_adapter_factory, token=TEST_TOKEN, worktrees_dir=tmp_path / "w",
-                     chats_dir=tmp_path / "c", codex_home=tmp_path / "h", skills_dir=tmp_path / "s",
-                     claude_home=tmp_path / "ch", discover_native=False, attachments_dir=tmp_path / "a",
-                     open_file=opened_files.append_call)
+    app = create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        worktrees_dir=tmp_path / "w",
+        chats_dir=tmp_path / "c",
+        codex_home=tmp_path / "h",
+        skills_dir=tmp_path / "s",
+        claude_home=tmp_path / "ch",
+        discover_native=False,
+        attachments_dir=tmp_path / "a",
+        open_file=opened_files.append_call,
+    )
     with make_client(app) as client:
         response = client.post("/api/office/check")
         assert response.status_code == 200, response.text
@@ -89,8 +102,9 @@ def test_word_pages_and_compare(hub_doc_exe: str, tmp_path: Path) -> None:  # no
 
     edited = tool.docx_replace(original, "report (edited).docx", samples.PLAIN_NUMBER, "150")
     assert edited.code == 0, edited
-    compared = tool.run("docx", "compare", original, edited.data["output"], "--author", "Claude",
-                        "--out", "report (changes).docx")
+    compared = tool.run(
+        "docx", "compare", original, edited.data["output"], "--author", "Claude", "--out", "report (changes).docx"
+    )
     assert compared.code == 0, compared
     output = Path(compared.data["output"])
     assert same_file(output, session.outputs / "report (changes).docx")

@@ -11,7 +11,6 @@ from app.main import create_app
 from app.model_list import CLAUDE_VERSIONS, is_unavailable_model_error, read_codex_models
 from app.models import AgentKind, AgentSession, Stint
 from app.orchestrator import AgentUnavailable
-
 from support.hub import TEST_TOKEN, make_client
 from support.paths import FAKE_CLAUDE
 from support.sessions import create, wait_until_idle
@@ -22,23 +21,35 @@ CHECK_MODES = {"claude-opus-4-6": "badmodel", "claude-haiku-4-5": "limit"}
 
 def write_codex_cache(codex_home: Path) -> None:
     codex_home.mkdir(parents=True, exist_ok=True)
-    (codex_home / "models_cache.json").write_text(json.dumps({
-        "fetched_at": "2026-11-11T00:00:00Z",
-        "identity": {"account": "not read"},
-        "models": [
-            {"slug": "gpt-b", "display_name": "GPT-B", "visibility": "list", "priority": 2},
-            {"slug": "gpt-hidden", "display_name": "Hidden", "visibility": "hide", "priority": 1},
-            {"slug": "gpt-a", "display_name": "GPT-A", "visibility": "list", "priority": 1},
-        ],
-    }), encoding="utf-8")
+    (codex_home / "models_cache.json").write_text(
+        json.dumps(
+            {
+                "fetched_at": "2026-11-11T00:00:00Z",
+                "identity": {"account": "not read"},
+                "models": [
+                    {"slug": "gpt-b", "display_name": "GPT-B", "visibility": "list", "priority": 2},
+                    {"slug": "gpt-hidden", "display_name": "Hidden", "visibility": "hide", "priority": 1},
+                    {"slug": "gpt-a", "display_name": "GPT-A", "visibility": "list", "priority": 1},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 def test_catalog_lists_claude_versions_and_builtin_codex(client: TestClient) -> None:
     body = client.get("/api/models").json()
     assert [m["id"] for m in body["claude"]] == [m for m, _ in CLAUDE_VERSIONS]
-    assert body["claude"][0] == {"id": "claude-fable-5-2", "label": "Fable 5.2", "group": "version",
-                                 "available": None, "note": None, "checked_at": None,
-                                 "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": None}
+    assert body["claude"][0] == {
+        "id": "claude-fable-5-2",
+        "label": "Fable 5.2",
+        "group": "version",
+        "available": None,
+        "note": None,
+        "checked_at": None,
+        "efforts": ["low", "medium", "high", "xhigh", "max"],
+        "default_effort": None,
+    }
     assert {m["group"] for m in body["claude"]} == {"version"}
     # The test app's Codex folder has no cache, so the built-in list is shown.
     assert body["codex_source"] == "builtin"
@@ -95,8 +106,9 @@ def check_factory(session: AgentSession, stint: Stint, cwd: Path) -> AgentAdapte
 
 
 def test_check_tries_every_model_and_records_results(engine: Engine, tmp_path: Path) -> None:
-    app = create_app(engine, check_factory, token=TEST_TOKEN, chats_dir=tmp_path / "chats",
-                     codex_home=tmp_path / "codex")
+    app = create_app(
+        engine, check_factory, token=TEST_TOKEN, chats_dir=tmp_path / "chats", codex_home=tmp_path / "codex"
+    )
     with make_client(app) as client:
         response = client.post("/api/models/check", json={"agent": "claude"})
         assert response.status_code == 200, response.text
@@ -115,7 +127,8 @@ def test_check_tries_every_model_and_records_results(engine: Engine, tmp_path: P
 
 def test_unavailable_model_wording() -> None:
     assert is_unavailable_model_error(
-        "There's an issue with the selected model (claude-x). It may not exist or you may not have access to it.")
+        "There's an issue with the selected model (claude-x). It may not exist or you may not have access to it."
+    )
     assert is_unavailable_model_error("The model `gpt-z` does not exist")
     assert is_unavailable_model_error("invalid model: foo")
     assert not is_unavailable_model_error("You've hit your limit")

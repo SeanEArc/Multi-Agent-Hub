@@ -5,7 +5,6 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
 from app.models import AgentKind, SessionEvent
-
 from support.sessions import create
 
 
@@ -22,10 +21,20 @@ def test_usage_is_latest_report_per_agent_across_sessions(client: TestClient, en
     second = create(client, tmp_path, "ok", agent="codex")
     window = {"five_hour": {"utilization": 0.1}}
     add_event(engine, first, AgentKind.CLAUDE, "rate_limit", {"status": "allowed", "windows": window})
-    add_event(engine, second, AgentKind.CODEX, "rate_limit",
-              {"status": "allowed", "windows": {"five_hour": {"utilization": 0.2}}, "plan_type": "plus"})
-    add_event(engine, second, AgentKind.CLAUDE, "limit_reached",
-              {"status": "rejected", "windows": {"five_hour": {"utilization": 1.0}}})
+    add_event(
+        engine,
+        second,
+        AgentKind.CODEX,
+        "rate_limit",
+        {"status": "allowed", "windows": {"five_hour": {"utilization": 0.2}}, "plan_type": "plus"},
+    )
+    add_event(
+        engine,
+        second,
+        AgentKind.CLAUDE,
+        "limit_reached",
+        {"status": "rejected", "windows": {"five_hour": {"utilization": 1.0}}},
+    )
     # A limit found only from error text has no windows, so the report before it still counts.
     add_event(engine, first, AgentKind.CODEX, "limit_reached", {"message": "You've hit your usage limit."})
 

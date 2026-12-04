@@ -1,11 +1,11 @@
 // Files agents wrote to the session's outputs folder (backend/app/files/outputs.py): a list in the side panel, and cards in
 // the transcript where each file was created or edited. Both have Preview, Open and Save as….
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { api, type OutputFile } from "../api";
 import { kindOf, sizeText, useApiBlob, useObjectUrl } from "../attachments";
 import type { OutputChange } from "../outputs";
 import { outputPreview, outputUrl, usePreview } from "../preview";
-import { VISUAL_BYTES, svgBlob, visualKind } from "../visuals";
+import { svgBlob, VISUAL_BYTES, visualKind } from "../visuals";
 import { BADGES } from "./Attachments";
 import { ViewableImage } from "./ImageViewer";
 import { SaveCopyDialog } from "./SaveCopyDialog";
@@ -39,7 +39,15 @@ export function useOutputList(sessionId: string, refreshKey: string): OutputFile
 }
 
 /** Gives the side panel and the transcript the session's files, and holds their Save as dialog. */
-export function OutputsProvider({ sessionId, files, children }: { sessionId: string; files: OutputFile[]; children: ReactNode }) {
+export function OutputsProvider({
+  sessionId,
+  files,
+  children,
+}: {
+  sessionId: string;
+  files: OutputFile[];
+  children: ReactNode;
+}) {
   const [saving, setSaving] = useState<OutputFile | null>(null);
   return (
     <OutputsContext.Provider value={{ sessionId, files, saveAs: setSaving }}>
@@ -107,7 +115,12 @@ export function ChatOutputs({ changes }: { changes: OutputChange[] }) {
         );
       })}
       {changes.length > CHAT_CARDS && (
-        <button type="button" className="button subtle chat-outputs-more" onClick={() => setAll(!all)} aria-expanded={all}>
+        <button
+          type="button"
+          className="button subtle chat-outputs-more"
+          onClick={() => setAll(!all)}
+          aria-expanded={all}
+        >
           {all ? "Show fewer" : `Show ${changes.length - CHAT_CARDS} more`}
         </button>
       )}
@@ -122,7 +135,10 @@ function OutputImage({ sessionId, file }: { sessionId: string; file: OutputFile 
   // Revision 9: an SVG drawing (Claude's) is an image too; the API sends it as a download, so it is typed here.
   const svg = visualKind(file.name) === "svg";
   // The time makes an overwritten picture load again; the backend ignores it.
-  const path = file.size > (svg ? VISUAL_BYTES : INLINE_IMAGE_BYTES) ? null : `${outputUrl(sessionId, file.name)}&v=${file.modified}`;
+  const path =
+    file.size > (svg ? VISUAL_BYTES : INLINE_IMAGE_BYTES)
+      ? null
+      : `${outputUrl(sessionId, file.name)}&v=${file.modified}`;
   const { blob } = useApiBlob(path);
   const url = useObjectUrl(useMemo(() => (blob && svg ? svgBlob(blob) : blob), [blob, svg]));
   if (!url) return null;
@@ -180,7 +196,12 @@ function OutputDetails({ file, change }: { file: OutputFile; change?: OutputChan
             Preview
           </button>
         )}
-        <button type="button" className="button subtle" onClick={() => void open()} title="Open with its app (scripts are shown in Explorer)">
+        <button
+          type="button"
+          className="button subtle"
+          onClick={() => void open()}
+          title="Open with its app (scripts are shown in Explorer)"
+        >
           Open
         </button>
         <button type="button" className="button subtle" onClick={() => saveAs(file)}>

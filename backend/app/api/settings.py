@@ -9,8 +9,17 @@ from sqlmodel import Session
 from app.config import get_settings as get_app_settings
 from app.db import get_session
 from app.mcp_tools import McpListError
-from app.models import (MCP_AGENTS, AgentKind, HubSettings, HubSettingsRead, McpToolList, default_access_level, load_hub_settings,
-                        load_mcp_tools, save_hub_settings)
+from app.models import (
+    MCP_AGENTS,
+    AgentKind,
+    HubSettings,
+    HubSettingsRead,
+    McpToolList,
+    default_access_level,
+    load_hub_settings,
+    load_mcp_tools,
+    save_hub_settings,
+)
 from app.orchestrator import AgentUnavailable, Orchestrator
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -50,5 +59,8 @@ async def refresh_mcp_tools(agent: AgentKind, request: Request) -> McpToolList:
 
 
 def _read(db: Session) -> HubSettingsRead:
-    return HubSettingsRead(**load_hub_settings(db).model_dump(), resolved_access_level=default_access_level(db),
-                           mcp_tools=load_mcp_tools(db))
+    return HubSettingsRead(
+        **load_hub_settings(db).model_dump(),
+        resolved_access_level=default_access_level(db),
+        mcp_tools=load_mcp_tools(db),
+    )

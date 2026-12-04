@@ -14,15 +14,20 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from app.models import (CODEX_BUILT_IN, CODEX_BUILT_IN_REASON, McpServerRow, McpToolList, McpToolRow, mcp_name_ok,
-                        mcp_name_problem)
+from app.models import (
+    CODEX_BUILT_IN,
+    CODEX_BUILT_IN_REASON,
+    McpServerRow,
+    McpToolList,
+    McpToolRow,
+    mcp_name_ok,
+    mcp_name_problem,
+)
 
 # Claude Code's spelling of a server name inside `mcp__<server>__<tool>`: each other character becomes `_`.
 CLAUDE_NAME_CHARS = re.compile(r"[^A-Za-z0-9_-]")
 MAX_TOOLS = 2000  # tools kept per server (Codex's ChatGPT connectors list ~310)
 NAME_LIMIT = 200  # characters kept of a server or tool name
-
-
 
 
 class McpListError(RuntimeError):
@@ -42,11 +47,17 @@ def tool_list(servers: Iterable[tuple[Any, Any, Iterable[Any]]]) -> McpToolList:
             if not isinstance(tool, str) or not tool:
                 continue
             tool_problem = mcp_name_problem(tool)
-            reason = (f"The server's name can't be allowed: {server_problem}." if server_problem
-                      else f"The tool's name can't be allowed: {tool_problem}." if tool_problem else None)
+            reason = (
+                f"The server's name can't be allowed: {server_problem}."
+                if server_problem
+                else f"The tool's name can't be allowed: {tool_problem}."
+                if tool_problem
+                else None
+            )
             tool_rows.append(McpToolRow(name=tool[:NAME_LIMIT], allowable=reason is None, reason=reason))
-        rows.append(McpServerRow(name=name[:NAME_LIMIT], status=status if isinstance(status, str) else None,
-                                 tools=tool_rows))
+        rows.append(
+            McpServerRow(name=name[:NAME_LIMIT], status=status if isinstance(status, str) else None, tools=tool_rows)
+        )
     return McpToolList(servers=rows)
 
 
@@ -55,9 +66,11 @@ def claude_status_list(response: dict[str, Any]) -> McpToolList:
     servers = response.get("mcpServers")
     if not isinstance(servers, list):
         raise McpListError("Claude didn't list its MCP servers")
-    return tool_list((s.get("name"), s.get("status"), [t.get("name") for t in s.get("tools") or []
-                                                      if isinstance(t, dict)])
-                     for s in servers if isinstance(s, dict))
+    return tool_list(
+        (s.get("name"), s.get("status"), [t.get("name") for t in s.get("tools") or [] if isinstance(t, dict)])
+        for s in servers
+        if isinstance(s, dict)
+    )
 
 
 def claude_init_list(init: dict[str, Any]) -> McpToolList | None:
@@ -75,18 +88,21 @@ def claude_init_list(init: dict[str, Any]) -> McpToolList | None:
         for name in sorted(names, key=len, reverse=True):
             prefix = f"mcp__{CLAUDE_NAME_CHARS.sub('_', name)}__"
             if tool.startswith(prefix) and len(tool) > len(prefix):
-                found[name].append(tool[len(prefix):])
+                found[name].append(tool[len(prefix) :])
                 break
-    return tool_list((s.get("name"), s.get("status"), found.get(s.get("name"), []))
-                     for s in servers if isinstance(s, dict))
+    return tool_list(
+        (s.get("name"), s.get("status"), found.get(s.get("name"), [])) for s in servers if isinstance(s, dict)
+    )
 
 
 def codex_status_list(pages: Sequence[list[Any]]) -> McpToolList:
     """Codex's `mcpServerStatus/list` pages (`data: [{name, authStatus, tools: {<name>: {...}}, ...}]`). Codex's
     built-in servers are listed, but their tools can't be allowed (`CODEX_BUILT_IN`)."""
     servers = [s for page in pages for s in page if isinstance(s, dict)]
-    found = tool_list((s.get("name"), s.get("authStatus"), list(s.get("tools") or {}) if isinstance(
-        s.get("tools"), dict) else []) for s in servers)
+    found = tool_list(
+        (s.get("name"), s.get("authStatus"), list(s.get("tools") or {}) if isinstance(s.get("tools"), dict) else [])
+        for s in servers
+    )
     for server in found.servers:
         if server.name in CODEX_BUILT_IN:
             for tool in server.tools:

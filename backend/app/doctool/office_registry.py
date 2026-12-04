@@ -134,11 +134,14 @@ def reap(where: Path | None = None, is_automation=None) -> list[int]:
             data = json.loads(raw.decode("utf-8"))
             owner, owner_created = data["owner"], data["owner_created"]
             entries = list(data["office"])
-        except (ValueError, KeyError, TypeError):
+        except ValueError, KeyError, TypeError:
             _unlink(record)  # garbled: nothing in it can be trusted
             continue
-        owner_running = (_alive(owner, owner_created) if owner_created is not None
-                         else isinstance(owner, int) and winproc.creation_time(owner) is not None)
+        owner_running = (
+            _alive(owner, owner_created)
+            if owner_created is not None
+            else isinstance(owner, int) and winproc.creation_time(owner) is not None
+        )
         if owner_running:
             continue  # its run is still going (or still cleaning up)
         for entry in entries:

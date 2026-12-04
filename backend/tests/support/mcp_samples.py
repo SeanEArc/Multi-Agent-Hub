@@ -23,27 +23,47 @@ SENTINEL_URL = "SENTINEL-ORIGIN-3b8e"
 SENTINEL_HEADER = "SENTINEL-HEADER-e2b9"
 SENTINEL_DESCRIPTION = "SENTINEL-DESC-a1f4"
 SENTINEL_SCHEMA = "SENTINEL-SCHEMA-0c6d"
-SENTINELS = (SENTINEL_COMMAND, SENTINEL_ARG, SENTINEL_ENV, SENTINEL_URL, SENTINEL_HEADER, SENTINEL_DESCRIPTION,
-             SENTINEL_SCHEMA)
+SENTINELS = (
+    SENTINEL_COMMAND,
+    SENTINEL_ARG,
+    SENTINEL_ENV,
+    SENTINEL_URL,
+    SENTINEL_HEADER,
+    SENTINEL_DESCRIPTION,
+    SENTINEL_SCHEMA,
+)
 
 NAME_PATTERN = r"^[A-Za-z0-9_-]+$"  # spec decision 1: only such server and tool names can be allowed
 
 
 # --- Images -------------------------------------------------------------------------------------------------------
 
+
 def png(width: int = 4, height: int = 4, rgb: tuple[int, int, int] = (255, 0, 0)) -> bytes:
     """A small valid PNG filled with one color (the probe's server returns a 4x4 red one)."""
+
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
     rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
 
 
-JPEG = (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
-        + b"\xff\xdb\x00\x43\x00" + bytes(range(64)) + b"\xff\xd9")
-GIF = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00"
-       b",\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+JPEG = (
+    b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    + b"\xff\xdb\x00\x43\x00"
+    + bytes(range(64))
+    + b"\xff\xd9"
+)
+GIF = (
+    b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00"
+    b",\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"
+)
 _VP8L = b"\x2f\x00\x00\x00\x00\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
 WEBP = b"RIFF" + struct.pack("<I", 4 + 8 + len(_VP8L)) + b"WEBP" + b"VP8L" + struct.pack("<I", len(_VP8L)) + _VP8L
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><script>alert(1)</script></svg>'
@@ -135,21 +155,35 @@ def default_kinds(tool: str) -> list[str]:
 
 # --- Server lists -------------------------------------------------------------------------------------------------
 
+
 def _stdio_config(server: str) -> dict:
-    return {"type": "stdio", "command": f"C:/made-up/{SENTINEL_COMMAND}/python.exe",
-            "args": ["-I", f"C:/made-up/{server}.py", "--token", SENTINEL_ARG], "env": {"IMG_API_KEY": SENTINEL_ENV}}
+    return {
+        "type": "stdio",
+        "command": f"C:/made-up/{SENTINEL_COMMAND}/python.exe",
+        "args": ["-I", f"C:/made-up/{server}.py", "--token", SENTINEL_ARG],
+        "env": {"IMG_API_KEY": SENTINEL_ENV},
+    }
 
 
 def _http_config() -> dict:
-    return {"type": "http", "url": f"https://{SENTINEL_URL}.example/mcp",
-            "headers": {"Authorization": f"Bearer {SENTINEL_HEADER}"}}
+    return {
+        "type": "http",
+        "url": f"https://{SENTINEL_URL}.example/mcp",
+        "headers": {"Authorization": f"Bearer {SENTINEL_HEADER}"},
+    }
 
 
 def _claude_server(name: str, status: str, tools: list[str], http: bool = False) -> dict:
-    return {"name": name, "status": status, "serverInfo": {"name": name, "version": "1"} if status == "connected" else None,
-            "config": _http_config() if http else _stdio_config(name), "transport": "http" if http else "stdio",
-            "scope": "dynamic", "source": "plugin" if name.startswith("plugin:") else "dynamic",
-            "tools": [{"name": t, "annotations": {"title": SENTINEL_DESCRIPTION}} for t in tools]}
+    return {
+        "name": name,
+        "status": status,
+        "serverInfo": {"name": name, "version": "1"} if status == "connected" else None,
+        "config": _http_config() if http else _stdio_config(name),
+        "transport": "http" if http else "stdio",
+        "scope": "dynamic",
+        "source": "plugin" if name.startswith("plugin:") else "dynamic",
+        "tools": [{"name": t, "annotations": {"title": SENTINEL_DESCRIPTION}} for t in tools],
+    }
 
 
 # Claude Code's `control_request {subtype: mcp_status}` reply body (`response.mcpServers`), with FAKE_CLAUDE_MCP=probe.
@@ -165,36 +199,52 @@ CLAUDE_STATUS_DEFAULT = [_claude_server("fake-mcp", "connected", [])]
 
 # What `system/init` lists with FAKE_CLAUDE_MCP=probe: `mcp_servers` [{name, status, source}] for every server and
 # `tools` with the full names of connected servers' tools (probe check 1).
-CLAUDE_INIT_SERVERS_PROBE = [{"name": s["name"], "status": s["status"], "source": s["source"]}
-                             for s in CLAUDE_STATUS_PROBE if s["name"] != "my.dotted"]
+CLAUDE_INIT_SERVERS_PROBE = [
+    {"name": s["name"], "status": s["status"], "source": s["source"]}
+    for s in CLAUDE_STATUS_PROBE
+    if s["name"] != "my.dotted"
+]
 CLAUDE_INIT_TOOLS_PROBE = ["mcp__img__make_image", "mcp__img__other_tool", "mcp__docs__fetch"]
 
 
 def _codex_tools(names: list[str]) -> dict:
-    return {n: {"name": n, "description": f"{SENTINEL_DESCRIPTION} {n}",
-                "inputSchema": {"type": "object", "properties": {"q": {"type": "string",
-                                                                       "description": SENTINEL_SCHEMA}}}}
-            for n in names}
+    return {
+        n: {
+            "name": n,
+            "description": f"{SENTINEL_DESCRIPTION} {n}",
+            "inputSchema": {"type": "object", "properties": {"q": {"type": "string", "description": SENTINEL_SCHEMA}}},
+        }
+        for n in names
+    }
 
 
 def _codex_server(name: str, tools: list[str], auth: str = "unsupported", origin: bool = False) -> dict:
-    return {"name": name, "runtimeStatus": None, "pluginId": None,
-            "httpOrigin": f"https://{SENTINEL_URL}.example" if origin else None,
-            "serverInfo": {"name": name, "title": None, "version": "0.1.0", "description": SENTINEL_DESCRIPTION},
-            "serverCapabilities": {"tools": {"listChanged": False}},
-            "toolListMeta": {"openai/apps": [{"connectorId": f"connector_{SENTINEL_HEADER}"}]} if origin else None,
-            "tools": _codex_tools(tools), "toolsError": None, "resources": [], "resourceTemplates": [],
-            "authStatus": auth}
+    return {
+        "name": name,
+        "runtimeStatus": None,
+        "pluginId": None,
+        "httpOrigin": f"https://{SENTINEL_URL}.example" if origin else None,
+        "serverInfo": {"name": name, "title": None, "version": "0.1.0", "description": SENTINEL_DESCRIPTION},
+        "serverCapabilities": {"tools": {"listChanged": False}},
+        "toolListMeta": {"openai/apps": [{"connectorId": f"connector_{SENTINEL_HEADER}"}]} if origin else None,
+        "tools": _codex_tools(tools),
+        "toolsError": None,
+        "resources": [],
+        "resourceTemplates": [],
+        "authStatus": auth,
+    }
 
 
 CODEX_APPS_TOOLS = [f"connector_tool_{i:03d}" for i in range(310)]  # ChatGPT connectors (~310 in the probe)
 # `mcpServerStatus/list` with FAKE_CODEX_MCP=probe: two pages (`nextCursor`), built-in servers first as in the probe.
 CODEX_PAGES_PROBE = [
     [_codex_server("codex_app", []), _codex_server("codex_apps", CODEX_APPS_TOOLS, "bearerToken", origin=True)],
-    [_codex_server("cua_repl", ["click", "type_text", "screenshot"]),
-     _codex_server("node_repl", ["eval", "reset", "load", "inspect"]),
-     _codex_server("img", ["make_image", "other_tool"]),
-     _codex_server("my.dotted", ["make_image"]),
-     _codex_server("docs", ["fetch", "search.query"], "notLoggedIn")],
+    [
+        _codex_server("cua_repl", ["click", "type_text", "screenshot"]),
+        _codex_server("node_repl", ["eval", "reset", "load", "inspect"]),
+        _codex_server("img", ["make_image", "other_tool"]),
+        _codex_server("my.dotted", ["make_image"]),
+        _codex_server("docs", ["fetch", "search.query"], "notLoggedIn"),
+    ],
 ]
 CODEX_CURSOR = "cursor-page-2"

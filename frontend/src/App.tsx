@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type AgentSession, type HubSettings, type ProgressLayout } from "./api";
+import { type AgentSession, api, type HubSettings, type ProgressLayout } from "./api";
+import { BackendBanner } from "./components/BackendBanner";
 import { Dashboard } from "./components/Dashboard";
 import { NewChatView } from "./components/NewChatView";
 import { SessionView } from "./components/SessionView";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { SkillsDialog } from "./components/SkillsDialog";
 import { Sidebar } from "./components/Sidebar";
-import { BackendBanner } from "./components/BackendBanner";
+import { SkillsDialog } from "./components/SkillsDialog";
 import { inDesktopApp } from "./connection";
 import { useApprovalAlerts } from "./notify";
 

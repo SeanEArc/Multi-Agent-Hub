@@ -25,15 +25,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 
+from app.adapters.base import EventType
 from app.adapters.claude import ClaudeAdapter
 from app.adapters.codex import CodexAdapter
-from app.adapters.base import EventType
-from app.files.attachments import AttachmentStore, make_read_only
 from app.doctool import cli, winproc
 from app.doctool.contract import STAGING_PREFIX, Failed, Refused
 from app.doctool.outputs import OutputsFolder, Staging
+from app.files.attachments import AttachmentStore, make_read_only
 from app.files.documents import CLAUDE_RULES, DocumentAccess
-
 from support import document_samples as samples
 from support.attachments import upload
 from support.codex import echo as codex_turn_echo, run_turns
@@ -57,7 +56,7 @@ windows_only = pytest.mark.skipif(not WINDOWS, reason="Windows file locks, junct
 
 
 def staging_dirs(folder: Path) -> list[Path]:
-    return [p for p in folder.rglob(f"{STAGING_PREFIX}*")] if folder.exists() else []
+    return list(folder.rglob(f"{STAGING_PREFIX}*")) if folder.exists() else []
 
 
 def files_in(folder: Path) -> list[Path]:
@@ -68,7 +67,7 @@ def files_in(folder: Path) -> list[Path]:
 
 # A stand-in for hub-doc's child (`python -m app.doctool --hub-doc-child`): it reads the same request, starts writing
 # the staged output the parent named, and then dies or misbehaves the ways a real child can.
-CHILD = r'''
+CHILD = r"""
 import ctypes, json, os, sys, time
 mode = sys.argv[1]
 request = json.loads(sys.stdin.buffer.read())
@@ -91,7 +90,7 @@ if mode == "ok-no-file":
     sys.exit(0)
 if mode == "hang":
     time.sleep(120)
-'''
+"""
 
 
 @pytest.fixture
@@ -105,8 +104,9 @@ def child_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return use
 
 
-def run_main(argv: list[str], outputs: Path | None, monkeypatch: pytest.MonkeyPatch,
-             capsys: pytest.CaptureFixture[str]) -> tuple[int, dict]:
+def run_main(
+    argv: list[str], outputs: Path | None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> tuple[int, dict]:
     """hub-doc's entry point in this process: (exit code, the one JSON object it printed)."""
     if outputs is None:
         monkeypatch.delenv("HUB_DOC_OUTPUTS", raising=False)
@@ -138,20 +138,25 @@ def outputs(tmp_path: Path) -> Path:
     return folder
 
 
-@pytest.mark.parametrize("mode, message", [
-    ("out-of-memory", "too large"),
-    ("crash", "stopped unexpectedly"),
-    ("garbage", "stopped unexpectedly"),
-    ("ok-no-file", "didn't write the file"),
-])
-def test_a_child_that_dies_mid_write_leaves_no_file(child_stub, workbook: Path, outputs: Path, mode: str,
-                                                    message: str, monkeypatch, capsys) -> None:
+@pytest.mark.parametrize(
+    "mode, message",
+    [
+        ("out-of-memory", "too large"),
+        ("crash", "stopped unexpectedly"),
+        ("garbage", "stopped unexpectedly"),
+        ("ok-no-file", "didn't write the file"),
+    ],
+)
+def test_a_child_that_dies_mid_write_leaves_no_file(
+    child_stub, workbook: Path, outputs: Path, mode: str, message: str, monkeypatch, capsys
+) -> None:
     """The child is where documents are opened, so it is what dies (out of memory under its cap, a crash, a garbled
     reply). Whatever it wrote stays in the staging folder: no partial file reaches outputs, the staging folder is
     removed, and the agent gets one JSON error with exit code 2."""
     child_stub(mode)
-    code, reply = run_main(["xlsx", "edit", str(workbook), "--set", "Sales!B2=5", "--out", "fixed.xlsx"], outputs,
-                           monkeypatch, capsys)
+    code, reply = run_main(
+        ["xlsx", "edit", str(workbook), "--set", "Sales!B2=5", "--out", "fixed.xlsx"], outputs, monkeypatch, capsys
+    )
     assert code == 2 and reply["ok"] is False and message in reply["error"], reply
     assert files_in(outputs) == [] and staging_dirs(outputs) == []
 
@@ -165,8 +170,9 @@ def test_out_of_memory_is_recognised_by_its_exit_code_alone(child_stub, workbook
         cli.run_child({"command": {}}, 256 * 1024**2, timeout=60)
 
 
-def test_a_timed_out_child_and_its_interpreter_are_killed(child_stub, workbook: Path, outputs: Path,
-                                                         monkeypatch, capsys) -> None:
+def test_a_timed_out_child_and_its_interpreter_are_killed(
+    child_stub, workbook: Path, outputs: Path, monkeypatch, capsys
+) -> None:
     """A stuck job is stopped at the time limit: exit 2 and JSON, nothing in outputs, and no process left behind
     (in a venv `python.exe` is a launcher whose child is the real interpreter; both must go)."""
     marker = f"hub-doc-timeout-{uuid.uuid4().hex}"
@@ -192,8 +198,9 @@ def test_a_timed_out_child_and_its_interpreter_are_killed(child_stub, workbook: 
         assert left == [], "a timed-out hub-doc child was left running"
 
 
-def test_the_parent_failing_to_start_its_child_is_a_json_error(workbook: Path, outputs: Path, tmp_path: Path,
-                                                             monkeypatch, capsys) -> None:
+def test_the_parent_failing_to_start_its_child_is_a_json_error(
+    workbook: Path, outputs: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
     """The parent's own failure (its child program missing, as in a broken install) is still one JSON object with
     exit code 2, and the staging folder it made is removed."""
     monkeypatch.setattr(cli, "child_command", lambda: [str(tmp_path / "missing" / "hub-doc.exe")])
@@ -204,13 +211,28 @@ def test_the_parent_failing_to_start_its_child_is_a_json_error(workbook: Path, o
     assert code == 2 and reply["ok"] is False
 
 
-@pytest.mark.parametrize("name", ["a?.xlsx", "a*.xlsx", "a<b>.xlsx", 'say "hi".xlsx', "a|b.xlsx", "NUL.xlsx",
-                                  "CON.xlsx", "sub/COM1.xlsx", "tab\there.xlsx", "x.xlsx:stream"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a?.xlsx",
+        "a*.xlsx",
+        "a<b>.xlsx",
+        'say "hi".xlsx',
+        "a|b.xlsx",
+        "NUL.xlsx",
+        "CON.xlsx",
+        "sub/COM1.xlsx",
+        "tab\there.xlsx",
+        "x.xlsx:stream",
+    ],
+)
 @windows_only
-def test_names_windows_cant_create_are_refused_before_any_work(workbook: Path, outputs: Path, name: str,
-                                                               monkeypatch) -> None:
+def test_names_windows_cant_create_are_refused_before_any_work(
+    workbook: Path, outputs: Path, name: str, monkeypatch
+) -> None:
     """Invalid characters failed only at the final rename, after the work (an unexplained OSError), and device names
     such as NUL.xlsx open the device on Windows 10 and Server 2022 (CI). Both are refused up front now."""
+
     def never(*args, **kwargs):
         raise AssertionError("the child ran for a name that can't be written")
 
@@ -225,8 +247,13 @@ def test_names_windows_cant_create_are_refused_before_any_work(workbook: Path, o
 @windows_only
 def test_unusual_but_valid_names_still_work(outputs: Path) -> None:
     folder = OutputsFolder(str(outputs))
-    for name in ["résumé – O'Brien (edited).xlsx", "日本語 😀.xlsx", "a.b.c.xlsx", "sub/deeper/x.xlsx",
-                 "[draft] #1 & more; ok!.xlsx"]:
+    for name in [
+        "résumé – O'Brien (edited).xlsx",
+        "日本語 😀.xlsx",
+        "a.b.c.xlsx",
+        "sub/deeper/x.xlsx",
+        "[draft] #1 & more; ok!.xlsx",
+    ]:
         assert folder.target(name, "x.xlsx", [], (".xlsx",)).name == Path(name).name
 
 
@@ -261,16 +288,16 @@ def _set_b2(reply_value: int) -> list[str]:
 
 
 @windows_only
-def test_concurrent_runs_writing_one_name_leave_one_whole_file(hub_doc_exe: str, workbook: Path,
-                                                              outputs: Path) -> None:
+def test_concurrent_runs_writing_one_name_leave_one_whole_file(hub_doc_exe: str, workbook: Path, outputs: Path) -> None:
     """Two agents (or one agent's parallel tool calls) writing the same output name at once: each run stages its own
     file and renames it into place, so the result is one complete workbook from one of the runs, never a mix; a run
     that loses the race gets a JSON reply, not a crash; no staging folder is left."""
     tool = HubDoc(hub_doc_exe, outputs)
     values = [11, 22, 33, 44]
     with ThreadPoolExecutor(len(values)) as pool:
-        replies = list(pool.map(lambda v: (v, tool.run("xlsx", "edit", workbook, "--out", "same.xlsx", *_set_b2(v))),
-                                values))
+        replies = list(
+            pool.map(lambda v: (v, tool.run("xlsx", "edit", workbook, "--out", "same.xlsx", *_set_b2(v))), values)
+        )
     ok = [value for value, reply in replies if reply.code == 0]
     assert ok, replies
     assert all(reply.code in (0, 1) for _, reply in replies), replies  # 1: replaced while another run held it
@@ -350,7 +377,7 @@ def test_a_path_longer_than_260_characters(hub_doc_exe: str, tmp_path: Path) -> 
             assert Path("\\\\?\\" + reply.data["output"]).is_file()
         else:
             assert reply.code in (1, 2), reply
-            leftover = [name for name in os.listdir(verbatim + "\\outputs")]
+            leftover = list(os.listdir(verbatim + "\\outputs"))
             assert leftover == [], leftover
     finally:
         shutil.rmtree("\\\\?\\" + str(tmp_path / "a-rather-long-folder-name-for-depth"), ignore_errors=True)
@@ -359,13 +386,13 @@ def test_a_path_longer_than_260_characters(hub_doc_exe: str, tmp_path: Path) -> 
 # --- Office ------------------------------------------------------------------------------------------------------
 
 # A stand-in Office check that records each start (its PID) and then answers or hangs.
-CHECK = r'''
+CHECK = r"""
 import json, os, sys, time
 with open(sys.argv[1], "a") as pids:
     pids.write(f"{os.getpid()}\n")
 time.sleep(float(sys.argv[2]))
 print(json.dumps({"ok": True, "word": True, "excel": True, "version": "16.0"}), flush=True)
-'''
+"""
 
 
 def recording_check(tmp_path: Path, seconds: float) -> tuple[list[str], Path]:
@@ -413,7 +440,7 @@ def test_repeated_stuck_checks_leave_no_processes(engine: Engine, tmp_path: Path
             done = threading.Event()
             answers: list[dict] = []
 
-            def ask() -> None:
+            def ask(answers: list[dict] = answers, done: threading.Event = done) -> None:
                 answers.append(client.post("/api/office/check").json())
                 done.set()
 
@@ -448,7 +475,8 @@ def test_word_the_user_opens_during_a_check_survives(engine: Engine, tmp_path: P
     themselves while the check runs (no -Embedding) is never touched; the automation instance is."""
     pid_file = tmp_path / "started.txt"
     script = tmp_path / "check_with_users_word.py"
-    script.write_text(r'''
+    script.write_text(
+        r"""
 import json, subprocess, sys
 office, pid_file = sys.argv[1], sys.argv[2]
 flags = 0x00000008 | 0x00000200  # detached, its own group: not a child DCOM-style
@@ -465,11 +493,14 @@ for args in ([], ["/Automation", "-Embedding"]):
     started.append(p.pid)
 open(pid_file, "w").write(" ".join(map(str, started)))
 print(json.dumps({"ok": True, "word": True, "excel": False, "version": "16.0"}), flush=True)
-''', encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
     users = automation = None
     try:
-        with _client(office_app(engine, tmp_path, [sys.executable, str(script), str(office_fakes), str(pid_file)],
-                                timeout=10)) as client:
+        with _client(
+            office_app(engine, tmp_path, [sys.executable, str(script), str(office_fakes), str(pid_file)], timeout=10)
+        ) as client:
             wait_until(lambda: client.get("/api/office").json()["status"] == "found")
             users, automation = pids(pid_file)
             wait_until(lambda: not alive(automation), timeout=10)
@@ -531,12 +562,12 @@ def test_hub_doc_goes_first_on_path_and_the_users_path_is_kept(wired: WiredHub) 
     assert rest == users_path
 
 
-@pytest.mark.parametrize("folder", ["Sean O'Brien", "Jürgen – Résumé", "space and 😀 emoji", "a\"quote"])
+@pytest.mark.parametrize("folder", ["Sean O'Brien", "Jürgen – Résumé", "space and 😀 emoji", 'a"quote'])
 def test_codex_accepts_the_writable_root_for_any_folder_name(tmp_path: Path, folder: str) -> None:
     """Any folder name reaches Codex exactly as the outputs root (quotes, accents, an emoji outside the BMP), on new
     and resumed turns. Under `codex exec` this was a TOML `-c` override that broke on emoji; revision 11 part A sends
     it as JSON in each turn's `sandboxPolicy`, and the cwd and instructions carry the same characters."""
-    if folder == "a\"quote" and WINDOWS:
+    if folder == 'a"quote' and WINDOWS:
         pytest.skip("Windows folder names can't hold a double quote")
     outputs = tmp_path / folder / "attachments" / uuid.uuid4().hex / "outputs"
     outputs.mkdir(parents=True)
@@ -570,7 +601,7 @@ def test_codex_commands_get_the_same_environment_as_turns(tmp_path: Path) -> Non
     adapter.documents = DocumentAccess(outputs=outputs, bin_dir=tmp_path / "bin")
 
     async def go() -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(RuntimeError, match="stop here"):
             async for _ in adapter.run_command("/status"):
                 pass
 
@@ -659,8 +690,11 @@ def test_save_as_cant_reach_the_attachments_folder_by_another_spelling(client: T
     (outputs / "report.txt").write_text("x", encoding="utf-8")
     session_folder = Path(note["path"]).parent.parent
     api = OutputsApi(client, session_id)
-    for destination in ["\\\\?\\" + str(session_folder / "copy.txt"), str(session_folder / "copy.txt").upper(),
-                        "\\\\?\\" + str(Path(note["path"]).parent / "notes.txt")]:
+    for destination in [
+        "\\\\?\\" + str(session_folder / "copy.txt"),
+        str(session_folder / "copy.txt").upper(),
+        "\\\\?\\" + str(Path(note["path"]).parent / "notes.txt"),
+    ]:
         response = api.save("report.txt", Path(destination))
         assert response.status_code in (400, 403), (destination, response.text)
     assert not (session_folder / "copy.txt").exists()
@@ -673,15 +707,32 @@ def test_save_as_refuses_devices_and_streams(client: TestClient, tmp_path: Path,
     session_id, _, outputs = make_chat_with_original(client)
     (outputs / "report.txt").write_text("x", encoding="utf-8")
     destination = name if name.startswith("\\\\") else str(tmp_path / name)
-    response = client.post(f"/api/sessions/{session_id}/outputs/save",
-                           json={"name": "report.txt", "destination": destination})
+    response = client.post(
+        f"/api/sessions/{session_id}/outputs/save", json={"name": "report.txt", "destination": destination}
+    )
     assert response.status_code == 400, response.text
     assert list(tmp_path.glob("copy.txt")) == []
 
 
-@pytest.mark.parametrize("name", ["fix.ps1", "run.bat", "run.cmd", "macro.vbs", "tool.js", "setup.exe", "go.lnk",
-                                  "site.url", "app.hta", "report.docx.exe", "macros.xlsm", "letter.docm",
-                                  "page.html", "notes.txt:payload.ps1"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "fix.ps1",
+        "run.bat",
+        "run.cmd",
+        "macro.vbs",
+        "tool.js",
+        "setup.exe",
+        "go.lnk",
+        "site.url",
+        "app.hta",
+        "report.docx.exe",
+        "macros.xlsm",
+        "letter.docm",
+        "page.html",
+        "notes.txt:payload.ps1",
+    ],
+)
 @windows_only
 def test_open_never_runs_scripts_or_programs(client: TestClient, name: str) -> None:
     session_id, _, outputs = make_chat_with_original(client)
@@ -762,8 +813,13 @@ def test_the_sweep_knows_both_folder_names(tmp_path: Path) -> None:
     doesn't count as content), keeps live sessions' folders in either spelling, and never removes one with files."""
     store = AttachmentStore(tmp_path)
     live_old, live_new, gone_old, gone_new, gone_full = (uuid.uuid4() for _ in range(5))
-    for folder in (tmp_path / str(live_old), tmp_path / live_new.hex, tmp_path / str(gone_old),
-                   tmp_path / gone_new.hex, tmp_path / str(gone_full)):
+    for folder in (
+        tmp_path / str(live_old),
+        tmp_path / live_new.hex,
+        tmp_path / str(gone_old),
+        tmp_path / gone_new.hex,
+        tmp_path / str(gone_full),
+    ):
         (folder / "outputs").mkdir(parents=True)
     (tmp_path / str(gone_full) / "outputs" / "result.docx").write_bytes(b"PK")
     store.sweep_unsent(known_sessions={live_old.hex, live_new.hex})

@@ -99,12 +99,12 @@ import os
 import re
 import shutil
 import struct
-import zlib
 import subprocess
 import sys
 import time
 import tomllib
 import uuid
+import zlib
 from pathlib import Path
 
 import mcp_samples
@@ -117,10 +117,22 @@ REROUTED_MODEL = "gpt-6.1-sol-safe"
 LIMIT_TEXT = "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), or try again at 3:00 PM."
 # Each model call's `last` usage; a turn makes two calls (the real server reports after every call).
 CALLS = [
-    {"totalTokens": 16000, "inputTokens": 15900, "cachedInputTokens": 12000, "cacheWriteInputTokens": 0,
-     "outputTokens": 100, "reasoningOutputTokens": 20},
-    {"totalTokens": 16844, "inputTokens": 16700, "cachedInputTokens": 15000, "cacheWriteInputTokens": 0,
-     "outputTokens": 144, "reasoningOutputTokens": 30},
+    {
+        "totalTokens": 16000,
+        "inputTokens": 15900,
+        "cachedInputTokens": 12000,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 100,
+        "reasoningOutputTokens": 20,
+    },
+    {
+        "totalTokens": 16844,
+        "inputTokens": 16700,
+        "cachedInputTokens": 15000,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 144,
+        "reasoningOutputTokens": 30,
+    },
 ]
 CONTEXT_WINDOW = 258400
 SANDBOX_TYPES = {"workspaceWrite", "readOnly", "dangerFullAccess", "externalSandbox"}
@@ -207,23 +219,46 @@ waiting_turn: dict | None = None  # the `requests` mode turn, finished once ever
 
 
 def rate_limits(reached: bool = False) -> dict:
-    return {"limitId": "codex", "limitName": None, "normalModelSlug": None,
-            "primary": {"usedPercent": 100 if reached else 25, "windowDurationMins": 300, "resetsAt": 4102444800},
-            "secondary": {"usedPercent": 12, "windowDurationMins": 10080, "resetsAt": 4102444800},
-            "credits": {"hasCredits": False, "unlimited": False, "balance": "0"}, "individualLimit": None,
-            "spendControlReached": False, "planType": "plus",
-            "rateLimitReachedType": "rate_limit_reached" if reached else None}
+    return {
+        "limitId": "codex",
+        "limitName": None,
+        "normalModelSlug": None,
+        "primary": {"usedPercent": 100 if reached else 25, "windowDurationMins": 300, "resetsAt": 4102444800},
+        "secondary": {"usedPercent": 12, "windowDurationMins": 10080, "resetsAt": 4102444800},
+        "credits": {"hasCredits": False, "unlimited": False, "balance": "0"},
+        "individualLimit": None,
+        "spendControlReached": False,
+        "planType": "plus",
+        "rateLimitReachedType": "rate_limit_reached" if reached else None,
+    }
 
 
 def thread_reply(thread_id: str, params: dict) -> dict:
     model = params.get("model") or DEFAULT_MODEL
-    return {"thread": {"id": thread_id, "sessionId": thread_id, "ephemeral": bool(params.get("ephemeral")),
-                       "preview": "", "status": {"type": "idle"}, "model": model, "reasoningEffort": "medium",
-                       "cwd": params.get("cwd") or os.getcwd()},
-            "model": model, "modelProvider": "openai", "reasoningEffort": "medium",
-            "cwd": params.get("cwd") or os.getcwd(), "approvalPolicy": params.get("approvalPolicy") or "on-request",
-            "sandbox": {"type": "workspaceWrite", "writableRoots": [], "networkAccess": False,
-                        "excludeTmpdirEnvVar": False, "excludeSlashTmp": False}}
+    return {
+        "thread": {
+            "id": thread_id,
+            "sessionId": thread_id,
+            "ephemeral": bool(params.get("ephemeral")),
+            "preview": "",
+            "status": {"type": "idle"},
+            "model": model,
+            "reasoningEffort": "medium",
+            "cwd": params.get("cwd") or os.getcwd(),
+        },
+        "model": model,
+        "modelProvider": "openai",
+        "reasoningEffort": "medium",
+        "cwd": params.get("cwd") or os.getcwd(),
+        "approvalPolicy": params.get("approvalPolicy") or "on-request",
+        "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": False,
+            "excludeTmpdirEnvVar": False,
+            "excludeSlashTmp": False,
+        },
+    }
 
 
 def check_thread_params(params: dict) -> str | None:
@@ -268,8 +303,14 @@ def check_turn_params(params: dict) -> str | None:
 
 def item(thread: str, turn: str, body: dict, started: bool = True, completed: bool = True) -> None:
     if started:
-        notify("item/started", {"threadId": thread, "turnId": turn, "item": {**body, "status": "inProgress"}
-                                if "status" in body else body})
+        notify(
+            "item/started",
+            {
+                "threadId": thread,
+                "turnId": turn,
+                "item": {**body, "status": "inProgress"} if "status" in body else body,
+            },
+        )
     if completed:
         notify("item/completed", {"threadId": thread, "turnId": turn, "item": body})
 
@@ -279,15 +320,23 @@ def usage(thread: str, turn: str) -> None:
     for last in CALLS:
         total = state["total"]
         state["total"] = {key: total.get(key, 0) + value for key, value in last.items()}
-        notify("thread/tokenUsage/updated", {"threadId": thread, "turnId": turn, "tokenUsage": {
-            "total": state["total"], "last": last, "modelContextWindow": CONTEXT_WINDOW}})
+        notify(
+            "thread/tokenUsage/updated",
+            {
+                "threadId": thread,
+                "turnId": turn,
+                "tokenUsage": {"total": state["total"], "last": last, "modelContextWindow": CONTEXT_WINDOW},
+            },
+        )
         notify("account/rateLimits/updated", {"rateLimits": rate_limits(reached=mode == "limit")})
 
 
 def completed(thread: str, turn: str, status: str = "completed", error: dict | None = None) -> None:
     turns.pop(turn, None)
-    notify("turn/completed", {"threadId": thread, "turn": {"id": turn, "items": [], "status": status,
-                                                          "error": error, "durationMs": 5}})
+    notify(
+        "turn/completed",
+        {"threadId": thread, "turn": {"id": turn, "items": [], "status": status, "error": error, "durationMs": 5}},
+    )
 
 
 def failure(thread: str, turn: str, message: str, code) -> None:
@@ -300,23 +349,35 @@ def echo(thread: str, params: dict, extra: dict | None = None) -> str:
     texts = [i["text"] for i in params["input"] if i.get("type") == "text"]
     images = [i["path"] for i in params["input"] if i.get("type") == "localImage"]
     state = threads[thread]
-    return json.dumps({
-        "args": args, "prompt": "\n\n".join(texts), "texts": texts, "images": images,
-        "image_errors": [p for p in images if not Path(p).is_file()],
-        "thread": {**state["params"], "method": state["method"]},
-        "turn": {k: v for k, v in params.items() if k != "input"}, "pid": PID, "config": CONFIG, **(extra or {}),
-    }, ensure_ascii=False)
+    return json.dumps(
+        {
+            "args": args,
+            "prompt": "\n\n".join(texts),
+            "texts": texts,
+            "images": images,
+            "image_errors": [p for p in images if not Path(p).is_file()],
+            "thread": {**state["params"], "method": state["method"]},
+            "turn": {k: v for k, v in params.items() if k != "input"},
+            "pid": PID,
+            "config": CONFIG,
+            **(extra or {}),
+        },
+        ensure_ascii=False,
+    )
 
 
 def final(thread: str, turn: str, text: str) -> None:
-    item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}", "text": text,
-                        "phase": "final_answer"})
+    item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}", "text": text, "phase": "final_answer"})
 
 
 def spawn_child() -> int:
     """A real process standing in for the command Codex runs (the probe's `ping -n 30`)."""
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     log("child", child_pid=child.pid)
     return child.pid
 
@@ -327,11 +388,17 @@ RESETS_AT = 1796000000
 
 def png(width: int = 4, height: int = 4, rgb: tuple[int, int, int] = (0, 128, 128)) -> bytes:
     """A small valid PNG, filled with one color."""
+
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
     rows = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
 
 
 def generate_image(thread: str, turn: str, params: dict) -> None:
@@ -341,16 +408,32 @@ def generate_image(thread: str, turn: str, params: dict) -> None:
         log("exit", code=65)
         sys.exit(65)
     item_id = f"exec-{uuid.uuid4()}"
-    started = {"type": "imageGeneration", "id": item_id, "status": "in_progress", "revisedPrompt": None,
-               "result": "", "transparentBackground": None, "failure": None}
+    started = {
+        "type": "imageGeneration",
+        "id": item_id,
+        "status": "in_progress",
+        "revisedPrompt": None,
+        "result": "",
+        "transparentBackground": None,
+        "failure": None,
+    }
     notify("item/started", {"threadId": thread, "turnId": turn, "item": started})
     if mode == "imagehang":
         turns[turn] = {"thread": thread, "image": item_id}
         return
     if mode == "imagelimit":
-        notify("item/completed", {"threadId": thread, "turnId": turn, "item": {
-            **started, "status": "failed", "failure": {"type": "usageLimitExceeded", "limitId": "codex",
-                                                       "resetsAt": RESETS_AT}}})
+        notify(
+            "item/completed",
+            {
+                "threadId": thread,
+                "turnId": turn,
+                "item": {
+                    **started,
+                    "status": "failed",
+                    "failure": {"type": "usageLimitExceeded", "limitId": "codex", "resetsAt": RESETS_AT},
+                },
+            },
+        )
         return
     data = png()
     folder = Path(home) if mode == "imageoutside" else Path(home) / "generated_images" / thread
@@ -358,30 +441,62 @@ def generate_image(thread: str, turn: str, params: dict) -> None:
     saved = folder / f"{item_id}.png"
     saved.write_bytes(data)
     inputs = [{"path": i["path"], "sha256": "0" * 64} for i in params["input"] if i.get("type") == "localImage"]
-    notify("item/completed", {"threadId": thread, "turnId": turn, "item": {
-        **started, "status": "completed", "revisedPrompt": "A small teal square icon of a fox",
-        "result": base64.b64encode(data).decode("ascii"), "transparentBackground": False, "savedPath": str(saved),
-        **({"inputImages": inputs} if inputs else {})}})
+    notify(
+        "item/completed",
+        {
+            "threadId": thread,
+            "turnId": turn,
+            "item": {
+                **started,
+                "status": "completed",
+                "revisedPrompt": "A small teal square icon of a fox",
+                "result": base64.b64encode(data).decode("ascii"),
+                "transparentBackground": False,
+                "savedPath": str(saved),
+                **({"inputImages": inputs} if inputs else {}),
+            },
+        },
+    )
     if mode == "imagecopy":
         roots = (params.get("sandboxPolicy") or {}).get("writableRoots") or []
         target = Path(roots[0]) / "picture.png"
         shutil.copyfile(saved, target)
-        item(thread, turn, {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}",
-                            "command": POWERSHELL + f"'Copy-Item -LiteralPath {saved} -Destination {target}'",
-                            "cwd": os.getcwd(), "status": "completed", "aggregatedOutput": "", "exitCode": 0,
-                            "commandActions": [], "processId": None})
+        item(
+            thread,
+            turn,
+            {
+                "type": "commandExecution",
+                "id": f"exec-{uuid.uuid4()}",
+                "command": POWERSHELL + f"'Copy-Item -LiteralPath {saved} -Destination {target}'",
+                "cwd": os.getcwd(),
+                "status": "completed",
+                "aggregatedOutput": "",
+                "exitCode": 0,
+                "commandActions": [],
+                "processId": None,
+            },
+        )
 
 
 def run_turn(thread: str, turn: str, params: dict) -> None:
     global waiting_turn
-    notify("turn/started", {"threadId": thread, "turn": {"id": turn, "items": [], "status": "inProgress",
-                                                        "error": None}})
+    notify(
+        "turn/started", {"threadId": thread, "turn": {"id": turn, "items": [], "status": "inProgress", "error": None}}
+    )
     # Codex echoes the user's own input as a `userMessage` item.
     item(thread, turn, {"type": "userMessage", "id": str(uuid.uuid4()), "content": params["input"]})
     if mode in ("crash", "hang", "slow"):
-        command = {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}", "command": POWERSHELL + "'ping -n 30 127.0.0.1'",
-                   "cwd": os.getcwd(), "status": "inProgress", "aggregatedOutput": None, "exitCode": None,
-                   "commandActions": [], "processId": None}
+        command = {
+            "type": "commandExecution",
+            "id": f"exec-{uuid.uuid4()}",
+            "command": POWERSHELL + "'ping -n 30 127.0.0.1'",
+            "cwd": os.getcwd(),
+            "status": "inProgress",
+            "aggregatedOutput": None,
+            "exitCode": None,
+            "commandActions": [],
+            "processId": None,
+        }
         child = spawn_child() if mode != "crash" else None
         command["processId"] = str(child) if child else None
         notify("item/started", {"threadId": thread, "turnId": turn, "item": command})
@@ -409,15 +524,29 @@ def run_turn(thread: str, turn: str, params: dict) -> None:
     if mode == "noisy":
         noise(thread, turn)
     if mode == "requests":
-        methods = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval",
-                   "item/permissions/requestApproval", "applyPatchApproval", "execCommandApproval",
-                   "item/tool/call", "item/tool/requestUserInput", "mcpServer/elicitation/request",
-                   "attestation/generate", "account/chatgptAuthTokens/refresh", "something/new"]
+        methods = [
+            "item/commandExecution/requestApproval",
+            "item/fileChange/requestApproval",
+            "item/permissions/requestApproval",
+            "applyPatchApproval",
+            "execCommandApproval",
+            "item/tool/call",
+            "item/tool/requestUserInput",
+            "mcpServer/elicitation/request",
+            "attestation/generate",
+            "account/chatgptAuthTokens/refresh",
+            "something/new",
+        ]
         for index, method in enumerate(methods):
             request_id = f"srv-{index}"
             pending_requests[request_id] = method
-            emit({"id": request_id, "method": method, "params": {"threadId": thread, "turnId": turn,
-                                                                  "itemId": f"call-{index}", "reason": "test"}})
+            emit(
+                {
+                    "id": request_id,
+                    "method": method,
+                    "params": {"threadId": thread, "turnId": turn, "itemId": f"call-{index}", "reason": "test"},
+                }
+            )
         waiting_turn = {"thread": thread, "turn": turn, "params": params}
         return
     ask_answers.clear()
@@ -453,17 +582,42 @@ def mcp_action(server: str, tool: str, kinds: str, thread: str, turn: str) -> di
     """`!mcp SERVER TOOL [image=KINDS]`: an MCP call and the elicitation the real server sends for it (probe check 4)."""
     kind_list = [k for k in kinds.split(",") if k] if kinds else mcp_samples.default_kinds(tool)
     arguments = {"subject": "cat"} if tool == "make_image" else {}
-    body = {"type": "mcpToolCall", "id": f"exec-{uuid.uuid4()}", "server": server, "tool": tool, "status": "inProgress",
-            "arguments": arguments, "appContext": None, "mcpAppUi": None, "pluginId": None, "readOnlyHint": None,
-            "result": None, "error": None}
-    params = {"threadId": thread, "turnId": turn, "serverName": server, "mode": "form",
-              "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"],
-                        "tool_description": "A test tool.", "tool_params": arguments,
-                        "tool_params_display": [{"name": k, "value": v, "display_name": k} for k, v in arguments.items()]},
-              "message": f"Allow the {server} MCP server to run tool \"{tool}\"?",
-              "requestedSchema": {"type": "object", "properties": {}}}
-    return {"kind": "mcp", "item": body, "method": "mcpServer/elicitation/request", "params": params,
-            "content": mcp_samples.codex_content(tool, kind_list)}
+    body = {
+        "type": "mcpToolCall",
+        "id": f"exec-{uuid.uuid4()}",
+        "server": server,
+        "tool": tool,
+        "status": "inProgress",
+        "arguments": arguments,
+        "appContext": None,
+        "mcpAppUi": None,
+        "pluginId": None,
+        "readOnlyHint": None,
+        "result": None,
+        "error": None,
+    }
+    params = {
+        "threadId": thread,
+        "turnId": turn,
+        "serverName": server,
+        "mode": "form",
+        "_meta": {
+            "codex_approval_kind": "mcp_tool_call",
+            "persist": ["session", "always"],
+            "tool_description": "A test tool.",
+            "tool_params": arguments,
+            "tool_params_display": [{"name": k, "value": v, "display_name": k} for k, v in arguments.items()],
+        },
+        "message": f'Allow the {server} MCP server to run tool "{tool}"?',
+        "requestedSchema": {"type": "object", "properties": {}},
+    }
+    return {
+        "kind": "mcp",
+        "item": body,
+        "method": "mcpServer/elicitation/request",
+        "params": params,
+        "content": mcp_samples.codex_content(tool, kind_list),
+    }
 
 
 def make_action(kind: str, index: int, count: int, thread: str, turn: str) -> dict:
@@ -471,37 +625,82 @@ def make_action(kind: str, index: int, count: int, thread: str, turn: str) -> di
     cwd = os.getcwd()
     if kind == "file":
         path = str(Path(cwd).parent / f"outside{suffix}.txt")
-        body = {"type": "fileChange", "id": f"call-{uuid.uuid4()}", "status": "inProgress",
-                "changes": [{"path": path, "kind": {"type": "add"}, "diff": "hello\n"}]}
-        params = {"threadId": thread, "turnId": turn, "itemId": body["id"], "startedAtMs": int(time.time() * 1000),
-                  "reason": "Allow writing outside the workspace?", "grantRoot": None}
+        body = {
+            "type": "fileChange",
+            "id": f"call-{uuid.uuid4()}",
+            "status": "inProgress",
+            "changes": [{"path": path, "kind": {"type": "add"}, "diff": "hello\n"}],
+        }
+        params = {
+            "threadId": thread,
+            "turnId": turn,
+            "itemId": body["id"],
+            "startedAtMs": int(time.time() * 1000),
+            "reason": "Allow writing outside the workspace?",
+            "grantRoot": None,
+        }
         return {"kind": kind, "item": body, "method": "item/fileChange/requestApproval", "params": params}
     if kind == "mcp":
-        body = {"type": "mcpToolCall", "id": f"call-{uuid.uuid4()}", "server": "img", "tool": "make_image",
-                "arguments": {"subject": f"dog{suffix}"}, "status": "inProgress", "result": None, "error": None}
-        params = {"threadId": thread, "turnId": turn, "serverName": "img", "mode": "form",
-                  "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_description": "Make a small test picture.",
-                            "tool_params": {"subject": f"dog{suffix}"},
-                            "tool_params_display": [{"name": "subject", "value": f"dog{suffix}",
-                                                     "display_name": "subject"}]},
-                  "message": "Allow the img MCP server to run tool \"make_image\"?",
-                  "requestedSchema": {"type": "object", "properties": {}}}
+        body = {
+            "type": "mcpToolCall",
+            "id": f"call-{uuid.uuid4()}",
+            "server": "img",
+            "tool": "make_image",
+            "arguments": {"subject": f"dog{suffix}"},
+            "status": "inProgress",
+            "result": None,
+            "error": None,
+        }
+        params = {
+            "threadId": thread,
+            "turnId": turn,
+            "serverName": "img",
+            "mode": "form",
+            "_meta": {
+                "codex_approval_kind": "mcp_tool_call",
+                "tool_description": "Make a small test picture.",
+                "tool_params": {"subject": f"dog{suffix}"},
+                "tool_params_display": [{"name": "subject", "value": f"dog{suffix}", "display_name": "subject"}],
+            },
+            "message": 'Allow the img MCP server to run tool "make_image"?',
+            "requestedSchema": {"type": "object", "properties": {}},
+        }
         return {"kind": kind, "item": body, "method": "mcpServer/elicitation/request", "params": params}
     inner = f"git push origin main{suffix}"
     command = POWERSHELL + f"'{inner}'"
-    body = {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}", "command": command, "cwd": cwd,
-            "status": "inProgress", "aggregatedOutput": None, "exitCode": None,
-            "commandActions": [{"type": "unknown", "command": inner}], "processId": None}
+    body = {
+        "type": "commandExecution",
+        "id": f"exec-{uuid.uuid4()}",
+        "command": command,
+        "cwd": cwd,
+        "status": "inProgress",
+        "aggregatedOutput": None,
+        "exitCode": None,
+        "commandActions": [{"type": "unknown", "command": inner}],
+        "processId": None,
+    }
     argv = ["C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-Command", inner]
-    params = {"kind": "command", "threadId": thread, "turnId": turn, "itemId": body["id"],
-              "startedAtMs": int(time.time() * 1000), "environmentId": "local",
-              "reason": "May I rerun this exact command with network access outside the sandbox?",
-              "command": command, "cwd": cwd, "commandActions": body["commandActions"],
-              "proposedExecpolicyAmendment": argv,
-              "availableDecisions": ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": argv}},
-                                     "cancel"]}
-    return {"kind": kind, "item": body, "method": "item/commandExecution/requestApproval", "params": params,
-            "inner": inner}
+    params = {
+        "kind": "command",
+        "threadId": thread,
+        "turnId": turn,
+        "itemId": body["id"],
+        "startedAtMs": int(time.time() * 1000),
+        "environmentId": "local",
+        "reason": "May I rerun this exact command with network access outside the sandbox?",
+        "command": command,
+        "cwd": cwd,
+        "commandActions": body["commandActions"],
+        "proposedExecpolicyAmendment": argv,
+        "availableDecisions": ["accept", {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": argv}}, "cancel"],
+    }
+    return {
+        "kind": kind,
+        "item": body,
+        "method": "item/commandExecution/requestApproval",
+        "params": params,
+        "inner": inner,
+    }
 
 
 def finish_action(thread: str, turn: str, action: dict, ran: bool, never: bool = False) -> None:
@@ -509,18 +708,28 @@ def finish_action(thread: str, turn: str, action: dict, ran: bool, never: bool =
     if action["kind"] == "mcp":
         if ran:
             content = action.get("content") or [{"type": "text", "text": "made a picture"}]
-            body.update(status="completed", result={"content": content, "structuredContent": None, "_meta": None},
-                        durationMs=1)
+            body.update(
+                status="completed", result={"content": content, "structuredContent": None, "_meta": None}, durationMs=1
+            )
         else:
-            body.update(status="failed", error={"message": "MCP tool call requires approval, but approval policy is "
-                                                           "never" if never else "user rejected MCP tool call"})
+            body.update(
+                status="failed",
+                error={
+                    "message": "MCP tool call requires approval, but approval policy is never"
+                    if never
+                    else "user rejected MCP tool call"
+                },
+            )
         notify("item/completed", {"threadId": thread, "turnId": turn, "item": body})
         return
     if action["kind"] == "file":
         body["status"] = "completed" if ran else ("failed" if never else "declined")
     else:
-        body.update(status="completed" if ran else ("failed" if never else "declined"),
-                    exitCode=0 if ran else 1, aggregatedOutput="200\r\n" if ran else "Access is denied.\r\n")
+        body.update(
+            status="completed" if ran else ("failed" if never else "declined"),
+            exitCode=0 if ran else 1,
+            aggregatedOutput="200\r\n" if ran else "Access is denied.\r\n",
+        )
     notify("item/completed", {"threadId": thread, "turnId": turn, "item": body})
 
 
@@ -529,21 +738,48 @@ def auto_review(thread: str, turn: str, action: dict, status: str) -> None:
     command = action["item"].get("command") or action["method"]
     act = {"type": "command", "source": "unifiedExec", "command": command, "cwd": os.getcwd()}
     started = int(time.time() * 1000)
-    notify("item/autoApprovalReview/started", {
-        "threadId": thread, "turnId": turn, "startedAtMs": started, "reviewId": review_id,
-        "targetItemId": action["item"]["id"], "action": act,
-        "review": {"status": "inProgress", "riskLevel": None, "userAuthorization": None, "rationale": None}})
+    notify(
+        "item/autoApprovalReview/started",
+        {
+            "threadId": thread,
+            "turnId": turn,
+            "startedAtMs": started,
+            "reviewId": review_id,
+            "targetItemId": action["item"]["id"],
+            "action": act,
+            "review": {"status": "inProgress", "riskLevel": None, "userAuthorization": None, "rationale": None},
+        },
+    )
     risk = {"approved": "low", "denied": "high"}.get(status)
     authorization = {"approved": "high", "denied": "low"}.get(status)
-    rationale = {"approved": "The user explicitly asked for this push.",
-                 "denied": "Pushing was not requested by the user.", "timedOut": None}.get(status)
+    rationale = {
+        "approved": "The user explicitly asked for this push.",
+        "denied": "Pushing was not requested by the user.",
+        "timedOut": None,
+    }.get(status)
     if status != "timedOut":
-        notify("guardianWarning", {"threadId": thread, "message": f"Automatic approval review {status} (risk: "
-                                                                  f"{risk}, authorization: {authorization}): {rationale}"})
-    notify("item/autoApprovalReview/completed", {
-        "threadId": thread, "turnId": turn, "startedAtMs": started, "completedAtMs": started + 5000,
-        "reviewId": review_id, "targetItemId": action["item"]["id"], "decisionSource": "agent", "action": act,
-        "review": {"status": status, "riskLevel": risk, "userAuthorization": authorization, "rationale": rationale}})
+        notify(
+            "guardianWarning",
+            {
+                "threadId": thread,
+                "message": f"Automatic approval review {status} (risk: "
+                f"{risk}, authorization: {authorization}): {rationale}",
+            },
+        )
+    notify(
+        "item/autoApprovalReview/completed",
+        {
+            "threadId": thread,
+            "turnId": turn,
+            "startedAtMs": started,
+            "completedAtMs": started + 5000,
+            "reviewId": review_id,
+            "targetItemId": action["item"]["id"],
+            "decisionSource": "agent",
+            "action": act,
+            "review": {"status": status, "riskLevel": risk, "userAuthorization": authorization, "rationale": rationale},
+        },
+    )
 
 
 def start_asks(thread: str, turn: str, params: dict) -> bool:
@@ -559,8 +795,16 @@ def start_asks(thread: str, turn: str, params: dict) -> bool:
         kinds = ["command"]  # `!review timeout`: one asked command, whose review times out
     if not kinds and not calls:
         return False
-    item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}",
-                        "text": f"I will now run it. {prompt}", "phase": "commentary"})
+    item(
+        thread,
+        turn,
+        {
+            "type": "agentMessage",
+            "id": f"msg_{uuid.uuid4().hex}",
+            "text": f"I will now run it. {prompt}",
+            "phase": "commentary",
+        },
+    )
     policy, reviewer, full = policy_of(thread, params)
     to_ask: list[dict] = []
     refused = 0
@@ -569,8 +813,11 @@ def start_asks(thread: str, turn: str, params: dict) -> bool:
     for index, action in enumerate(actions):
         notify("item/started", {"threadId": thread, "turnId": turn, "item": action["item"]})
         body = action["item"]
-        if full or action.get("inner") in session_commands or (
-                action["kind"] == "mcp" and pre_approved(body["server"], body["tool"])):
+        if (
+            full
+            or action.get("inner") in session_commands
+            or (action["kind"] == "mcp" and pre_approved(body["server"], body["tool"]))
+        ):
             finish_action(thread, turn, action, True)
         elif policy == "never":
             finish_action(thread, turn, action, False, never=True)
@@ -623,8 +870,10 @@ def take_answer(request_id: str, message: dict) -> None:
         else:
             decision = result.get("decision")
             if isinstance(decision, dict):
-                violation(f"approval answer with an amendment {json.dumps(decision)[:200]}: Codex would write the "
-                          "user's config")
+                violation(
+                    f"approval answer with an amendment {json.dumps(decision)[:200]}: Codex would write the "
+                    "user's config"
+                )
             if decision not in ("accept", "acceptForSession", "decline", "cancel"):
                 violation(f"unknown approval decision {decision!r}")
             if decision == "acceptForSession" and action.get("inner"):
@@ -648,10 +897,18 @@ def noise(thread: str, turn: str) -> None:
     time.sleep(0.2)
     sys.stdout.write(half[20:] + "\n")
     sys.stdout.flush()
-    emit({"id": "mid-1", "method": "item/commandExecution/requestApproval",
-          "params": {"threadId": thread, "turnId": turn, "itemId": "call-mid", "reason": "test"}})
-    item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}", "text": "B" * 2_000_000,
-                        "phase": "commentary"})
+    emit(
+        {
+            "id": "mid-1",
+            "method": "item/commandExecution/requestApproval",
+            "params": {"threadId": thread, "turnId": turn, "itemId": "call-mid", "reason": "test"},
+        }
+    )
+    item(
+        thread,
+        turn,
+        {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}", "text": "B" * 2_000_000, "phase": "commentary"},
+    )
 
 
 def finish_turn(thread: str, turn: str, params: dict) -> None:
@@ -663,12 +920,30 @@ def finish_turn(thread: str, turn: str, params: dict) -> None:
         failure(thread, turn, "The upstream proxy said: " + LIMIT_TEXT, "other")
         return
     if mode == "reroute":
-        notify("model/rerouted", {"threadId": thread, "turnId": turn, "fromModel": DEFAULT_MODEL,
-                                  "toModel": REROUTED_MODEL, "reason": "highRiskCyberActivity"})
+        notify(
+            "model/rerouted",
+            {
+                "threadId": thread,
+                "turnId": turn,
+                "fromModel": DEFAULT_MODEL,
+                "toModel": REROUTED_MODEL,
+                "reason": "highRiskCyberActivity",
+            },
+        )
     if mode == "plan":
-        notify("turn/plan/updated", {"threadId": thread, "turnId": turn, "explanation": None, "plan": [
-            {"step": "Read the code", "status": "completed"}, {"step": "Write the fix", "status": "inProgress"},
-            {"step": "Run the tests", "status": "pending"}]})
+        notify(
+            "turn/plan/updated",
+            {
+                "threadId": thread,
+                "turnId": turn,
+                "explanation": None,
+                "plan": [
+                    {"step": "Read the code", "status": "completed"},
+                    {"step": "Write the fix", "status": "inProgress"},
+                    {"step": "Run the tests", "status": "pending"},
+                ],
+            },
+        )
     if mode == "tools":
         tools(thread, turn)
     if mode in IMAGE_MODES:
@@ -685,39 +960,111 @@ def finish_turn(thread: str, turn: str, params: dict) -> None:
     final(thread, turn, text)
     completed(thread, turn)
     if mode == "noisy":
-        emit({"id": "late-1", "method": "item/fileChange/requestApproval",
-              "params": {"threadId": thread, "turnId": turn, "itemId": "call-late"}})
+        emit(
+            {
+                "id": "late-1",
+                "method": "item/fileChange/requestApproval",
+                "params": {"threadId": thread, "turnId": turn, "itemId": "call-late"},
+            }
+        )
 
 
 def tools(thread: str, turn: str) -> None:
-    item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}", "text": "Checking the folder first.",
-                        "phase": "commentary"})
+    item(
+        thread,
+        turn,
+        {
+            "type": "agentMessage",
+            "id": f"msg_{uuid.uuid4().hex}",
+            "text": "Checking the folder first.",
+            "phase": "commentary",
+        },
+    )
     item(thread, turn, {"type": "reasoning", "id": f"rs_{uuid.uuid4().hex}", "summary": [], "content": []})
-    command = {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}", "command": POWERSHELL + '"git status --short"',
-               "cwd": os.getcwd(), "commandActions": [], "processId": "1234", "source": "unifiedExecStartup",
-               "durationMs": 28}
-    notify("item/started", {"threadId": thread, "turnId": turn,
-                            "item": {**command, "status": "inProgress", "aggregatedOutput": None, "exitCode": None}})
-    notify("item/commandExecution/outputDelta", {"threadId": thread, "turnId": turn, "itemId": command["id"],
-                                                 "delta": "?? hello.txt"})
-    notify("item/completed", {"threadId": thread, "turnId": turn,
-                              "item": {**command, "status": "completed", "aggregatedOutput": "?? hello.txt\r\n",
-                                       "exitCode": 0}})
-    failing = {**command, "id": f"exec-{uuid.uuid4()}", "command": POWERSHELL + "'Set-Content ..\\x.txt x'",
-               "status": "failed", "aggregatedOutput": "Access to the path is denied.\r\n", "exitCode": 1}
+    command = {
+        "type": "commandExecution",
+        "id": f"exec-{uuid.uuid4()}",
+        "command": POWERSHELL + '"git status --short"',
+        "cwd": os.getcwd(),
+        "commandActions": [],
+        "processId": "1234",
+        "source": "unifiedExecStartup",
+        "durationMs": 28,
+    }
+    notify(
+        "item/started",
+        {
+            "threadId": thread,
+            "turnId": turn,
+            "item": {**command, "status": "inProgress", "aggregatedOutput": None, "exitCode": None},
+        },
+    )
+    notify(
+        "item/commandExecution/outputDelta",
+        {"threadId": thread, "turnId": turn, "itemId": command["id"], "delta": "?? hello.txt"},
+    )
+    notify(
+        "item/completed",
+        {
+            "threadId": thread,
+            "turnId": turn,
+            "item": {**command, "status": "completed", "aggregatedOutput": "?? hello.txt\r\n", "exitCode": 0},
+        },
+    )
+    failing = {
+        **command,
+        "id": f"exec-{uuid.uuid4()}",
+        "command": POWERSHELL + "'Set-Content ..\\x.txt x'",
+        "status": "failed",
+        "aggregatedOutput": "Access to the path is denied.\r\n",
+        "exitCode": 1,
+    }
     item(thread, turn, failing, started=False)
     hello = Path(os.getcwd()) / "hello.txt"
     hello.write_text("hello\n")
-    item(thread, turn, {"type": "fileChange", "id": f"exec-{uuid.uuid4()}", "status": "completed",
-                        "changes": [{"path": str(hello), "kind": {"type": "add"}, "diff": "hello\n"}]})
+    item(
+        thread,
+        turn,
+        {
+            "type": "fileChange",
+            "id": f"exec-{uuid.uuid4()}",
+            "status": "completed",
+            "changes": [{"path": str(hello), "kind": {"type": "add"}, "diff": "hello\n"}],
+        },
+    )
     hello.write_text("hello there\n")
     # Seen with only `item/completed` too.
-    item(thread, turn, {"type": "fileChange", "id": f"exec-{uuid.uuid4()}", "status": "completed",
-                        "changes": [{"path": str(hello), "kind": {"type": "update", "move_path": None},
-                                     "diff": "@@ -1 +1 @@\n-hello\n+hello there\n"}]}, started=False)
-    item(thread, turn, {"type": "mcpToolCall", "id": f"call-{uuid.uuid4()}", "server": "docs", "tool": "search",
-                        "arguments": {"q": "app-server"}, "status": "completed",
-                        "result": {"content": [{"type": "text", "text": "found 2 pages"}]}, "error": None})
+    item(
+        thread,
+        turn,
+        {
+            "type": "fileChange",
+            "id": f"exec-{uuid.uuid4()}",
+            "status": "completed",
+            "changes": [
+                {
+                    "path": str(hello),
+                    "kind": {"type": "update", "move_path": None},
+                    "diff": "@@ -1 +1 @@\n-hello\n+hello there\n",
+                }
+            ],
+        },
+        started=False,
+    )
+    item(
+        thread,
+        turn,
+        {
+            "type": "mcpToolCall",
+            "id": f"call-{uuid.uuid4()}",
+            "server": "docs",
+            "tool": "search",
+            "arguments": {"q": "app-server"},
+            "status": "completed",
+            "result": {"content": [{"type": "text", "text": "found 2 pages"}]},
+            "error": None,
+        },
+    )
     item(thread, turn, {"type": "webSearch", "id": f"ws-{uuid.uuid4()}", "query": "codex app-server protocol"})
 
 
@@ -751,18 +1098,40 @@ def review(thread: str, turn: str, target: dict) -> None:
     if command_failure(thread, turn):
         return
     if mode == "hang":
-        command = {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}", "command": "ping -n 30 127.0.0.1",
-                   "cwd": os.getcwd(), "status": "inProgress", "aggregatedOutput": None, "exitCode": None,
-                   "commandActions": [], "processId": str(spawn_child())}
+        command = {
+            "type": "commandExecution",
+            "id": f"exec-{uuid.uuid4()}",
+            "command": "ping -n 30 127.0.0.1",
+            "cwd": os.getcwd(),
+            "status": "inProgress",
+            "aggregatedOutput": None,
+            "exitCode": None,
+            "commandActions": [],
+            "processId": str(spawn_child()),
+        }
         notify("item/started", {"threadId": thread, "turnId": turn, "item": command})
         return  # never ends
     findings = f"- [P1] Restore addition in add. target={json.dumps(target)} args={json.dumps(args)}"
-    item(thread, turn, {"type": "commandExecution", "id": f"exec-{uuid.uuid4()}", "command": "git diff",
-                        "aggregatedOutput": "diff", "exitCode": 0, "status": "completed", "cwd": os.getcwd(),
-                        "commandActions": []})
+    item(
+        thread,
+        turn,
+        {
+            "type": "commandExecution",
+            "id": f"exec-{uuid.uuid4()}",
+            "command": "git diff",
+            "aggregatedOutput": "diff",
+            "exitCode": 0,
+            "status": "completed",
+            "cwd": os.getcwd(),
+            "commandActions": [],
+        },
+    )
     item(thread, turn, {"type": "exitedReviewMode", "id": f"r-{uuid.uuid4()}", "review": findings})
-    item(thread, turn, {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}", "text": findings,
-                        "phase": "final_answer"})
+    item(
+        thread,
+        turn,
+        {"type": "agentMessage", "id": f"msg_{uuid.uuid4().hex}", "text": findings, "phase": "final_answer"},
+    )
     completed(thread, turn)
 
 
@@ -787,8 +1156,15 @@ def handle(message: dict) -> None:
         log("exit", code=9)
         sys.exit(9)
     if method == "initialize":
-        reply(request_id, {"userAgent": "fake/0.164.0", "codexHome": os.environ.get("CODEX_HOME", ""),
-                           "platformFamily": "windows", "platformOs": "windows"})
+        reply(
+            request_id,
+            {
+                "userAgent": "fake/0.164.0",
+                "codexHome": os.environ.get("CODEX_HOME", ""),
+                "platformFamily": "windows",
+                "platformOs": "windows",
+            },
+        )
     elif method == "thread/start":
         if problem := check_thread_params(params):
             return reply(request_id, error=problem)
@@ -807,8 +1183,14 @@ def handle(message: dict) -> None:
         threads[thread] = {"params": params, "method": method, "total": {}, "ephemeral": False}
         reply(request_id, thread_reply(thread, params))
         # A resumed thread gets one replay of its last token usage.
-        notify("thread/tokenUsage/updated", {"threadId": thread, "turnId": "t0", "tokenUsage": {
-            "total": {**CALLS[-1]}, "last": CALLS[-1], "modelContextWindow": CONTEXT_WINDOW}})
+        notify(
+            "thread/tokenUsage/updated",
+            {
+                "threadId": thread,
+                "turnId": "t0",
+                "tokenUsage": {"total": {**CALLS[-1]}, "last": CALLS[-1], "modelContextWindow": CONTEXT_WINDOW},
+            },
+        )
     elif method == "turn/start":
         thread = params.get("threadId")
         if thread not in threads:
@@ -848,8 +1230,14 @@ def handle(message: dict) -> None:
         reply(request_id, {"turn": {"id": turn, "status": "inProgress"}, "reviewThreadId": thread})
         review(thread, turn, params.get("target") or {})
     elif method == "account/rateLimits/read":
-        reply(request_id, {"accountId": "acct-must-not-be-kept", "ordinaryUsageAllowed": True,
-                           "rateLimits": rate_limits(reached=mode == "limit")})
+        reply(
+            request_id,
+            {
+                "accountId": "acct-must-not-be-kept",
+                "ordinaryUsageAllowed": True,
+                "rateLimits": rate_limits(reached=mode == "limit"),
+            },
+        )
     elif method == "mcpServerStatus/list":
         fault = os.environ.get("FAKE_CODEX_MCP")
         if fault == "hang":
@@ -857,18 +1245,30 @@ def handle(message: dict) -> None:
         if fault == "error":
             return reply(request_id, error="Internal error: mcp servers unavailable")
         if fault == "loop":  # every page says there is another one: the hub must stop on its own
-            return reply(request_id, {"data": [{"name": "docs", "tools": {"search": {}}, "authStatus": "unsupported"}],
-                                      "nextCursor": "again"})
+            return reply(
+                request_id,
+                {
+                    "data": [{"name": "docs", "tools": {"search": {}}, "authStatus": "unsupported"}],
+                    "nextCursor": "again",
+                },
+            )
         if fault == "probe":
             cursor = params.get("cursor")
             if cursor not in (None, mcp_samples.CODEX_CURSOR):
                 return reply(request_id, error=f"Invalid request: unknown cursor {cursor!r}")
             page = 1 if cursor == mcp_samples.CODEX_CURSOR else 0
-            reply(request_id, {"data": mcp_samples.CODEX_PAGES_PROBE[page],
-                               "nextCursor": mcp_samples.CODEX_CURSOR if page == 0 else None})
+            reply(
+                request_id,
+                {
+                    "data": mcp_samples.CODEX_PAGES_PROBE[page],
+                    "nextCursor": mcp_samples.CODEX_CURSOR if page == 0 else None,
+                },
+            )
         else:
-            reply(request_id, {"data": [{"name": "docs", "tools": {"search": {}, "fetch": {}},
-                                         "authStatus": "unsupported"}]})
+            reply(
+                request_id,
+                {"data": [{"name": "docs", "tools": {"search": {}, "fetch": {}}, "authStatus": "unsupported"}]},
+            )
     elif method == "skills/list":
         reply(request_id, {"data": [{"cwd": c, "skills": [], "errors": []} for c in params.get("cwds") or []]})
     else:

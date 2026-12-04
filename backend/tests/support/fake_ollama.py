@@ -24,21 +24,34 @@ Reply = str | dict[str, Any]
 MODEL = "qwen-test:9b"
 TAGS = {
     "models": [
-        {"name": "plain:1b", "size": 1, "details": {"parameter_size": "1B", "quantization_level": "Q4_0"},
-         "capabilities": ["completion"]},
-        {"name": MODEL, "size": 6_550_825_550,
-         "details": {"parameter_size": "9.0B", "quantization_level": "Q4_K_M", "context_length": 262144},
-         "capabilities": ["completion", "tools", "thinking"]},
+        {
+            "name": "plain:1b",
+            "size": 1,
+            "details": {"parameter_size": "1B", "quantization_level": "Q4_0"},
+            "capabilities": ["completion"],
+        },
+        {
+            "name": MODEL,
+            "size": 6_550_825_550,
+            "details": {"parameter_size": "9.0B", "quantization_level": "Q4_K_M", "context_length": 262144},
+            "capabilities": ["completion", "tools", "thinking"],
+        },
     ]
 }
 
 
 # What `tools` mode does: the 5b acceptance task in miniature.
 TOOLS_SCRIPT: list[Reply] = [
-    {"content": "I'll make the file.", "tool_calls": [
-        ("update_plan", {"steps": [{"text": "Create hello.txt", "done": False}, {"text": "Show it", "done": False}]}),
-        ("write_file", {"path": "hello.txt", "content": "hello from the local model\n"}),
-    ]},
+    {
+        "content": "I'll make the file.",
+        "tool_calls": [
+            (
+                "update_plan",
+                {"steps": [{"text": "Create hello.txt", "done": False}, {"text": "Show it", "done": False}]},
+            ),
+            ("write_file", {"path": "hello.txt", "content": "hello from the local model\n"}),
+        ],
+    },
     {"tool_calls": [("run_command", {"command": "Get-Content hello.txt"})]},
     "Created hello.txt and printed it.",
 ]
@@ -53,8 +66,15 @@ def _chunk(text: str, model: str) -> dict[str, Any]:
 
 
 def _done(model: str) -> dict[str, Any]:
-    return {"model": model, "message": {"role": "assistant", "content": ""}, "done": True, "done_reason": "stop",
-            "prompt_eval_count": 12, "eval_count": 5, "total_duration": 1_500_000_000}
+    return {
+        "model": model,
+        "message": {"role": "assistant", "content": ""},
+        "done": True,
+        "done_reason": "stop",
+        "prompt_eval_count": 12,
+        "eval_count": 5,
+        "total_duration": 1_500_000_000,
+    }
 
 
 class FakeOllama:
@@ -94,7 +114,9 @@ class FakeOllama:
         last = next(m["content"] for m in reversed(body["messages"]) if m["role"] == "user")
         reply = f"Echo: {last} ({len(body['messages'])} messages)"
         half = len(reply) // 2
-        return httpx.Response(200, content=_lines(_chunk(reply[:half], model), _chunk(reply[half:], model), _done(model)))
+        return httpx.Response(
+            200, content=_lines(_chunk(reply[:half], model), _chunk(reply[half:], model), _done(model))
+        )
 
     def _scripted(self, body: dict[str, Any]) -> list[dict[str, Any]]:
         messages = body["messages"]

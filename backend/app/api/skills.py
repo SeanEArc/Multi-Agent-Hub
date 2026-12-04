@@ -12,11 +12,11 @@ from sqlmodel import Session
 
 from app.adapters.claude import ClaudeCliNotFound, find_claude
 from app.adapters.codex import CodexCliNotFound, find_codex
+from app.commands import menu
 from app.config import get_settings
 from app.db import get_session
 from app.models import AgentKind, AgentSession
 from app.orchestrator import AgentUnavailable, session_workdir
-from app.commands import menu
 from app.skills import (
     SkillError,
     SkillLibrary,
@@ -142,8 +142,10 @@ async def preview(body: PreviewRequest, request: Request) -> dict[str, Any]:
             except SkillError as exc:
                 problems.append(str(exc))
         if not skills:
-            raise SkillError("No skills were found there (a skill is a folder with a SKILL.md file)."
-                             + (f" {problems[0]}" if problems else ""))
+            raise SkillError(
+                "No skills were found there (a skill is a folder with a SKILL.md file)."
+                + (f" {problems[0]}" if problems else "")
+            )
     except SkillError as exc:
         if staging_id:
             library.drop_staging(staging_id)
@@ -151,8 +153,7 @@ async def preview(body: PreviewRequest, request: Request) -> dict[str, Any]:
     existing = {s.name for s in library.skills()}
     for skill in skills:
         skill["exists"] = skill["name"] in existing
-    return {"staging_id": staging_id, "kind": meta["kind"], "source": source, "skills": skills,
-            "problems": problems}
+    return {"staging_id": staging_id, "kind": meta["kind"], "source": source, "skills": skills, "problems": problems}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -169,9 +170,15 @@ def add(body: AddRequest, request: Request) -> dict[str, Any]:
                 folder = (root / pick.path).resolve()
                 if not folder.is_relative_to(root):
                     raise SkillError(f"{pick.path} isn't part of the download.")
-                added.append(library.copy_in(folder, pick.agents.model_dump(), repo=meta.get("source")
-                                             if meta.get("kind") == "git" else None, commit=meta.get("commit"),
-                                             subpath=pick.path))
+                added.append(
+                    library.copy_in(
+                        folder,
+                        pick.agents.model_dump(),
+                        repo=meta.get("source") if meta.get("kind") == "git" else None,
+                        commit=meta.get("commit"),
+                        subpath=pick.path,
+                    )
+                )
             library.drop_staging(body.staging_id)
         else:
             for pick in body.picks:
@@ -218,14 +225,20 @@ async def check_update(name: str, request: Request) -> dict[str, Any]:
     except SkillError as exc:
         library.drop_staging(staging_id)
         raise _bad(SkillError(f"{exc} (the skill may have moved or been removed from the repository)")) from None
-    (staging / META_FILE).write_text(json.dumps({"source": skill.repo, "kind": "git", "commit": commit}),
-                                     encoding="utf-8")
+    (staging / META_FILE).write_text(
+        json.dumps({"source": skill.repo, "kind": "git", "commit": commit}), encoding="utf-8"
+    )
     changes = diff_skill(skill.path, folder)
     unchanged = commit == skill.commit or not any(changes[k] for k in ("skill_diff", "added", "removed", "changed"))
     if unchanged:
         library.drop_staging(staging_id)
-    return {"staging_id": None if unchanged else staging_id, "commit": commit, "current_commit": skill.commit,
-            "up_to_date": unchanged, **changes}
+    return {
+        "staging_id": None if unchanged else staging_id,
+        "commit": commit,
+        "current_commit": skill.commit,
+        "up_to_date": unchanged,
+        **changes,
+    }
 
 
 @router.post("/{name}/update/apply")
@@ -269,15 +282,18 @@ async def commands(
         if (capabilities is None or refresh) and request.app.state.discover_native:
             capabilities = await _probe_claude(cwd) or capabilities
             if capabilities:
-                record_capabilities(db, AgentKind.CLAUDE, {k: v for k, v in capabilities.items()
-                                                           if k != "updated_at"})
+                record_capabilities(db, AgentKind.CLAUDE, {k: v for k, v in capabilities.items() if k != "updated_at"})
         native = claude_native(capabilities, library.claude_home)
         mcp = list((capabilities or {}).get("mcp_servers") or [])
     elif agent is AgentKind.CODEX:
         native = await _codex_list(request, cwd)
     commands = menu(agent, library, native, hub=session_id is not None, capabilities=capabilities)
-    return {"agent": agent.value, "commands": [c.to_json() for c in commands],
-            "mcp_servers": mcp, "native_known": native is not None or agent is AgentKind.OLLAMA}
+    return {
+        "agent": agent.value,
+        "commands": [c.to_json() for c in commands],
+        "mcp_servers": mcp,
+        "native_known": native is not None or agent is AgentKind.OLLAMA,
+    }
 
 
 def _cwd(db: Session, session_id: str | None, path: str | None) -> Path:

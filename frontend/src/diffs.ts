@@ -36,7 +36,11 @@ export function editDiffs(name: string, input: Record<string, any>, result?: Ses
   if (Array.isArray(input?.changes)) {
     return input.changes
       .filter((c: any) => c.path)
-      .map((c: any) => ({ path: c.path, kind: c.kind === "add" || c.kind === "delete" ? c.kind : "update", diff: null }));
+      .map((c: any) => ({
+        path: c.path,
+        kind: c.kind === "add" || c.kind === "delete" ? c.kind : "update",
+        diff: null,
+      }));
   }
   const path = input?.file_path;
   if (typeof path !== "string") return [];
@@ -55,7 +59,13 @@ export function editDiffs(name: string, input: Record<string, any>, result?: Ses
 
 /** Old text removed and new text added, without line numbers or context: a stand-in when no real diff was saved. */
 function textDiff(oldText: string, newText: string): string {
-  const lines = (text: string, mark: string) => (text ? text.replace(/\n$/, "").split("\n").map((l) => mark + l) : []);
+  const lines = (text: string, mark: string) =>
+    text
+      ? text
+          .replace(/\n$/, "")
+          .split("\n")
+          .map((l) => mark + l)
+      : [];
   return ["@@", ...lines(oldText, "-"), ...lines(newText, "+")].join("\n");
 }
 

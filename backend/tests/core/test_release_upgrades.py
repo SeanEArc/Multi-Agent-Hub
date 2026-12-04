@@ -16,7 +16,6 @@ from sqlmodel import Session, select
 
 from app.db import MIGRATIONS_DIR, alembic_config, init_db, make_engine
 from app.models import AgentSession, load_hub_settings, session_read
-
 from support.paths import RELEASE_DB_DIR
 
 RELEASE_DBS = sorted(RELEASE_DB_DIR.glob("v*.sql"))
@@ -29,8 +28,9 @@ def load_dump(path: Path):
     raw = engine.raw_connection()
     try:
         # The dump lists tables alphabetically, so child rows can come before their parent table exists.
-        raw.driver_connection.executescript("PRAGMA foreign_keys=OFF;\n" + path.read_text(encoding="utf-8")
-                                            + "\nPRAGMA foreign_keys=ON;")
+        raw.driver_connection.executescript(
+            "PRAGMA foreign_keys=OFF;\n" + path.read_text(encoding="utf-8") + "\nPRAGMA foreign_keys=ON;"
+        )
     finally:
         raw.close()
     return engine
@@ -39,8 +39,9 @@ def load_dump(path: Path):
 def row_counts(engine) -> dict[str, int]:
     tables = set(inspect(engine).get_table_names())
     with engine.connect() as connection:
-        return {t: connection.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar_one()
-                for t in HISTORY_TABLES if t in tables}
+        return {
+            t: connection.execute(text(f"SELECT COUNT(*) FROM {t}")).scalar_one() for t in HISTORY_TABLES if t in tables
+        }
 
 
 def test_there_is_a_release_db() -> None:
@@ -104,8 +105,12 @@ def test_backup_copies_an_old_database_and_keeps_only_the_newest(tmp_path: Path,
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, first)
-        connection.execute(text("INSERT INTO sessions (id, title, project_path, agent, status, created_at, updated_at) "
-                                "VALUES ('s1', 't', '.', 'claude', 'ready', '2026-01-01', '2026-01-01')"))
+        connection.execute(
+            text(
+                "INSERT INTO sessions (id, title, project_path, agent, status, created_at, updated_at) "
+                "VALUES ('s1', 't', '.', 'claude', 'ready', '2026-01-01', '2026-01-01')"
+            )
+        )
     folder = tmp_path / "backups"
     folder.mkdir()
     for i in range(6):
@@ -133,7 +138,7 @@ def test_no_backup_for_a_new_or_current_database(tmp_path: Path) -> None:
 def test_migrations_never_rebuild_or_drop_history_tables() -> None:
     """A batch rebuild of sessions or stints cascades deletes to child rows (see AGENTS.md)."""
     rebuild = re.compile(r"batch_alter_table\(\s*['\"](sessions|stints)['\"]")
-    drop = re.compile(r"op\.drop_table\(\s*['\"](%s)['\"]" % "|".join(HISTORY_TABLES))
+    drop = re.compile(rf"op\.drop_table\(\s*['\"]({'|'.join(HISTORY_TABLES)})['\"]")
     offenders = []
     for path in sorted((MIGRATIONS_DIR / "versions").glob("*.py")):
         source = path.read_text(encoding="utf-8")

@@ -5,9 +5,8 @@ own folder picker: the desktop shell has no native save dialog (no Tauri dialog 
 runs on the user's PC, so the copy is made here.
 """
 
-from typing import Annotated
-
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import FileResponse
@@ -15,10 +14,10 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from app.api.attachments import FileOpener, OpenResult, file_response
-from app.files.attachments import AttachmentError, classify
 from app.db import get_session
-from app.models import AgentSession
+from app.files.attachments import AttachmentError, classify
 from app.files.outputs import OutputFile, OutputsStore
+from app.models import AgentSession
 
 router = APIRouter(prefix="/sessions/{session_id}/outputs", tags=["outputs"])
 

@@ -49,8 +49,15 @@ class ClaudeProcess(StdioProcess):
     """One `claude -p --input-format stream-json --output-format stream-json --verbose` process: `start` (which
     initializes it), then `request` control requests, `send_user` lines, and read the turn's lines from `lines`."""
 
-    def __init__(self, command: Sequence[str], cwd: Path, runner: Runner, env: Mapping[str, str],
-                 request_timeout: float = REQUEST_TIMEOUT, approvals: bool = False) -> None:
+    def __init__(
+        self,
+        command: Sequence[str],
+        cwd: Path,
+        runner: Runner,
+        env: Mapping[str, str],
+        request_timeout: float = REQUEST_TIMEOUT,
+        approvals: bool = False,
+    ) -> None:
         super().__init__(command, cwd, runner, env)
         self.request_timeout = request_timeout
         # Launched with host permission prompts: `can_use_tool` requests go to the turn instead of being refused.
@@ -103,8 +110,9 @@ class ClaudeProcess(StdioProcess):
         future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future
         try:
-            await self._send({"type": "control_request", "request_id": request_id,
-                              "request": {"subtype": subtype, **fields}})
+            await self._send(
+                {"type": "control_request", "request_id": request_id, "request": {"subtype": subtype, **fields}}
+            )
             async with asyncio.timeout(timeout or self.request_timeout):
                 reply = await future
         except TimeoutError:
@@ -121,8 +129,12 @@ class ClaudeProcess(StdioProcess):
 
     async def respond(self, request_id: Any, response: dict[str, Any]) -> None:
         """Answer one of Claude's control requests (a `can_use_tool` passed on with the lines)."""
-        await self._send({"type": "control_response", "response": {
-            "subtype": "success", "request_id": request_id, "response": response}})
+        await self._send(
+            {
+                "type": "control_response",
+                "response": {"subtype": "success", "request_id": request_id, "response": response},
+            }
+        )
 
     async def send_user(self, line: bytes) -> None:
         """One user line (`claude.user_line`): a turn that ends at its `result`."""
@@ -171,9 +183,16 @@ class ClaudeProcess(StdioProcess):
 
     async def _answer(self, request_id: Any, request: dict[str, Any]) -> None:
         """Refuse a control request from Claude that isn't passed on: nothing is approved here."""
-        await self._send({"type": "control_response", "response": {
-            "subtype": "error", "request_id": request_id,
-            "error": f"Multi-Agent Hub doesn't support {request.get('subtype')} requests"}})
+        await self._send(
+            {
+                "type": "control_response",
+                "response": {
+                    "subtype": "error",
+                    "request_id": request_id,
+                    "error": f"Multi-Agent Hub doesn't support {request.get('subtype')} requests",
+                },
+            }
+        )
 
     async def _handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")

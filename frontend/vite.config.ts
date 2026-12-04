@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import react from "@vitejs/plugin-react";
@@ -43,7 +43,8 @@ function pdfjsAssets(): Plugin {
       });
     },
     generateBundle() {
-      for (const file of pdfjsFiles()) this.emitFile({ type: "asset", fileName: `pdfjs/${file}`, source: readFileSync(join(PDFJS, file)) });
+      for (const file of pdfjsFiles())
+        this.emitFile({ type: "asset", fileName: `pdfjs/${file}`, source: readFileSync(join(PDFJS, file)) });
     },
   };
 }

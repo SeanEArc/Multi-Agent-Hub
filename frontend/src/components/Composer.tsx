@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
+import { type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AGENT_NAMES, type AgentKind, type SessionStatus, type SlashCommand } from "../api";
 import { ACCEPT, attachProblem, namePasted } from "../attachments";
 import { PendingChips } from "./Attachments";
-import { SlashMenu, matchCommands } from "./SlashMenu";
+import { matchCommands, SlashMenu } from "./SlashMenu";
 
 interface Props {
   status: SessionStatus;
@@ -215,9 +215,20 @@ export function Composer({
         </div>
       )}
       {error && <div className="composer-error">{error}</div>}
-      <PendingChips files={files} disabled={busy} onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))} />
+      <PendingChips
+        files={files}
+        disabled={busy}
+        onRemove={(index) => setFiles((current) => current.filter((_, i) => i !== index))}
+      />
       {menuOpen && (
-        <SlashMenu commands={commands} error={commandsError} query={query} active={active} onPick={pick} onHover={setActive} />
+        <SlashMenu
+          commands={commands}
+          error={commandsError}
+          query={query}
+          active={active}
+          onPick={pick}
+          onHover={setActive}
+        />
       )}
       <textarea
         ref={input}
@@ -302,11 +313,12 @@ export function Composer({
         <div className="composer-controls">{controls}</div>
         {picker}
         {working ? (
-          <button className="button danger" onClick={() => void stop()} disabled={busy}>
+          <button type="button" className="button danger" onClick={() => void stop()} disabled={busy}>
             Stop
           </button>
         ) : (
           <button
+            type="button"
             className="button send"
             onClick={() => void send()}
             disabled={busy || (!text.trim() && !files.length) || sendBlocked}

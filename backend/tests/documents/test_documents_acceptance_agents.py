@@ -18,7 +18,6 @@ import asyncio
 import importlib.util
 import json
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -28,10 +27,7 @@ from fastapi.testclient import TestClient
 
 from app.files.attachments import make_read_only, mark_from_elsewhere
 from app.files.extract import make_text_copy
-
-from support import attachment_samples
-from support import document_samples as samples
-from support import fake_ollama
+from support import attachment_samples, document_samples as samples, fake_ollama
 from support.attachments import upload
 from support.hub import opened_files
 from support.wired import (
@@ -165,13 +161,18 @@ def test_local_model_writes_outputs_but_not_originals(wired: WiredHub) -> None:
     original = Path(note["path"])
     before = original.read_bytes()
     wired.ollama.watch = outputs
-    wired.ollama.fake = fake_ollama.FakeOllama(script=[
-        {"content": "Writing the summary.", "tool_calls": [
-            ("write_file", {"path": str(outputs / "summary.txt"), "content": "summary from the local model\n"}),
-            ("write_file", {"path": str(original), "content": "overwritten\n"}),
-        ]},
-        "Wrote outputs/summary.txt.",
-    ])
+    wired.ollama.fake = fake_ollama.FakeOllama(
+        script=[
+            {
+                "content": "Writing the summary.",
+                "tool_calls": [
+                    ("write_file", {"path": str(outputs / "summary.txt"), "content": "summary from the local model\n"}),
+                    ("write_file", {"path": str(original), "content": "overwritten\n"}),
+                ],
+            },
+            "Wrote outputs/summary.txt.",
+        ]
+    )
     body = wired.send(session_id, "Summarize my notes into a new file", [note["id"]])
     assert body["status"] == "completed", body
 
@@ -191,10 +192,12 @@ def test_local_model_finds_hub_doc_on_its_path(wired: WiredHub) -> None:
     real PowerShell here, so this asks PowerShell itself where `hub-doc` is."""
     session_id = wired.chat("ollama", model=fake_ollama.MODEL)
     outputs = wired.outputs(session_id)
-    wired.ollama.fake = fake_ollama.FakeOllama(script=[
-        {"tool_calls": [("run_command", {"command": "(Get-Command hub-doc).Source; $env:HUB_DOC_OUTPUTS"})]},
-        "Found it.",
-    ])
+    wired.ollama.fake = fake_ollama.FakeOllama(
+        script=[
+            {"tool_calls": [("run_command", {"command": "(Get-Command hub-doc).Source; $env:HUB_DOC_OUTPUTS"})]},
+            "Found it.",
+        ]
+    )
     body = wired.send(session_id, "Where is hub-doc?")
     assert body["status"] == "completed", body
     result = tool_messages(wired.ollama.fake.calls[-1])[0]
@@ -222,7 +225,10 @@ def test_outputs_are_listed_opened_and_saved_elsewhere(client: TestClient, tmp_p
     assert api.open("report (edited).docx").json() == {"action": "opened"}
     # An agent's script is shown in Explorer, never run (as PR 1 does for attachments).
     assert api.open("fix.ps1").json() == {"action": "revealed"}
-    assert [(Path(p).name, reveal) for p, reveal in opened_files] == [("report (edited).docx", False), ("fix.ps1", True)]
+    assert [(Path(p).name, reveal) for p, reveal in opened_files] == [
+        ("report (edited).docx", False),
+        ("fix.ps1", True),
+    ]
 
     destination = tmp_path / "chosen" / "my report.docx"
     destination.parent.mkdir()
@@ -245,11 +251,21 @@ def test_outputs_routes_refuse_anything_outside_outputs(client: TestClient, tmp_
     (secret_dir / "secret.txt").write_text("secret", encoding="utf-8")
     junction = outputs / "link"
     if os.name == "nt":
-        assert subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(secret_dir)],
-                              capture_output=True).returncode == 0
+        assert (
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(junction), str(secret_dir)], capture_output=True
+            ).returncode
+            == 0
+        )
     try:
-        bad_names = [f"../{attachment_folder}/notes.txt", f"..\\{attachment_folder}\\notes.txt", str(original),
-                     str(secret_dir / "secret.txt"), "", "nope.txt"]
+        bad_names = [
+            f"../{attachment_folder}/notes.txt",
+            f"..\\{attachment_folder}\\notes.txt",
+            str(original),
+            str(secret_dir / "secret.txt"),
+            "",
+            "nope.txt",
+        ]
         if os.name == "nt":
             bad_names.append("link/secret.txt")
         opened_files.clear()
@@ -299,7 +315,11 @@ def test_output_files_are_served_for_the_preview_and_nothing_runs_as_a_page(clie
         "chart.png": (attachment_samples.png(), "image/png", "inline"),
         "notes.md": (b"# Notes", "text/plain; charset=utf-8", "inline"),
         "page.html": (b"<script>alert(1)</script>", "application/octet-stream", "attachment"),
-        "art.svg": (b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>", "application/octet-stream", "attachment"),
+        "art.svg": (
+            b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>",
+            "application/octet-stream",
+            "attachment",
+        ),
         "feed.xml": (b"<?xml version='1.0'?><x/>", "application/octet-stream", "attachment"),
         "tool.exe": (b"MZ", "application/octet-stream", "attachment"),
     }
@@ -330,13 +350,27 @@ def test_document_links_open_in_the_browser_only_when_they_are_web_links(client:
     http(s) and mailto are handed to Windows, behind the token."""
     opened_files.clear()
     # Characters such as | ^ { } \ and ' are fine in a real link: os.startfile runs no shell.
-    good = ["https://example.com/a?b=1", "mailto:someone@example.com", "https://example.com/search?q={a|b}^c",
-            r"https://example.com/path\to", "https://en.wikipedia.org/wiki/O'Brien"]
+    good = [
+        "https://example.com/a?b=1",
+        "mailto:someone@example.com",
+        "https://example.com/search?q={a|b}^c",
+        r"https://example.com/path\to",
+        "https://en.wikipedia.org/wiki/O'Brien",
+    ]
     for url in good:
         assert client.post("/api/links/open", json={"url": url}).status_code == 204, url
-    for bad in ("file:///C:/Windows/System32/calc.exe", r"C:\Windows\notepad.exe", r"\\server\share\x",
-                "javascript:alert(1)", "ms-settings:", "https://", "https://example.com/a b", 'http://x" & calc',
-                "http://[abc]/", "https://example.com/\x07"):
+    for bad in (
+        "file:///C:/Windows/System32/calc.exe",
+        r"C:\Windows\notepad.exe",
+        r"\\server\share\x",
+        "javascript:alert(1)",
+        "ms-settings:",
+        "https://",
+        "https://example.com/a b",
+        'http://x" & calc',
+        "http://[abc]/",
+        "https://example.com/\x07",
+    ):
         assert client.post("/api/links/open", json={"url": bad}).status_code == 400, bad
     anonymous = TestClient(client.app, base_url=str(client.base_url))
     assert anonymous.post("/api/links/open", json={"url": "https://example.com"}).status_code in (401, 403)
@@ -347,9 +381,12 @@ def test_an_agents_new_file_shows_in_the_outputs_list(wired: WiredHub) -> None:
     """Plan: PR 2 > Outputs folder: a file an agent writes during a turn is what the list shows afterwards."""
     session_id = wired.chat("ollama", model=fake_ollama.MODEL)
     outputs = wired.outputs(session_id)
-    wired.ollama.fake = fake_ollama.FakeOllama(script=[
-        {"tool_calls": [("write_file", {"path": str(outputs / "answer.md"), "content": "# Answer\n"})]}, "Done.",
-    ])
+    wired.ollama.fake = fake_ollama.FakeOllama(
+        script=[
+            {"tool_calls": [("write_file", {"path": str(outputs / "answer.md"), "content": "# Answer\n"})]},
+            "Done.",
+        ]
+    )
     assert wired.send(session_id, "Write the answer to a file")["status"] == "completed"
     names = [row["name"] for row in OutputsApi(wired.client, session_id).list().json()]
     assert names == ["answer.md"]
@@ -388,8 +425,16 @@ def test_pandas_isnt_shipped() -> None:
 def test_the_extract_worker_doesnt_load_numpy(tmp_path: Path) -> None:
     """Regression (probe s.6): whatever the engineer adds, the worker's `import openpyxl` must not pull numpy (and its
     OpenBLAS reservation) into the capped process, unless OPENBLAS_NUM_THREADS=1 is set first."""
-    probe = subprocess.run([sys.executable, "-I", "-c",
-                            "import sys, os, openpyxl; print('numpy' in sys.modules, os.environ.get('OPENBLAS_NUM_THREADS'))"],
-                           capture_output=True, text=True, timeout=60)
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import sys, os, openpyxl; print('numpy' in sys.modules, os.environ.get('OPENBLAS_NUM_THREADS'))",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     loaded, threads = probe.stdout.split()
     assert loaded == "False" or threads == "1", probe.stdout

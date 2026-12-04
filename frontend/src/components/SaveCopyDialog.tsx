@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { FolderPicker } from "./FolderPicker";
 
 /** Save as…: a folder from the hub's own folder picker plus a file name. The desktop app has no native save
  * dialog, and the backend runs on this PC, so it makes the copy (`onSave` gets the full path, returns where it went).
  * Used for agents' output files and generated images. */
-export function SaveCopyDialog(props: { label: string; name: string; onSave: (destination: string) => Promise<string>; onClose: () => void }) {
+export function SaveCopyDialog(props: {
+  label: string;
+  name: string;
+  onSave: (destination: string) => Promise<string>;
+  onClose: () => void;
+}) {
   const { label, onSave, onClose } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   const [folder, setFolder] = useState("");

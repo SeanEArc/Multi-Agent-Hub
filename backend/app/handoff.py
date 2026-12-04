@@ -68,7 +68,10 @@ async def _git(path: Path, *args: str) -> str | None:
     """Output of a git command, or None if it failed, timed out or git is missing."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            "git", "-c", "core.quotepath=false", *args,
+            "git",
+            "-c",
+            "core.quotepath=false",
+            *args,
             cwd=path,
             env={**os.environ, **HEADLESS_GIT_ENV},
             stdin=asyncio.subprocess.DEVNULL,
@@ -107,34 +110,40 @@ def build_brief(
     agent_messages = [e.payload.get("text", "") for e in previous if e.type == EventType.MESSAGE]
     files, commands = files_and_commands(events)
 
-    sections = [
-        f"# Compacted conversation\n\nYou are {AGENT_NAMES[to_agent]}, continuing a task in this project. The user "
-        "compacted your earlier conversation to free up context: you cannot see it any more, and this summary, "
-        "written by Multi-Agent Hub from the session's history, is what you keep. Check the current files before "
-        "changing them, don't redo finished work, and continue from where you stopped."
-    ] if compact else [
-        f"# Handoff from {AGENT_NAMES[from_agent]}\n\n"
-        f"You are {AGENT_NAMES[to_agent]}, taking over a task in this project from another coding agent, "
-        f"{AGENT_NAMES[from_agent]}, because {REASON_TEXT.get(reason, 'the session moved to you')}. "
-        "You cannot see its conversation; this brief, written by Multi-Agent Hub from the session's "
-        "history, is all you get. Check the current files before changing them, don't redo finished "
-        "work, and continue from where it stopped."
-    ]
+    sections = (
+        [
+            f"# Compacted conversation\n\nYou are {AGENT_NAMES[to_agent]}, continuing a task in this project. The user "
+            "compacted your earlier conversation to free up context: you cannot see it any more, and this summary, "
+            "written by Multi-Agent Hub from the session's history, is what you keep. Check the current files before "
+            "changing them, don't redo finished work, and continue from where you stopped."
+        ]
+        if compact
+        else [
+            f"# Handoff from {AGENT_NAMES[from_agent]}\n\n"
+            f"You are {AGENT_NAMES[to_agent]}, taking over a task in this project from another coding agent, "
+            f"{AGENT_NAMES[from_agent]}, because {REASON_TEXT.get(reason, 'the session moved to you')}. "
+            "You cannot see its conversation; this brief, written by Multi-Agent Hub from the session's "
+            "history, is all you get. Check the current files before changing them, don't redo finished "
+            "work, and continue from where it stopped."
+        ]
+    )
     if user_messages:
         sections.append("## The task\n\n" + clip(user_messages[0], MAX_MESSAGE))
     later = user_messages[1:][-LATER_MESSAGES:]
     if later:
-        sections.append("## Later messages from the user, oldest first\n\n" + "\n\n".join(
-            f"- {clip(m, MAX_MESSAGE)}" for m in later
-        ))
+        sections.append(
+            "## Later messages from the user, oldest first\n\n"
+            + "\n\n".join(f"- {clip(m, MAX_MESSAGE)}" for m in later)
+        )
     if files_section := _attachments_section(events):
         sections.append(files_section)
     if generated_section := _generated_section(events):
         sections.append(generated_section)
     if agent_messages:
-        sections.append(f"## Last messages from {AGENT_NAMES[from_agent]}, oldest first\n\n" + "\n\n---\n\n".join(
-            clip(m, MAX_MESSAGE) for m in agent_messages[-LAST_AGENT_MESSAGES:]
-        ))
+        sections.append(
+            f"## Last messages from {AGENT_NAMES[from_agent]}, oldest first\n\n"
+            + "\n\n---\n\n".join(clip(m, MAX_MESSAGE) for m in agent_messages[-LAST_AGENT_MESSAGES:])
+        )
     interrupted = _interrupted_message(previous)
     if interrupted:
         sections.append(
@@ -144,9 +153,10 @@ def build_brief(
     if files:
         sections.append("## Files edited in this session\n\n" + "\n".join(f"- {f}" for f in files))
     if commands:
-        sections.append(f"## Last commands run (up to {LAST_COMMANDS})\n\n" + "\n".join(
-            f"- `{clip(c, 300)}`" for c in commands[-LAST_COMMANDS:]
-        ))
+        sections.append(
+            f"## Last commands run (up to {LAST_COMMANDS})\n\n"
+            + "\n".join(f"- `{clip(c, 300)}`" for c in commands[-LAST_COMMANDS:])
+        )
 
     if compact:
         closing = "## What to do now\n\nThe user's next message follows this summary."
@@ -231,8 +241,12 @@ def _recent_user_images(events: Sequence[SessionEvent], exclude: Sequence[str]) 
             continue
         messages += 1
         for attachment in reversed(message_attachments(event)):
-            if (attachment.is_image and attachment.id not in exclude and Path(attachment.path).is_file()
-                    and all(a.id != attachment.id for a in images)):
+            if (
+                attachment.is_image
+                and attachment.id not in exclude
+                and Path(attachment.path).is_file()
+                and all(a.id != attachment.id for a in images)
+            ):
                 images.append(attachment)
         if messages >= RESENT_IMAGE_MESSAGES or len(images) >= RESENT_IMAGES:
             break
@@ -243,8 +257,10 @@ def _attachments_section(events: Sequence[SessionEvent]) -> str:
     attachments = session_attachments(events)
     if not attachments:
         return ""
-    intro = ("Read them from these paths; never change them. A text copy is the hub's plain-text version of a PDF, "
-             "Word, Excel or CSV file.")
+    intro = (
+        "Read them from these paths; never change them. A text copy is the hub's plain-text version of a PDF, "
+        "Word, Excel or CSV file."
+    )
     if any(a.is_image for a in attachments):
         intro += " Images from the user's last messages come with this message again, when your tools take images."
     lines = ["## Files the user attached", "", intro, ""]
@@ -262,9 +278,13 @@ def _generated_section(events: Sequence[SessionEvent]) -> str:
     images = generated_images(events)
     if not images:
         return ""
-    lines = ["## Images generated in this session", "",
-             "Read them from these paths; never change them. The newest come with this message, when your tools "
-             "take images.", ""]
+    lines = [
+        "## Images generated in this session",
+        "",
+        "Read them from these paths; never change them. The newest come with this message, when your tools "
+        "take images.",
+        "",
+    ]
     lines += [f"- {a.name}: `{a.path}`" for a in images[-LISTED_GENERATED:]]
     if len(images) > LISTED_GENERATED:
         lines.append(f"- … and {len(images) - LISTED_GENERATED} earlier images in the same folder")
@@ -279,7 +299,7 @@ def with_brief(brief: str, text: str) -> str:
 def next_in_chain(chain: Sequence[ChainEntry], current: AgentKind) -> list[ChainEntry]:
     """Agents to try after `current`, in order. An agent not in the chain is followed by the whole chain."""
     agents = [entry.agent for entry in chain]
-    after = chain[agents.index(current) + 1:] if current in agents else chain
+    after = chain[agents.index(current) + 1 :] if current in agents else chain
     return [entry for entry in after if entry.agent != current]
 
 
@@ -332,8 +352,9 @@ def _git_section(git: GitState | None, budget: int) -> str:
         diff = git.diff.strip()
         if len(diff) > room:
             diff = diff[:room] + f"\n... (diff cut off; {len(git.diff):,} characters in full, run `git diff HEAD`)"
-        parts.append("`git diff HEAD` (uncommitted changes; new untracked files are not included):\n\n```diff\n"
-                     + diff + "\n```")
+        parts.append(
+            "`git diff HEAD` (uncommitted changes; new untracked files are not included):\n\n```diff\n" + diff + "\n```"
+        )
     return "\n\n".join(parts)
 
 

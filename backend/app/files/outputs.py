@@ -14,9 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.files.attachments import AttachmentError, AttachmentStore, mark_from_elsewhere, openable_name
 from app.doctool.contract import STAGING_PREFIX
 from app.doctool.paths import real, within
+from app.files.attachments import AttachmentError, AttachmentStore, mark_from_elsewhere, openable_name
 
 OUTPUTS = "outputs"
 LIST_LIMIT = 500
@@ -34,8 +34,12 @@ def changes(before: dict[str, OutputFile], after: dict[str, OutputFile]) -> list
     """What an agent did between two looks at the folder, as saved on an event (`output_files`): files created or
     edited (a new size or time). Deleted files aren't listed."""
     return [
-        {"name": name, "size": file.size, "modified": file.modified,
-         "change": "edited" if name in before else "created"}
+        {
+            "name": name,
+            "size": file.size,
+            "modified": file.modified,
+            "change": "edited" if name in before else "created",
+        }
         for name, file in after.items()
         if name not in before or (file.size, file.modified) != (before[name].size, before[name].modified)
     ]
@@ -60,9 +64,14 @@ class OutputsStore:
         found: list[OutputFile] = []
         for dirpath, dirnames, filenames in os.walk(root):
             # Never follow a junction or link out of the folder, and skip hub-doc's staging folders.
-            dirnames[:] = sorted(d for d in dirnames if not d.startswith(STAGING_PREFIX)
-                                 and Path(os.path.realpath(Path(dirpath) / d)).is_relative_to(root)
-                                 and not (Path(dirpath) / d).is_junction() and not (Path(dirpath) / d).is_symlink())
+            dirnames[:] = sorted(
+                d
+                for d in dirnames
+                if not d.startswith(STAGING_PREFIX)
+                and Path(os.path.realpath(Path(dirpath) / d)).is_relative_to(root)
+                and not (Path(dirpath) / d).is_junction()
+                and not (Path(dirpath) / d).is_symlink()
+            )
             for name in sorted(filenames):
                 path = Path(dirpath) / name
                 if name.startswith(STAGING_PREFIX) or path.is_symlink():
@@ -117,19 +126,24 @@ def save_copy(source: Path, destination: str, attachments_root: Path) -> Path:
     target = Path(destination.strip())
     if not target.is_absolute():
         raise AttachmentError("The destination must be a full path, such as C:\\Users\\you\\Documents\\x.docx.", 400)
-    if os.name == "nt" and (str(target).startswith(("\\\\.\\", "//./")) or "GLOBALROOT" in str(target).upper()
-                            or os.path.isreserved(target)):
+    if os.name == "nt" and (
+        str(target).startswith(("\\\\.\\", "//./")) or "GLOBALROOT" in str(target).upper() or os.path.isreserved(target)
+    ):
         # A device (\\.\, CON, NUL) or an alternate data stream (x.docx:name) is never a place for a copy.
-        raise AttachmentError(f"{destination.strip()} isn't a file name Windows can save to; choose a normal "
-                              "file name.", 400)
+        raise AttachmentError(
+            f"{destination.strip()} isn't a file name Windows can save to; choose a normal file name.", 400
+        )
     # `\\?\C:\...` is the same place as `C:\...`, but realpath keeps the prefix for a file that doesn't exist yet,
     # and the check below then misses the attachments folder (a copy landed among the originals).
     resolved = real(target)
     # By any spelling, and by file identity for each existing parent, so another route to the same folder (an
     # admin share such as \\localhost\C$\...) is refused too.
     if within(resolved, attachments_root) or within(target.parent, attachments_root):
-        raise AttachmentError("Copies can't be saved inside the hub's attachments folder, where the originals "
-                              "are kept. Choose another folder.", 403)
+        raise AttachmentError(
+            "Copies can't be saved inside the hub's attachments folder, where the originals "
+            "are kept. Choose another folder.",
+            403,
+        )
     if not resolved.parent.is_dir():
         raise AttachmentError(f"The folder {resolved.parent} doesn't exist.", 400)
     if resolved.is_dir():

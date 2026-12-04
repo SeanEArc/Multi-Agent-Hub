@@ -1,14 +1,14 @@
 import {
   AGENT_NAMES,
-  sessionModel,
-  workdir,
   type AgentKind,
   type AgentSession,
   type SessionEvent,
   type SessionStatus,
+  sessionModel,
+  workdir,
 } from "../api";
 import { timeAgo } from "../format";
-import { planCounts, type PlanItem } from "../progress";
+import { type PlanItem, planCounts } from "../progress";
 import { AgentChip, agentClass } from "./AgentBadge";
 import { StatusBadge } from "./StatusBadge";
 import { PLAN_LABELS, summarize, truncate } from "./Transcript";
@@ -35,7 +35,7 @@ export function Dashboard({ sessions, onSelect, onNew }: Props) {
       <div className="empty-state">
         <h2>No sessions yet</h2>
         <p className="muted">Start a session to put an agent to work on a project.</p>
-        <button className="button primary" onClick={onNew}>
+        <button type="button" className="button primary" onClick={onNew}>
           + New session
         </button>
       </div>
@@ -74,7 +74,11 @@ export function Dashboard({ sessions, onSelect, onNew }: Props) {
 function SessionCard({ session, onSelect }: { session: AgentSession; onSelect: () => void }) {
   const worktree = session.worktree;
   return (
-    <button className={`session-card status-${session.status} ${agentClass(session.agent)}`} onClick={onSelect}>
+    <button
+      type="button"
+      className={`session-card status-${session.status} ${agentClass(session.agent)}`}
+      onClick={onSelect}
+    >
       <span className="session-card-top">
         <span className="session-card-title">{session.title}</span>
         <StatusBadge status={session.status} />

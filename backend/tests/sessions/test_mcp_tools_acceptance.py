@@ -29,17 +29,48 @@ from sqlmodel import Session, select
 from app.files.documents import CLAUDE_RULES
 from app.models import AgentSession, SessionEvent, Setting, Stint
 from app.orchestrator import AgentUnavailable
-
-from support.access import (answer, new_session, no_violations, of_type, send, send_and_rest, set_setting, status,
-                            wait_cards, wait_rest)
+from support.access import (
+    answer,
+    new_session,
+    no_violations,
+    of_type,
+    send,
+    send_and_rest,
+    set_setting,
+    status,
+    wait_cards,
+    wait_rest,
+)
 from support.claude import ClaudeLog, claude_session_argv, value
 from support.codex import CodexLog, wait_dead
 from support.hub import hub_app, make_client
-from support.mcp import (ALLOW_KEY, LIST_KEY, SERVER_KEYS, TOOL_KEYS, allow, allowable_name, allowed, by_name,
-                         has_skip_note, mcp_overrides, put_allowed, refresh, refresh_path, settings,
-                         stored_servers, tool_rows)
-from support.mcp_samples import (CODEX_APPS_TOOLS, CODEX_CURSOR, IMAGE_TEXT, SENTINELS, image_bytes, image_data,
-                                 saved_extensions)
+from support.mcp import (
+    ALLOW_KEY,
+    LIST_KEY,
+    SERVER_KEYS,
+    TOOL_KEYS,
+    allow,
+    allowable_name,
+    allowed,
+    by_name,
+    has_skip_note,
+    mcp_overrides,
+    put_allowed,
+    refresh,
+    refresh_path,
+    settings,
+    stored_servers,
+    tool_rows,
+)
+from support.mcp_samples import (
+    CODEX_APPS_TOOLS,
+    CODEX_CURSOR,
+    IMAGE_TEXT,
+    SENTINELS,
+    image_bytes,
+    image_data,
+    saved_extensions,
+)
 from support.wired import OutputsApi, WiredHub, allowed_tools, turn_writable_roots
 
 AGENTS = ("claude", "codex")
@@ -65,7 +96,9 @@ def mcp_rules(argv: list[str]) -> list[str]:
     return [r for r in allowed_tools(argv) if r.startswith("mcp__")]
 
 
-APPROVE = re.compile(r"""^mcp_servers\.([A-Za-z0-9_-]+)\.tools\.([A-Za-z0-9_-]+)\.approval_mode=("approve"|'approve')$""")
+APPROVE = re.compile(
+    r"""^mcp_servers\.([A-Za-z0-9_-]+)\.tools\.([A-Za-z0-9_-]+)\.approval_mode=("approve"|'approve')$"""
+)
 
 
 def approved_pairs(argv: list[str]) -> list[tuple[str, str]]:
@@ -89,8 +122,12 @@ def codex_session_argv(codex_log: CodexLog) -> list[str]:
 def mcp_results(wired: WiredHub, session_id: str, tool: str) -> list[dict]:
     """The `tool_result` payloads of the session's calls to `tool` (an MCP tool name, matched in the tool_use)."""
     trail = wired.events(session_id)
-    ids = {e["payload"].get("tool_use_id") for e in trail if e["type"] == "tool_use"
-           and tool in json.dumps({k: e["payload"].get(k) for k in ("name", "input", "server", "tool")})}
+    ids = {
+        e["payload"].get("tool_use_id")
+        for e in trail
+        if e["type"] == "tool_use"
+        and tool in json.dumps({k: e["payload"].get(k) for k in ("name", "input", "server", "tool")})
+    }
     found = [e["payload"] for e in trail if e["type"] == "tool_result" and e["payload"].get("tool_use_id") in ids]
     assert found, f"no tool_result for {tool}: {[(e['type'], e['payload']) for e in trail]}"
     return found
@@ -153,11 +190,25 @@ def test_each_agents_allow_list_is_saved_and_read_back(wired: WiredHub) -> None:
     assert allowed(wired.client, "claude") == [] and allowed(wired.client, "codex")[1] == ("docs", "fetch")
 
 
-@pytest.mark.parametrize("server, tool", [
-    ("my.dotted", "make_image"), ("img", "search.query"), ("a b", "x"), ("img", "make image"),
-    ("plugin:engineering:slack", "post"), ('i"mg', "x"), ("img", "x'y"), ("", "x"), ("img", ""),
-    ("img", "x;rm"), ("im\ng", "x"), ("img", "café"), ("img", "x=y"), ("mcp_servers.img", "x"),
-])
+@pytest.mark.parametrize(
+    "server, tool",
+    [
+        ("my.dotted", "make_image"),
+        ("img", "search.query"),
+        ("a b", "x"),
+        ("img", "make image"),
+        ("plugin:engineering:slack", "post"),
+        ('i"mg', "x"),
+        ("img", "x'y"),
+        ("", "x"),
+        ("img", ""),
+        ("img", "x;rm"),
+        ("im\ng", "x"),
+        ("img", "café"),
+        ("img", "x=y"),
+        ("mcp_servers.img", "x"),
+    ],
+)
 def test_a_name_that_cant_go_on_a_command_line_is_refused(wired: WiredHub, server: str, tool: str) -> None:
     """Spec design point 2 / decision 1: server and tool names must match ^[A-Za-z0-9_-]+$ when Settings are saved;
     anything else is refused and nothing is stored."""
@@ -172,8 +223,10 @@ def test_a_name_that_cant_go_on_a_command_line_is_refused(wired: WiredHub, serve
 def test_only_claude_and_codex_have_an_allow_list(wired: WiredHub) -> None:
     """Spec design point 3 / decision 5: the local model has no MCP, so no allow list."""
     body = settings(wired.client)
-    response = wired.client.put("/api/settings", json={**body, ALLOW_KEY: {"claude": [], "codex": [],
-                                                                            "ollama": [{"server": "img", "tool": "x"}]}})
+    response = wired.client.put(
+        "/api/settings",
+        json={**body, ALLOW_KEY: {"claude": [], "codex": [], "ollama": [{"server": "img", "tool": "x"}]}},
+    )
     assert response.status_code == 422, response.text
 
 
@@ -182,8 +235,14 @@ def test_the_stored_tool_list_cant_be_written_by_a_put(wired: WiredHub, logs, pr
     `resolved_access_level`); a PUT carrying a forged one changes nothing."""
     assert refresh(wired.client, "claude").status_code == 200
     before = settings(wired.client)
-    forged = {"claude": {"servers": [{"name": "evil", "status": "connected",
-                                      "tools": [{"name": "x", "allowable": True, "reason": None}]}]}, "codex": None}
+    forged = {
+        "claude": {
+            "servers": [
+                {"name": "evil", "status": "connected", "tools": [{"name": "x", "allowable": True, "reason": None}]}
+            ]
+        },
+        "codex": None,
+    }
     response = wired.client.put("/api/settings", json={**before, LIST_KEY: forged})
     assert response.status_code == 200, response.text
     assert settings(wired.client)[LIST_KEY] == before[LIST_KEY]
@@ -208,12 +267,19 @@ def test_claude_refresh_asks_mcp_status_on_a_short_lived_process(wired: WiredHub
     response = refresh(wired.client, "claude")
     assert response.status_code == 200, response.text
     servers = by_name(response.json()["servers"])
-    assert set(servers) == {"img", "my.dotted", "docs", "plugin:engineering:google calendar",
-                            "plugin:engineering:slack"}
+    assert set(servers) == {
+        "img",
+        "my.dotted",
+        "docs",
+        "plugin:engineering:google calendar",
+        "plugin:engineering:slack",
+    }
     assert [t["name"] for t in servers["img"]["tools"]] == ["make_image", "other_tool"]
     assert servers["img"]["status"] == "connected"
-    assert servers["plugin:engineering:slack"]["status"] == "needs-auth" and servers["plugin:engineering:slack"][
-        "tools"] == []
+    assert (
+        servers["plugin:engineering:slack"]["status"] == "needs-auth"
+        and servers["plugin:engineering:slack"]["tools"] == []
+    )
     [pid] = [p for p in claude_log.pids() if "mcp_status" in claude_log.kinds(p)]
     assert "user" not in claude_log.kinds(pid), claude_log.kinds(pid)
     assert claude_log.kinds(pid)[0] == "initialize"
@@ -241,10 +307,20 @@ def test_codex_refresh_reads_every_page_on_a_short_lived_app_server(wired: Wired
 
 
 EXPECTED_ALLOWABLE = {
-    "claude": {("img", "make_image"): True, ("img", "other_tool"): True, ("my.dotted", "make_image"): False,
-               ("docs", "fetch"): True, ("docs", "search.query"): False},
-    "codex": {("img", "make_image"): True, ("my.dotted", "make_image"): False, ("docs", "search.query"): False,
-              ("codex_apps", "connector_tool_000"): False, ("cua_repl", "click"): False},
+    "claude": {
+        ("img", "make_image"): True,
+        ("img", "other_tool"): True,
+        ("my.dotted", "make_image"): False,
+        ("docs", "fetch"): True,
+        ("docs", "search.query"): False,
+    },
+    "codex": {
+        ("img", "make_image"): True,
+        ("my.dotted", "make_image"): False,
+        ("docs", "search.query"): False,
+        ("codex_apps", "connector_tool_000"): False,
+        ("cua_repl", "click"): False,
+    },
 }
 # Codex's own servers: listed, never allowable (codex-cli refuses to start with an override for a server missing from
 # config.toml; coordinator decision 2026-12-03 after the engineer's probe).
@@ -264,16 +340,17 @@ def test_odd_names_are_listed_but_cant_be_allowed(wired: WiredHub, logs, probe_s
     for server in servers:
         for tool in server["tools"]:
             built_in = agent == "codex" and server["name"] in CODEX_BUILT_IN
-            assert tool["allowable"] is (allowable_name(server["name"]) and allowable_name(tool["name"])
-                                         and not built_in), tool
+            assert tool["allowable"] is (
+                allowable_name(server["name"]) and allowable_name(tool["name"]) and not built_in
+            ), tool
             if not tool["allowable"]:
                 assert isinstance(tool.get("reason"), str) and tool["reason"].strip() and "\n" not in tool["reason"]
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_nothing_from_a_servers_config_is_stored_logged_or_returned(wired: WiredHub, logs, probe_servers, engine: Any,
-                                                                    caplog: pytest.LogCaptureFixture,
-                                                                    agent: str) -> None:
+def test_nothing_from_a_servers_config_is_stored_logged_or_returned(
+    wired: WiredHub, logs, probe_servers, engine: Any, caplog: pytest.LogCaptureFixture, agent: str
+) -> None:
     """Spec/decision 2: keep only {agent, server, tool, status/auth}. Never store, log or send a server's `config`
     (launch command, args, env with API keys), Codex's headers/URLs, descriptions or schemas."""
     caplog.set_level("DEBUG")
@@ -291,9 +368,9 @@ def test_nothing_from_a_servers_config_is_stored_logged_or_returned(wired: Wired
 
 
 @pytest.mark.parametrize("mode, timeout", [("initdie", None), ("noinit", 2)])
-def test_a_failed_claude_refresh_keeps_the_previous_list(wired: WiredHub, logs, probe_servers,
-                                                         monkeypatch: pytest.MonkeyPatch, mode: str,
-                                                         timeout: int | None) -> None:
+def test_a_failed_claude_refresh_keeps_the_previous_list(
+    wired: WiredHub, logs, probe_servers, monkeypatch: pytest.MonkeyPatch, mode: str, timeout: int | None
+) -> None:
     """Decision 3: a failure (the CLI exits, or times out) returns an error and keeps the previous list; the timeout is
     real (`mcp_refresh_timeout`), and the process doesn't outlive it."""
     claude_log, _ = logs
@@ -312,6 +389,7 @@ def test_a_failed_claude_refresh_keeps_the_previous_list(wired: WiredHub, logs, 
 
 def test_a_refresh_with_the_cli_missing_is_an_error(engine: Any, tmp_path_factory: pytest.TempPathFactory) -> None:
     """Decision 3: CLI missing returns an error (never a 500 crash) and stores nothing."""
+
     def missing(session: AgentSession, stint: Stint, cwd: Path):
         raise AgentUnavailable(f"The {stint.agent} agent is not available")
 
@@ -354,8 +432,10 @@ def test_settings_open_without_starting_anything_and_survive_a_restart(wired: Wi
     with make_client(wired.make_app()) as restarted:
         body = restarted.get("/api/settings").json()
     assert {agent: (body[LIST_KEY][agent] or {}).get("servers") for agent in AGENTS} == lists
-    assert body[ALLOW_KEY] == {"claude": [{"server": "img", "tool": "make_image"}],
-                               "codex": [{"server": "img", "tool": "make_image"}]}
+    assert body[ALLOW_KEY] == {
+        "claude": [{"server": "img", "tool": "make_image"}],
+        "codex": [{"server": "img", "tool": "make_image"}],
+    }
     assert len(wired.launches) == launched, "opening Settings started a CLI"
 
 
@@ -394,16 +474,28 @@ def test_codex_gets_one_config_override_per_allowed_tool(wired: WiredHub, logs, 
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_a_stored_name_outside_the_pattern_never_reaches_a_command_line(wired: WiredHub, logs, engine: Any,
-                                                                        agent: str) -> None:
+def test_a_stored_name_outside_the_pattern_never_reaches_a_command_line(
+    wired: WiredHub, logs, engine: Any, agent: str
+) -> None:
     """Spec design point 2: names are checked again at launch. A stored entry that slipped past the API (an older or
     edited database) never reaches the command line; the valid ones still do, and the turn runs."""
     claude_log, codex_log = logs
-    bad = [{"server": "a b", "tool": "x"}, {"server": "img", "tool": 'x" --dangerously-skip-permissions'},
-           {"server": "my.dotted", "tool": "make_image"}, {"server": "img", "tool": "-c"}]
+    bad = [
+        {"server": "a b", "tool": "x"},
+        {"server": "img", "tool": 'x" --dangerously-skip-permissions'},
+        {"server": "my.dotted", "tool": "make_image"},
+        {"server": "img", "tool": "-c"},
+    ]
     with Session(engine) as db:
-        db.merge(Setting(key=ALLOW_KEY, value={agent: [{"server": "img", "tool": "make_image"}, *bad],
-                                               {"claude": "codex", "codex": "claude"}[agent]: []}))
+        db.merge(
+            Setting(
+                key=ALLOW_KEY,
+                value={
+                    agent: [{"server": "img", "tool": "make_image"}, *bad],
+                    {"claude": "codex", "codex": "claude"}[agent]: [],
+                },
+            )
+        )
         db.commit()
     assert wired.client.get("/api/settings").status_code == 200
     session_id = new_session(wired.client, agent, "ask")
@@ -493,8 +585,9 @@ def test_each_agent_keeps_its_own_list_across_handoffs(wired: WiredHub, logs, ag
     allow(wired.client, claude=[("img", "make_image")], codex=[("docs", "fetch")])
     other = "codex" if agent == "claude" else "claude"
     wired.modes[agent] = "limit"
-    session_id = new_session(wired.client, agent, "ask", chain=[{"agent": agent}, {"agent": other}],
-                             limit_policy="auto")
+    session_id = new_session(
+        wired.client, agent, "ask", chain=[{"agent": agent}, {"agent": other}], limit_policy="auto"
+    )
     body = send_and_rest(wired.client, session_id, "go")
     assert body["agent"] == other, body
     wired.modes[agent] = "ok"
@@ -503,8 +596,9 @@ def test_each_agent_keeps_its_own_list_across_handoffs(wired: WiredHub, logs, ag
     wait_rest(wired.client, session_id)
     assert send_and_rest(wired.client, session_id, "back again")["status"] == "completed"
     claude_argvs = [claude_log.argv(p) for p in claude_log.session_pids()]
-    codex_argvs = [e["argv"][1:] for e in codex_log.launches()
-                   if e["pid"] in {r["pid"] for r in codex_log.requests("turn/start")}]
+    codex_argvs = [
+        e["argv"][1:] for e in codex_log.launches() if e["pid"] in {r["pid"] for r in codex_log.requests("turn/start")}
+    ]
     assert claude_argvs and codex_argvs
     assert all(mcp_rules(a) == ["mcp__img__make_image"] for a in claude_argvs), claude_argvs
     assert all(approved_pairs(a) == [("docs", "fetch")] for a in codex_argvs), codex_argvs
@@ -515,8 +609,9 @@ def test_each_agent_keeps_its_own_list_across_handoffs(wired: WiredHub, logs, ag
 
 @pytest.mark.parametrize("level", ["project", "ask", "auto"])
 @pytest.mark.parametrize("agent", AGENTS)
-def test_a_listed_tool_runs_without_a_card_and_its_image_is_saved(wired: WiredHub, logs, agent: str,
-                                                                   level: str) -> None:
+def test_a_listed_tool_runs_without_a_card_and_its_image_is_saved(
+    wired: WiredHub, logs, agent: str, level: str
+) -> None:
     """Acceptance: for both agents a listed MCP tool runs without a card (no Claude `can_use_tool`, no Codex
     elicitation or auto review) and its image shows as a card: saved in the session's outputs folder, named on the
     tool's `tool_result` (`output_files`, created) and served as an image."""
@@ -541,8 +636,9 @@ def test_a_listed_tool_runs_without_a_card_and_its_image_is_saved(wired: WiredHu
 
 
 @pytest.mark.parametrize("agent", AGENTS)
-def test_an_unlisted_tool_on_the_same_server_asks_at_ask_and_is_refused_at_project(wired: WiredHub, logs,
-                                                                                   agent: str) -> None:
+def test_an_unlisted_tool_on_the_same_server_asks_at_ask_and_is_refused_at_project(
+    wired: WiredHub, logs, agent: str
+) -> None:
     """Acceptance / spec: tools not on the list behave as in PR 1: a card at Ask (Claude `can_use_tool`, Codex
     `mcpServer/elicitation/request`), refused at Project."""
     claude_log, codex_log = logs

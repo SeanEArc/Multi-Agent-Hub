@@ -107,7 +107,6 @@
   white-space: nowrap;
 }
 
-
 .composer-picker select {
   width: auto;
   min-width: 0;
@@ -297,4 +296,3 @@
 .dialog-actions.wrap {
   flex-wrap: wrap;
 }
-

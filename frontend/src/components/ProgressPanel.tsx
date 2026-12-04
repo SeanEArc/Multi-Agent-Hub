@@ -1,8 +1,16 @@
-import { useState, type ReactNode } from "react";
-import { DiffStat, DiffView } from "./DiffView";
+import { type ReactNode, useState } from "react";
 import { formatClock, formatTime } from "../format";
-import { planCounts, type FileEdit, type FileTouched, type PlanItem, type Progress, type Subagent, type ToolOutcomes } from "../progress";
-import { PlanList, SubagentSteps, agentName, relativeTo } from "./Transcript";
+import {
+  type FileEdit,
+  type FileTouched,
+  type PlanItem,
+  type Progress,
+  planCounts,
+  type Subagent,
+  type ToolOutcomes,
+} from "../progress";
+import { DiffStat, DiffView } from "./DiffView";
+import { agentName, PlanList, relativeTo, SubagentSteps } from "./Transcript";
 
 interface Props {
   progress: Progress;
@@ -21,7 +29,12 @@ export function ProgressCard({ progress, outcomes, projectPath, running }: Props
     <section className="progress-card" aria-label="Progress">
       <div className="progress-card-header">
         {plan?.length ? <PlanHeading plan={plan} /> : <strong>Subagents</strong>}
-        <button className="button subtle" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
+        <button
+          type="button"
+          className="button subtle"
+          onClick={() => setCollapsed(!collapsed)}
+          aria-expanded={!collapsed}
+        >
           {collapsed ? "Show" : "Hide"}
         </button>
       </div>
@@ -32,7 +45,13 @@ export function ProgressCard({ progress, outcomes, projectPath, running }: Props
             <div className={plan?.length ? "progress-subagents divided" : "progress-subagents"}>
               {plan?.length ? <span className="muted small">Subagents</span> : null}
               {subagents.map((s) => (
-                <SubagentRow key={s.event.id} subagent={s} outcomes={outcomes} projectPath={projectPath} running={running} />
+                <SubagentRow
+                  key={s.event.id}
+                  subagent={s}
+                  outcomes={outcomes}
+                  projectPath={projectPath}
+                  running={running}
+                />
               ))}
             </div>
           )}
@@ -43,7 +62,13 @@ export function ProgressCard({ progress, outcomes, projectPath, running }: Props
 }
 
 /** Layout C: a side panel with the plan, subagents, every file the session changed, then `children`. */
-export function ProgressAside({ progress, outcomes, projectPath, running, children }: Props & { children?: ReactNode }) {
+export function ProgressAside({
+  progress,
+  outcomes,
+  projectPath,
+  running,
+  children,
+}: Props & { children?: ReactNode }) {
   const { plan, subagents, files } = progress;
   return (
     <aside className="progress-aside" aria-label="Progress">
@@ -65,7 +90,13 @@ export function ProgressAside({ progress, outcomes, projectPath, running, childr
         {subagents.length ? (
           <div className="progress-subagents">
             {subagents.map((s) => (
-              <SubagentRow key={s.event.id} subagent={s} outcomes={outcomes} projectPath={projectPath} running={running} />
+              <SubagentRow
+                key={s.event.id}
+                subagent={s}
+                outcomes={outcomes}
+                projectPath={projectPath}
+                running={running}
+              />
             ))}
           </div>
         ) : (
@@ -96,7 +127,13 @@ function FileHistory({ file, projectPath }: { file: FileTouched; projectPath: st
   const count = file.edits.length;
   return (
     <li className="file-history">
-      <button className="file-history-summary" onClick={() => setOpen(!open)} aria-expanded={open} title={file.path}>
+      <button
+        type="button"
+        className="file-history-summary"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        title={file.path}
+      >
         <span className="tool-toggle" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>
@@ -112,12 +149,7 @@ function FileHistory({ file, projectPath }: { file: FileTouched; projectPath: st
             <li key={`${edit.event.id}-${i}`}>
               {edit.diff ? (
                 // Each edit is a dropdown, open when it's small.
-                <DiffView
-                  diffs={[edit.diff]}
-                  projectPath={projectPath}
-                  collapsible
-                  label={<EditLabel edit={edit} />}
-                />
+                <DiffView diffs={[edit.diff]} projectPath={projectPath} collapsible label={<EditLabel edit={edit} />} />
               ) : (
                 <div className="file-edit-meta muted">
                   <EditLabel edit={edit} />
@@ -177,7 +209,7 @@ function SubagentRow({ subagent, outcomes, projectPath, running }: SubagentRowPr
   const toolSteps = subagent.steps.filter((e) => e.type === "tool_use").length;
   return (
     <div className="subagent">
-      <button className="subagent-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <button type="button" className="subagent-summary" onClick={() => setOpen(!open)} aria-expanded={open}>
         <span className="tool-toggle" aria-hidden="true">
           {open ? "▾" : "▸"}
         </span>

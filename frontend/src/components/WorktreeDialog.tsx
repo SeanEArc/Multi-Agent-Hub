@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, type AgentSession, type Worktree } from "../api";
+import { type AgentSession, ApiError, api, type Worktree } from "../api";
 
 interface Props {
   session: AgentSession;
@@ -23,7 +23,10 @@ export function WorktreeDialog({ session, worktree, busy, onDone, onClose }: Pro
   }, []);
 
   async function remove(options: { commit?: boolean; discard?: boolean } = {}) {
-    if (options.discard && !confirm(`Throw away ${changes?.length ?? 0} uncommitted change(s)? This can't be undone.`)) {
+    if (
+      options.discard &&
+      !confirm(`Throw away ${changes?.length ?? 0} uncommitted change(s)? This can't be undone.`)
+    ) {
       return;
     }
     setWorking(true);
@@ -77,15 +80,17 @@ export function WorktreeDialog({ session, worktree, busy, onDone, onClose }: Pro
 
         {active && (
           <p className="muted small">
-            To bring the work into your checkout, merge the branch, for example{" "}
-            <code>git merge {worktree.branch}</code>. Removing the worktree deletes its folder and keeps the branch (a
-            branch with no commits of its own is deleted too).
+            To bring the work into your checkout, merge the branch, for example <code>git merge {worktree.branch}</code>
+            . Removing the worktree deletes its folder and keeps the branch (a branch with no commits of its own is
+            deleted too).
           </p>
         )}
 
         {changes && (
           <div className="worktree-changes">
-            <p className="small">The worktree has uncommitted changes. Commit them to the branch, or throw them away:</p>
+            <p className="small">
+              The worktree has uncommitted changes. Commit them to the branch, or throw them away:
+            </p>
             <pre>{changes.join("\n")}</pre>
           </div>
         )}
@@ -99,15 +104,26 @@ export function WorktreeDialog({ session, worktree, busy, onDone, onClose }: Pro
           {active &&
             (changes ? (
               <>
-                <button className="button danger" disabled={working} onClick={() => void remove({ discard: true })}>
+                <button
+                  type="button"
+                  className="button danger"
+                  disabled={working}
+                  onClick={() => void remove({ discard: true })}
+                >
                   Discard and remove
                 </button>
-                <button className="button primary" disabled={working} onClick={() => void remove({ commit: true })}>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={working}
+                  onClick={() => void remove({ commit: true })}
+                >
                   Commit and remove
                 </button>
               </>
             ) : (
               <button
+                type="button"
                 className="button primary"
                 disabled={working || busy}
                 title={busy ? "Stop the running turn first" : undefined}

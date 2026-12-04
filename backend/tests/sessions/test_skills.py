@@ -10,10 +10,9 @@ from fastapi.testclient import TestClient
 from app.adapters.claude import ClaudeAdapter
 from app.adapters.codex import CodexAdapter
 from app.adapters.local_tools import LocalTools, ToolError
-from app.models import AgentKind
 from app.commands import menu
+from app.models import AgentKind
 from app.skills import SkillError, SkillLibrary, expand_command, read_skill
-
 from support.paths import FAKE_CLAUDE, FAKE_CODEX
 from support.sessions import create, events_of, prompts_sent, wait_until_idle
 
@@ -41,8 +40,9 @@ def test_read_skill_suggests_switches_from_what_it_needs(tmp_path: Path) -> None
     assert (plain.name, plain.description, plain.warnings) == ("greet", "Greets the user. Use when asked to greet.", [])
     assert plain.suggested == ALL_ON
 
-    claude_only = read_skill(make_skill(tmp_path / "ask", body="Ask with the AskUserQuestion tool.",
-                                        extra="allowed-tools: Read\n"))
+    claude_only = read_skill(
+        make_skill(tmp_path / "ask", body="Ask with the AskUserQuestion tool.", extra="allowed-tools: Read\n")
+    )
     assert claude_only.suggested == {"claude": True, "codex": False, "ollama": False}
     assert any("AskUserQuestion" in w for w in claude_only.warnings)
     assert any("allowed-tools" in w for w in claude_only.warnings)
@@ -138,11 +138,21 @@ def test_menu_lists_only_what_the_agent_can_use(tmp_path: Path) -> None:
     lib.link(make_skill(tmp_path / "mine" / "greet"), {"claude": True, "codex": True})
     claude = menu(AgentKind.CLAUDE, lib, [{"name": "review", "description": "Reviews"}, {"name": "hub:greet"}])
     # Before Claude reported its commands: the four every agent has.
-    assert [(c.name, c.kind) for c in claude] == [("compact", "builtin"), ("context", "builtin"), ("usage", "builtin"),
-                                                  ("code-review", "builtin"), ("review", "skill"), ("greet", "library")]
+    assert [(c.name, c.kind) for c in claude] == [
+        ("compact", "builtin"),
+        ("context", "builtin"),
+        ("usage", "builtin"),
+        ("code-review", "builtin"),
+        ("review", "skill"),
+        ("greet", "library"),
+    ]
     local = menu(AgentKind.OLLAMA, lib, [])
-    assert [(c.name, c.kind) for c in local] == [("compact", "hub"), ("context", "hub"), ("usage", "hub"),
-                                                 ("code-review", "hub")]
+    assert [(c.name, c.kind) for c in local] == [
+        ("compact", "hub"),
+        ("context", "hub"),
+        ("usage", "hub"),
+        ("code-review", "hub"),
+    ]
     local = menu(AgentKind.OLLAMA, lib, None, hub=False)
     # The skill is off for the local model, it has no skills of its own, and a new chat has nothing to compact.
     assert [c.name for c in local] == ["context", "usage", "code-review"]
@@ -166,8 +176,11 @@ def test_claude_gets_the_plugin_dir_and_codex_the_instructions(tmp_path: Path) -
     sent = asyncio.run(dumped(claude))
     assert "--plugin-dir" in sent and "plugin" in sent
 
-    codex = CodexAdapter(tmp_path, command=["python", str(FAKE_CODEX), "ok"],
-                         skill_instructions="## Skills from Multi-Agent Hub\n- greet")
+    codex = CodexAdapter(
+        tmp_path,
+        command=["python", str(FAKE_CODEX), "ok"],
+        skill_instructions="## Skills from Multi-Agent Hub\n- greet",
+    )
     assert "Skills from Multi-Agent Hub" in asyncio.run(dumped(codex))
 
 
@@ -196,15 +209,19 @@ def test_import_a_folder_then_switch_and_remove(client: TestClient, tmp_path: Pa
     assert "Say hello warmly." in preview["skills"][0]["content"]
 
     pick = next(s for s in preview["skills"] if s["name"] == "greet")
-    response = client.post("/api/skills", json={"source": str(source), "picks": [
-        {"path": pick["path"], "agents": {"claude": False, "codex": True, "ollama": True}}]})
+    response = client.post(
+        "/api/skills",
+        json={
+            "source": str(source),
+            "picks": [{"path": pick["path"], "agents": {"claude": False, "codex": True, "ollama": True}}],
+        },
+    )
     assert response.status_code == 201, response.text
     [entry] = client.get("/api/skills").json()["skills"]
     assert (entry["name"], entry["source"], entry["present"]) == ("greet", "link", True)
 
     client.patch("/api/skills/greet", json={"agents": {"ollama": False}})
-    assert client.get("/api/skills").json()["skills"][0]["agents"] == {"claude": False, "codex": True,
-                                                                       "ollama": False}
+    assert client.get("/api/skills").json()["skills"][0]["agents"] == {"claude": False, "codex": True, "ollama": False}
     assert client.delete("/api/skills/greet").status_code == 204
     assert client.get("/api/skills").json()["skills"] == []
     assert (source / "skills" / "greet" / "SKILL.md").is_file()
@@ -217,8 +234,14 @@ def test_import_a_zip_copies_it_in(client: TestClient, tmp_path: Path) -> None:
         z.write(tmp_path / "pack" / "greet" / "SKILL.md", "greet/SKILL.md")
     preview = client.post("/api/skills/preview", json={"source": str(archive)}).json()
     assert preview["kind"] == "zip" and preview["staging_id"]
-    response = client.post("/api/skills", json={"source": str(archive), "staging_id": preview["staging_id"],
-                                                "picks": [{"path": "greet", "agents": ALL_ON}]})
+    response = client.post(
+        "/api/skills",
+        json={
+            "source": str(archive),
+            "staging_id": preview["staging_id"],
+            "picks": [{"path": "greet", "agents": ALL_ON}],
+        },
+    )
     assert response.status_code == 201, response.text
     entry = client.get("/api/skills").json()["skills"][0]
     assert entry["source"] == "copy"
@@ -241,8 +264,9 @@ def test_preview_explains_a_bad_source(client: TestClient, tmp_path: Path) -> No
     assert "No skills were found" in client.post("/api/skills/preview", json={"source": str(empty)}).json()["detail"]
 
 
-def test_repository_skill_update_shows_changes_first(client: TestClient, tmp_path: Path,
-                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+def test_repository_skill_update_shows_changes_first(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import shutil
 
     import app.api.skills as routes
@@ -259,13 +283,20 @@ def test_repository_skill_update_shows_changes_first(client: TestClient, tmp_pat
     monkeypatch.setattr(routes, "is_git_url", lambda source: source.startswith("https://"))
     url = "https://example.com/skills.git"
     preview = client.post("/api/skills/preview", json={"source": url}).json()
-    client.post("/api/skills", json={"source": url, "staging_id": preview["staging_id"],
-                                     "picks": [{"path": "skills/greet", "agents": ALL_ON}]})
+    client.post(
+        "/api/skills",
+        json={
+            "source": url,
+            "staging_id": preview["staging_id"],
+            "picks": [{"path": "skills/greet", "agents": ALL_ON}],
+        },
+    )
     entry = client.get("/api/skills").json()["skills"][0]
     assert (entry["repo"], entry["commit"], entry["subpath"]) == (url, "c1", "skills/greet")
 
     (upstream / "skills" / "greet" / "SKILL.md").write_text(
-        (upstream / "skills" / "greet" / "SKILL.md").read_text().replace("warmly", "briefly"))
+        (upstream / "skills" / "greet" / "SKILL.md").read_text().replace("warmly", "briefly")
+    )
     check = client.post("/api/skills/greet/update").json()
     assert check["up_to_date"] is False and "+Say hello briefly." in check["skill_diff"]
     assert "warmly" in read_skill(Path(entry["path"])).content  # nothing changed yet
@@ -308,8 +339,9 @@ def test_compact_before_the_first_message_does_nothing(client: TestClient, tmp_p
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "/compact"})
     [notice] = [e for e in events_of(client, session_id) if e["type"] == "notice"]
     assert "Nothing to compact" in notice["payload"]["message"]  # nothing started yet
-    assert not any(e["type"] == "user_message" and e["payload"]["text"].startswith("/")
-                   for e in events_of(client, session_id))  # commands aren't saved as messages
+    assert not any(
+        e["type"] == "user_message" and e["payload"]["text"].startswith("/") for e in events_of(client, session_id)
+    )  # commands aren't saved as messages
     for agent in ("claude", "codex", "ollama"):
         body = client.get("/api/skills/commands", params={"agent": agent}).json()
         assert "compact" not in [c["name"] for c in body["commands"]]  # a new chat has nothing to compact

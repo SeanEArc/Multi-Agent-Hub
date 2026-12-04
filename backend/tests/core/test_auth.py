@@ -9,7 +9,6 @@ from sqlalchemy.engine import Engine
 from app.auth import is_loopback, load_or_create_token
 from app.config import Settings
 from app.main import create_app
-
 from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
 
 

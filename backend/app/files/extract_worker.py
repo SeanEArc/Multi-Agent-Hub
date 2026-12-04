@@ -117,8 +117,10 @@ def excel(src: str, w: _Writer) -> None:
             w.write(f"--- Sheet: {sheet.title} ---\n")
             formula_rows = formulas[sheet.title].iter_rows(values_only=True)
             for row, formula_row in zip_longest(sheet.iter_rows(values_only=True), formula_rows, fillvalue=()):
-                cells = [value if value is not None else _formula(formula)
-                         for value, formula in zip_longest(row or (), formula_row or ())]
+                cells = [
+                    value if value is not None else _formula(formula)
+                    for value, formula in zip_longest(row or (), formula_row or ())
+                ]
                 line = _row(iter(cells))
                 if line:
                     w.write(line + "\n")
@@ -225,8 +227,6 @@ def main() -> None:
     sys.stdout.flush()
 
 
-
-
 class WindowsJob:
     """A job object capping each process's committed memory and how many processes may run in it (either cap off when
     None), optionally killing them when the handle closes. Raises OSError when it can't be made or assigned."""
@@ -256,9 +256,17 @@ class WindowsJob:
         self._kernel32 = kernel32
 
         class IoCounters(ctypes.Structure):
-            _fields_ = [(name, ctypes.c_ulonglong) for name in (
-                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
-                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+            _fields_ = [
+                (name, ctypes.c_ulonglong)
+                for name in (
+                    "ReadOperationCount",
+                    "WriteOperationCount",
+                    "OtherOperationCount",
+                    "ReadTransferCount",
+                    "WriteTransferCount",
+                    "OtherTransferCount",
+                )
+            ]
 
         class BasicLimits(ctypes.Structure):
             _fields_ = [
@@ -295,8 +303,9 @@ class WindowsJob:
         )
         limits.BasicLimitInformation.ActiveProcessLimit = active_processes or 0
         limits.ProcessMemoryLimit = memory_limit or 0
-        if not kernel32.SetInformationJobObject(self.handle, self.JobObjectExtendedLimitInformation,
-                                                ctypes.byref(limits), ctypes.sizeof(limits)):
+        if not kernel32.SetInformationJobObject(
+            self.handle, self.JobObjectExtendedLimitInformation, ctypes.byref(limits), ctypes.sizeof(limits)
+        ):
             error = ctypes.get_last_error()
             self.close()
             raise ctypes.WinError(error)

@@ -10,8 +10,15 @@ def turn(task: str, outputs: int = 2, answer: str = "") -> list[dict]:
     """A user message, then tool calls with big outputs, then an answer."""
     messages = [{"role": "user", "content": task}]
     for n in range(outputs):
-        messages.append({"role": "assistant", "content": "",
-                         "tool_calls": [{"function": {"name": "write_file", "arguments": {"path": f"f{n}.txt", "content": BIG}}}]})
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"function": {"name": "write_file", "arguments": {"path": f"f{n}.txt", "content": BIG}}}
+                ],
+            }
+        )
         messages.append({"role": "tool", "content": BIG, "tool_name": "write_file"})
     messages.append({"role": "assistant", "content": f"Done with {task}.{answer}"})
     return messages
@@ -47,7 +54,13 @@ def test_old_tool_outputs_are_shortened_first() -> None:
 def test_earlier_turns_are_dropped_keeping_the_task_and_the_current_turn() -> None:
     current = [{"role": "user", "content": "latest request"}, {"role": "assistant", "content": "working"}]
     long = " " + "z" * 6000  # answers too long to keep
-    messages = [SYSTEM, *turn("the original task", 4), *turn("second", answer=long), *turn("third", answer=long), *current]
+    messages = [
+        SYSTEM,
+        *turn("the original task", 4),
+        *turn("second", answer=long),
+        *turn("third", answer=long),
+        *current,
+    ]
     fitted = fit(messages, 3000)
     assert fitted.tokens <= 3000
     assert fitted.dropped > 0
@@ -69,8 +82,13 @@ def test_earlier_tool_steps_go_before_their_answers() -> None:
     fitted = fit(messages, budget)
     contents = [m.get("content") for m in fitted.messages]
     # The requests and final answers stay as a record of what was done; the tool steps went.
-    assert contents[1:] == ["the original task", "Done with the original task.", "second", "Done with second.",
-                            "latest request"]
+    assert contents[1:] == [
+        "the original task",
+        "Done with the original task.",
+        "second",
+        "Done with second.",
+        "latest request",
+    ]
     assert fitted.dropped == 12
 
 

@@ -1,8 +1,9 @@
 // Excel (.xlsx) in the preview pane: BetterOffice's web engine (WASM in a worker), loaded only when a preview
 // opens (a lazy chunk). Read-only, no toolbar. Charts are drawn as blank boxes, so a workbook with charts gets a
 // note with Open in Excel above the grid.
-import { useEffect, useState } from "react";
+
 import { XlsxEditor } from "@betteroffice/xlsx-react";
+import { useEffect, useState } from "react";
 import { hasCharts } from "../../preview";
 
 interface Props {
@@ -42,7 +43,13 @@ export default function XlsxView({ blob, name, onError, onOpen }: Props) {
         </div>
       )}
       <div className="preview-grid">
-        <XlsxEditor file={file.bytes} fileName={name} readOnly showToolbar={false} onError={(error) => onError(error.message)} />
+        <XlsxEditor
+          file={file.bytes}
+          fileName={name}
+          readOnly
+          showToolbar={false}
+          onError={(error) => onError(error.message)}
+        />
       </div>
     </div>
   );

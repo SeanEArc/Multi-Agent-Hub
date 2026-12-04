@@ -13,6 +13,7 @@ $env:HUB_RELOAD="true"; uv run python -m app.main   # dev auto-reload
 $env:HUB_SIMULATE_LIMIT="claude"; uv run python -m app.main   # dev: Claude's turns end in a fake usage limit (try handoff)
 uv run pytest                                    # all tests
 uv run pytest tests/adapters/test_claude_adapter.py::test_name   # single test
+uv run ruff check --fix; uv run ruff format   # lint and format (CI runs both as checks)
 uv run alembic revision --autogenerate -m "describe change"  # after editing app/models.py; review the file
 uv add <pkg> / uv add --dev <pkg>
 uv run pyinstaller hub-backend.spec --noconfirm  # bundle for the desktop app -> dist/hub-backend/ (hub-backend.exe, hub-doc.exe)
@@ -29,7 +30,7 @@ Live tests (real CLIs, your own accounts) are opt-in; their commands are in `doc
 - **Adapters:** the orchestrator, UI and history depend only on the `AgentAdapter` interface (`app/adapters/base.py`). A usage limit is a `LIMIT_REACHED` event, never an exception. Every CLI launch goes through a `Runner`. Prompts go over stdin, and the native `claude.exe`/`codex.exe` are used, never `.cmd`/`.ps1` shims.
 - **Tests:** `create_app(...)` takes injectable folders, engines and fakes; use them so tests never touch the user's real data, `~/.codex`, skills or Ollama (point `ollama_url` at a closed port when using the real factory). The `engine` fixture is a temp database file per test, never a shared in-memory connection. Test files never import each other: shared helpers go in `tests/support/`, shared fixtures in `tests/conftest.py`.
 - **Dependencies:** no pandas or numpy (they break the 512 MB extract worker; `test_pandas_isnt_shipped`). A new runtime package must be in the third-party notices (`tests/core/test_notices.py`).
-- **Style:** four-space indentation, double-quoted strings, `snake_case`; follow the surrounding code. No formatter or linter is configured. Name tests `test_*.py` / `test_*`.
+- **Style:** ruff formats and lints (`pyproject.toml`; CI fails on findings): run `uv run ruff check --fix` and `uv run ruff format` before committing. A `# noqa: <rule>` says why on the same line. `snake_case`; name tests `test_*.py` / `test_*`.
 
 ## Where to read before changing something
 

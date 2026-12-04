@@ -73,7 +73,7 @@ class DocumentAccess:
             "",
             f"Write every new file for the user (edited copies, exports, pictures) to the session's outputs folder: "
             f"{self.outputs}. Never change attached files; save a changed copy under a new name, such as "
-            "\"report (edited).docx\". Writing a name that is already in the outputs folder replaces your earlier "
+            '"report (edited).docx". Writing a name that is already in the outputs folder replaces your earlier '
             "file there.",
         ]
         if not self.toolkit:
@@ -87,24 +87,22 @@ class DocumentAccess:
             "folder. Run `hub-doc help` for every option.",
             "- `hub-doc xlsx check <file>`: recalculates every formula; lists the formula errors and charts.",
             "- `hub-doc xlsx read <file> [--sheet S] [--range A1:F20]`: the computed values as a table.",
-            "- `hub-doc xlsx edit <file> --out \"<name>.xlsx\" --set \"Sheet!E3==IF(B3=0,0,D3/B3)\" [--set ...]`: a "
+            '- `hub-doc xlsx edit <file> --out "<name>.xlsx" --set "Sheet!E3==IF(B3=0,0,D3/B3)" [--set ...]`: a '
             "recalculated copy that stores the new results; the reply lists changed cells and the errors left "
             "(fix until `errors` is empty). A formula keeps its own `=` after the cell's `=`.",
-            "- `hub-doc xlsx render <file> [--sheet S] [--range A1:F20] --out \"<name>.png\"`: a picture of a sheet.",
-            "- `hub-doc xlsx csv <file> [--sheet S] --out \"<name>.csv\"`: computed values as CSV for your own "
-            "analysis.",
+            '- `hub-doc xlsx render <file> [--sheet S] [--range A1:F20] --out "<name>.png"`: a picture of a sheet.',
+            '- `hub-doc xlsx csv <file> [--sheet S] --out "<name>.csv"`: computed values as CSV for your own analysis.',
             "- `hub-doc docx read <file>`: the text as Markdown, with tracked changes and their authors.",
             "- `hub-doc docx report <file>`: the formatting report (styles, fonts, sizes, spacing, lists, tracked "
             "changes, inconsistencies). Use it to review a document's formatting.",
-            "- `hub-doc docx edit <file> --out \"<name>.docx\" --replace \"old text\" \"new text\" [--replace ...]`: "
+            '- `hub-doc docx edit <file> --out "<name>.docx" --replace "old text" "new text" [--replace ...]`: '
             "replaces text and keeps its formatting; it refuses paragraphs with links, fields or tracked changes.",
             "- `hub-doc docx diff <original> <edited>`: the paragraphs that changed.",
         ]
         if self.office:
             lines += [
-                "- `hub-doc docx pages <file>`: Microsoft Word saves a PDF and PNG page images, to look at the "
-                "layout.",
-                f"- `hub-doc docx compare <original> <edited> --author {author} --out \"<name> (changes).docx\"`: a "
+                "- `hub-doc docx pages <file>`: Microsoft Word saves a PDF and PNG page images, to look at the layout.",
+                f'- `hub-doc docx compare <original> <edited> --author {author} --out "<name> (changes).docx"`: a '
                 "copy showing your edits as tracked changes.",
                 "  These two start Microsoft Word, wait for any other document Word is busy with, and can take up to "
                 "3 minutes: give the shell call a time limit of at least 4 minutes (for example a Bash timeout of "

@@ -9,7 +9,6 @@ import openpyxl
 import pytest
 
 from app.doctool import xlsx
-
 from support import document_samples as samples
 from support.documents import HubDoc, make_session
 
@@ -102,7 +101,9 @@ def test_a_stray_far_cell_doesnt_make_the_walk_slow(hub_doc_exe: str, tmp_path: 
     tool = HubDoc(hub_doc_exe, session.outputs)
     started = time.monotonic()
     checked = tool.xlsx_check(path)
-    assert checked.code == 0 and [(e["cell"], e["error"]) for e in checked.data["errors"]] == [("XFD1048576", "#DIV/0!")]
+    assert checked.code == 0 and [(e["cell"], e["error"]) for e in checked.data["errors"]] == [
+        ("XFD1048576", "#DIV/0!")
+    ]
     edited = tool.run("xlsx", "edit", path, "--set", "S!A1=5")
     assert edited.code == 0 and {c["cell"] for c in edited.data["changed"]} == {"A1", "B2"}
     exported = tool.xlsx_csv(path, "stray.csv", "S")
@@ -119,14 +120,16 @@ def test_the_walk_limit_is_a_million_cells_and_bands_stay_small() -> None:
 
 def test_check_edit_and_csv_never_take_a_full_snapshot(sales: Path, tmp_path: Path, monkeypatch) -> None:
     """A full snapshot cost ~760 MB per million cells and aborted big workbooks under the 2 GB cap."""
+
     def refuse(self):
         raise AssertionError("a full snapshot was taken")
 
     monkeypatch.setattr(xlsx.Book, "snapshot", refuse)
     checked = xlsx.Book.open(str(sales)).check()
     assert {(e["cell"], e["error"]) for e in checked["errors"]} == {c[1:] for c in samples.SALES_ERRORS}
-    edited = xlsx.Book.open(str(sales)).edit(list(f"{k}={v}" for k, v in samples.SALES_FIXES.items()),
-                                             str(tmp_path / "fixed.xlsx"))
+    edited = xlsx.Book.open(str(sales)).edit(
+        [f"{k}={v}" for k, v in samples.SALES_FIXES.items()], str(tmp_path / "fixed.xlsx")
+    )
     assert edited["errors"] == []
     assert {c["cell"] for c in edited["changed"]} == {"E3", "F4", "F5", "E7"}
     xlsx.Book.open(str(sales)).csv("Sales", None, str(tmp_path / "s.csv"))

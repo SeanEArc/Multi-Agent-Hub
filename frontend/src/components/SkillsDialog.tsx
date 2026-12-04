@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   AGENT_NAMES,
-  api,
   type AgentKind,
+  api,
   type FoundSkill,
   type LibrarySkill,
   type ShareableSkill,
@@ -40,8 +40,14 @@ export function SkillsDialog({ onClose }: Props) {
 
   useEffect(() => {
     dialog.current?.showModal();
-    api.skills().then((r) => setSkills(r.skills), (e) => setError(message(e)));
-    api.shareableSkills().then((r) => setShareable(r.skills), () => setShareable([]));
+    api.skills().then(
+      (r) => setSkills(r.skills),
+      (e) => setError(message(e)),
+    );
+    api.shareableSkills().then(
+      (r) => setShareable(r.skills),
+      () => setShareable([]),
+    );
   }, []);
 
   async function run(action: () => Promise<void>) {
@@ -109,8 +115,9 @@ export function SkillsDialog({ onClose }: Props) {
             void run(async () => {
               const result = await api.addSkills({ source: preview.source, staging_id: preview.staging_id, picks });
               setSkills(result.skills);
-              setShareable((list) =>
-                list?.map((s) => (result.skills.some((k) => k.path === s.path) ? { ...s, linked: true } : s)) ?? null,
+              setShareable(
+                (list) =>
+                  list?.map((s) => (result.skills.some((k) => k.path === s.path) ? { ...s, linked: true } : s)) ?? null,
               );
               setPreview(null);
               setSource("");
@@ -146,15 +153,31 @@ export function SkillsDialog({ onClose }: Props) {
                     <div className="skill-row-head">
                       <strong>{skill.name}</strong>
                       <span className="skill-badge">
-                        {!skill.present ? "Missing" : skill.source === "link" ? "Linked" : skill.repo ? "From git" : "Copied"}
+                        {!skill.present
+                          ? "Missing"
+                          : skill.source === "link"
+                            ? "Linked"
+                            : skill.repo
+                              ? "From git"
+                              : "Copied"}
                       </span>
                       <span className="skill-row-actions">
                         {skill.repo && (
-                          <button type="button" className="button subtle" disabled={busy} onClick={() => void checkUpdate(skill)}>
+                          <button
+                            type="button"
+                            className="button subtle"
+                            disabled={busy}
+                            onClick={() => void checkUpdate(skill)}
+                          >
                             Update
                           </button>
                         )}
-                        <button type="button" className="button subtle" disabled={busy} onClick={() => void remove(skill)}>
+                        <button
+                          type="button"
+                          className="button subtle"
+                          disabled={busy}
+                          onClick={() => void remove(skill)}
+                        >
                           Remove
                         </button>
                       </span>
@@ -199,8 +222,8 @@ export function SkillsDialog({ onClose }: Props) {
               </button>
             </form>
             <span className="hint">
-              Folders on this PC are linked, so your edits carry over. Repositories and zips are copied in, and a repository
-              skill can be updated later. Nothing in a skill runs when it is added; you see it first.
+              Folders on this PC are linked, so your edits carry over. Repositories and zips are copied in, and a
+              repository skill can be updated later. Nothing in a skill runs when it is added; you see it first.
             </span>
           </section>
 
@@ -222,7 +245,12 @@ export function SkillsDialog({ onClose }: Props) {
                       <strong>{s.name}</strong>
                       <span className="muted small">{s.description}</span>
                     </span>
-                    <button type="button" className="button subtle" disabled={busy || s.linked} onClick={() => find(s.path)}>
+                    <button
+                      type="button"
+                      className="button subtle"
+                      disabled={busy || s.linked}
+                      onClick={() => find(s.path)}
+                    >
                       {s.linked ? "Shared" : "Share"}
                     </button>
                   </li>
@@ -294,7 +322,12 @@ function PreviewPanel({
   const picks = preview.skills
     .map((s, i) => ({ skill: s, choice: choices[i] }))
     .filter(({ choice, skill }) => choice.include && !skill.exists);
-  const where = preview.kind === "folder" ? "linked from this folder" : preview.kind === "git" ? "copied from the repository" : "copied from the zip";
+  const where =
+    preview.kind === "folder"
+      ? "linked from this folder"
+      : preview.kind === "git"
+        ? "copied from the repository"
+        : "copied from the zip";
 
   function set(i: number, change: Partial<(typeof choices)[number]>) {
     setChoices((list) => list.map((c, j) => (j === i ? { ...c, ...change } : c)));
@@ -357,7 +390,9 @@ function PreviewPanel({
           type="button"
           className="button primary"
           disabled={busy || picks.length === 0}
-          onClick={() => onAdd(picks.map(({ skill, choice }) => ({ path: skill.subpath ?? skill.path, agents: choice.agents })))}
+          onClick={() =>
+            onAdd(picks.map(({ skill, choice }) => ({ path: skill.subpath ?? skill.path, agents: choice.agents })))
+          }
         >
           Add {picks.length} skill{picks.length === 1 ? "" : "s"}
         </button>

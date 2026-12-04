@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy.engine import Engine
 
 from app.main import create_app
-
 from support.hub import TEST_TOKEN, fake_adapter_factory, opened_files
 
 
@@ -17,10 +16,21 @@ def office_app(engine: Engine, tmp: Path, command: list[str], timeout: float = 6
     accepted = inspect.signature(create_app).parameters
     if "office_command" not in accepted or "office_timeout" not in accepted:
         pytest.fail("create_app has no office_command / office_timeout yet (revision 4 PR 2 Office detection)")
-    return create_app(engine, fake_adapter_factory, token=TEST_TOKEN, worktrees_dir=tmp / "worktrees",
-                      chats_dir=tmp / "chats", codex_home=tmp / "codex-home", skills_dir=tmp / "skills",
-                      claude_home=tmp / "claude-home", discover_native=False, attachments_dir=tmp / "attachments",
-                      open_file=opened_files.append_call, office_command=command, office_timeout=timeout)
+    return create_app(
+        engine,
+        fake_adapter_factory,
+        token=TEST_TOKEN,
+        worktrees_dir=tmp / "worktrees",
+        chats_dir=tmp / "chats",
+        codex_home=tmp / "codex-home",
+        skills_dir=tmp / "skills",
+        claude_home=tmp / "claude-home",
+        discover_native=False,
+        attachments_dir=tmp / "attachments",
+        open_file=opened_files.append_call,
+        office_command=command,
+        office_timeout=timeout,
+    )
 
 
 SYNCHRONIZE = 0x00100000
@@ -45,8 +55,11 @@ def alive(pid: int) -> bool:
 
 def running_office(exclude: Path) -> list[str]:
     """Real WINWORD.EXE/EXCEL.EXE processes (not this test's fakes), so the test never risks the user's documents."""
-    script = ("Get-CimInstance Win32_Process -Filter \"Name='WINWORD.EXE' or Name='EXCEL.EXE'\" | "
-              "ForEach-Object { $_.ExecutablePath }")
-    out = subprocess.run(["powershell.exe", "-NoProfile", "-Command", script], capture_output=True, text=True,
-                         timeout=60).stdout
+    script = (
+        "Get-CimInstance Win32_Process -Filter \"Name='WINWORD.EXE' or Name='EXCEL.EXE'\" | "
+        "ForEach-Object { $_.ExecutablePath }"
+    )
+    out = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=60
+    ).stdout
     return [line for line in out.splitlines() if line.strip() and not line.lower().startswith(str(exclude).lower())]

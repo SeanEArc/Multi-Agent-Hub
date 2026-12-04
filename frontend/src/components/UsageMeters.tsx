@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AGENT_NAMES, api, type AgentKind, type AgentUsage } from "../api";
+import { AGENT_NAMES, type AgentKind, type AgentUsage, api } from "../api";
 import { agentClass } from "./AgentBadge";
 
 const POLL_MS = 60000;
