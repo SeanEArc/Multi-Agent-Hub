@@ -318,37 +318,13 @@ class _Turns:
                 async for event in events:
                     if session_id in self._paused and _ends_turn(event):
                         continue  # the pause's question ends it instead (below)
-                    if event.type is EventType.ERROR and event.data.get("stopped"):
-                        status = SessionStatus.READY
-                    else:
-                        status = RESTING_STATUS.get(event.type, status)
-                    if event.type is EventType.ERROR and not is_unavailable_model_error(error):
-                        # Keep an unavailable-model error over a later generic one ("exited before finishing").
-                        error = event.data.get("message")
+                    status = _resting_status(event, status)
+                    error = _turn_error(event, error)
                     if event.type is EventType.LIMIT_REACHED:
                         limit_reached = True
                     if event.type is EventType.STARTED:
-                        # Codex only reports its thread id once the turn starts; save it so replies resume it.
-                        self._save_native_session_id(stint.id, event.data.get("session_id"))
-                        # Claude lists what it can use this turn (skills, commands, MCP servers): kept for the
-                        # `/` menu, not in the saved event.
-                        capabilities = event.data.pop("capabilities", None)
-                        if capabilities:
-                            self._record_capabilities(stint.agent, capabilities)
-                        # Its MCP servers and tools (Claude's `init`): Settings' list, updated for free.
-                        if isinstance(mcp := event.data.pop("mcp_tools", None), dict):
-                            self._record_mcp_tools(stint.agent, mcp)
-                    if event.type is EventType.TOOL_RESULT and isinstance(event.data.get("image"), dict):
-                        await asyncio.to_thread(self._keep_image, session_id, event, generated)
-                    if event.type is EventType.TOOL_RESULT or event.type in RESTING_STATUS:
-                        # Files written to the outputs folder since the last look, for the transcript: by this tool,
-                        # or (at the turn's end) by something no result reported, such as a background command.
-                        current = await asyncio.to_thread(self._output_files, session_id)
-                        if changed := changes(known, current):
-                            if generated:
-                                await asyncio.to_thread(_mark_image_copies, changed, current, generated)
-                            event.data["output_files"] = changed
-                        known = current
+                        self._record_started(stint, event)
+                    known = await self._turn_files(session_id, event, known, generated)
                     self._save_event(session_id, stint, event)
                     if event.type is EventType.APPROVAL_REQUEST:
                         self._hold(session_id, stint, event.data)
@@ -361,22 +337,62 @@ class _Turns:
             self._save_event(session_id, stint, AgentEvent(EventType.ERROR, {"message": f"Agent run failed: {exc}"}))
             status = SessionStatus.FAILED
         finally:
-            self._tasks.pop(session_id, None)
-            self._paused.pop(session_id, None)
-            # Requests the agent never got an answer to (its process ended): no longer pending.
-            for approval_id, approval in self._take_approvals(session_id).items():
-                self._resolved(session_id, approval.stint, approval_id, "deny", "stop")
-            if session_id in self._stopped:
-                self._stopped.discard(session_id)
-                # Denying a request can let the agent finish the turn before the stop arrives.
-                if status is not SessionStatus.FAILED:
-                    status = SessionStatus.READY
-            # Before the status, so whoever sees the turn end also sees what it taught about the model.
-            self._learn_model(stint, status, error)
-            if not hand_off:
-                self._set_status(session_id, status)
+            self._end_turn(session_id, stint, status, error, hand_off)
         if hand_off:
             await self._after_limit(session_id)
+
+    def _record_started(self, stint: Stint, event: AgentEvent) -> None:
+        """A turn's STARTED event: save the agent's session id, and keep what it says it can use (not in the event)."""
+        # Codex only reports its thread id once the turn starts; save it so replies resume it.
+        self._save_native_session_id(stint.id, event.data.get("session_id"))
+        # Claude lists what it can use this turn (skills, commands, MCP servers): kept for the
+        # `/` menu, not in the saved event.
+        capabilities = event.data.pop("capabilities", None)
+        if capabilities:
+            self._record_capabilities(stint.agent, capabilities)
+        # Its MCP servers and tools (Claude's `init`): Settings' list, updated for free.
+        if isinstance(mcp := event.data.pop("mcp_tools", None), dict):
+            self._record_mcp_tools(stint.agent, mcp)
+
+    async def _turn_files(
+        self,
+        session_id: str,
+        event: AgentEvent,
+        known: dict[str, OutputFile],
+        generated: dict[tuple[int, str], str],
+    ) -> dict[str, OutputFile]:
+        """Keep a generated image and put the outputs folder's changes on the event; returns the folder as now known."""
+        if event.type is EventType.TOOL_RESULT and isinstance(event.data.get("image"), dict):
+            await asyncio.to_thread(self._keep_image, session_id, event, generated)
+        if event.type is EventType.TOOL_RESULT or event.type in RESTING_STATUS:
+            # Files written to the outputs folder since the last look, for the transcript: by this tool,
+            # or (at the turn's end) by something no result reported, such as a background command.
+            current = await asyncio.to_thread(self._output_files, session_id)
+            if changed := changes(known, current):
+                if generated:
+                    await asyncio.to_thread(_mark_image_copies, changed, current, generated)
+                event.data["output_files"] = changed
+            return current
+        return known
+
+    def _end_turn(
+        self, session_id: str, stint: Stint, status: SessionStatus, error: str | None, hand_off: bool
+    ) -> None:
+        """However a turn ends: forget it, close its pending requests, learn about the model, set where it rests."""
+        self._tasks.pop(session_id, None)
+        self._paused.pop(session_id, None)
+        # Requests the agent never got an answer to (its process ended): no longer pending.
+        for approval_id, approval in self._take_approvals(session_id).items():
+            self._resolved(session_id, approval.stint, approval_id, "deny", "stop")
+        if session_id in self._stopped:
+            self._stopped.discard(session_id)
+            # Denying a request can let the agent finish the turn before the stop arrives.
+            if status is not SessionStatus.FAILED:
+                status = SessionStatus.READY
+        # Before the status, so whoever sees the turn end also sees what it taught about the model.
+        self._learn_model(stint, status, error)
+        if not hand_off:
+            self._set_status(session_id, status)
 
     # SQLite writes are small and fast in WAL mode, so they run inline on the event loop.
     def _save_event(self, session_id: str, stint: Stint, event: AgentEvent) -> None:
@@ -418,6 +434,21 @@ class _Turns:
     def _publish(self, session_id: str, message: StreamMessage) -> None:
         for queue in self._listeners.get(session_id, ()):
             queue.put_nowait(message)
+
+
+def _resting_status(event: AgentEvent, status: SessionStatus) -> SessionStatus:
+    """Where the session rests if the turn ends after this event: a stop rests at `ready`."""
+    if event.type is EventType.ERROR and event.data.get("stopped"):
+        return SessionStatus.READY
+    return RESTING_STATUS.get(event.type, status)
+
+
+def _turn_error(event: AgentEvent, error: str | None) -> str | None:
+    """The turn's error so far, after this event."""
+    if event.type is EventType.ERROR and not is_unavailable_model_error(error):
+        # Keep an unavailable-model error over a later generic one ("exited before finishing").
+        return event.data.get("message")
+    return error
 
 
 def _ends_turn(event: AgentEvent) -> bool:
