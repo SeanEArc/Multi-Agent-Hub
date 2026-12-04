@@ -1,10 +1,11 @@
 """Handing a session to another agent: after a usage limit (the chain, or an offer), or when the user switches."""
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from sqlmodel import Session, col, select
 
-from app.adapters.base import AgentEvent, EventType
+from app.adapters.base import AgentAdapter, AgentEvent, EventType
 from app.handoff import build_brief, git_state, messages_brief, next_in_chain, recent_images
 from app.models import (
     AgentKind,
@@ -15,6 +16,7 @@ from app.models import (
     SessionStatus,
     Stint,
     StintReason,
+    Worktree,
     agent_effort,
     current_stint,
     load_hub_settings,
@@ -170,21 +172,7 @@ class _Handoffs:
         target = self._with_default_model(target)
         self._handing_off.add(session_id)
         try:
-            with Session(self._engine) as db:
-                agent_session = db.get(AgentSession, session_id)
-                previous = current_stint(db, session_id)
-                events = db.exec(
-                    select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
-                ).all()
-                workdir = session_workdir(db, agent_session)
-                worktree = session_worktree(db, session_id)
-                # The brief is about the last stint that did anything: switching twice in a row must not
-                # describe the idle stint in between (which never ran a turn) instead of the real last agent.
-                ran = {e.stint_id for e in events if e.type != EventType.HANDOFF}
-                stints = db.exec(
-                    select(Stint).where(Stint.session_id == session_id).order_by(col(Stint.seq).desc())
-                ).all()
-                source = next((s for s in stints if s.id in ran), previous)
+            agent_session, previous, events, workdir, worktree, source = self._handoff_sources(session_id)
             # Nothing to brief before the first message.
             brief = brief and any(e.type == EventType.USER_MESSAGE for e in events)
             stint = Stint(
@@ -206,42 +194,15 @@ class _Handoffs:
                     )
                 elif messages:
                     stint.brief = messages_brief(events, target.agent)
-                with Session(self._engine) as db:
-                    ended = db.get(Stint, previous.id)
-                    ended.ended_at = utcnow()
-                    db.add_all([ended, stint])
-                    db.commit()
-                    db.refresh(stint)
+                self._begin_stint(previous, stint)
                 replaced, self._adapters[session_id] = self._adapters.get(session_id), adapter
                 if replaced is not adapter:
                     await _close(replaced)  # the previous agent's process (Codex's app server) ends with its stint
-                self._save_event(
-                    session_id,
-                    stint,
-                    AgentEvent(
-                        EventType.HANDOFF,
-                        {
-                            "from_agent": previous.agent,
-                            "to_agent": target.agent,
-                            "model": target.model,
-                            "reason": reason,
-                            "from_stint_id": previous.id,
-                            "brief": brief,
-                            "messages": not brief and stint.brief is not None,
-                            "waiting": wait,
-                        },
-                    ),
-                )
+                self._save_event(session_id, stint, _handoff_event(previous, stint, target, reason, brief, wait))
                 if wait:
                     self._set_status(session_id, SessionStatus.READY)
                     return
-                if note and note.strip():
-                    self._save_event(session_id, stint, AgentEvent(EventType.USER_MESSAGE, {"text": note.strip()}))
-                first = stint.brief if stint.brief else (note.strip() if note and note.strip() else "Continue.")
-                # With a brief, the images the user showed the previous agent go along again.
-                images = recent_images(events) if stint.brief else []
-                self._equip(session_id, adapter, self._level(agent_session, stint.agent))
-                self._start_turn(session_id, stint, adapter, adapter.start_task(first, attachments=images))
+                self._first_turn(session_id, agent_session, stint, adapter, events, note)
             except Exception as exc:
                 log.exception("Handoff failed for session %s", session_id)
                 self._save_event(
@@ -251,6 +212,53 @@ class _Handoffs:
                 raise
         finally:
             self._handing_off.discard(session_id)
+
+    def _handoff_sources(
+        self, session_id: str
+    ) -> tuple[AgentSession, Stint, Sequence[SessionEvent], Path, Worktree | None, Stint]:
+        """What a handoff starts from: the session, its current stint, its events, where its agents run, its
+        worktree, and the stint the brief is about."""
+        with Session(self._engine) as db:
+            agent_session = db.get(AgentSession, session_id)
+            previous = current_stint(db, session_id)
+            events = db.exec(
+                select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
+            ).all()
+            workdir = session_workdir(db, agent_session)
+            worktree = session_worktree(db, session_id)
+            # The brief is about the last stint that did anything: switching twice in a row must not
+            # describe the idle stint in between (which never ran a turn) instead of the real last agent.
+            ran = {e.stint_id for e in events if e.type != EventType.HANDOFF}
+            stints = db.exec(select(Stint).where(Stint.session_id == session_id).order_by(col(Stint.seq).desc())).all()
+            source = next((s for s in stints if s.id in ran), previous)
+        return agent_session, previous, events, workdir, worktree, source
+
+    def _begin_stint(self, previous: Stint, stint: Stint) -> None:
+        """End the previous stint and save the new one."""
+        with Session(self._engine) as db:
+            ended = db.get(Stint, previous.id)
+            ended.ended_at = utcnow()
+            db.add_all([ended, stint])
+            db.commit()
+            db.refresh(stint)
+
+    def _first_turn(
+        self,
+        session_id: str,
+        agent_session: AgentSession,
+        stint: Stint,
+        adapter: AgentAdapter,
+        events: Sequence[SessionEvent],
+        note: str | None,
+    ) -> None:
+        """The new agent's first turn: on the brief, else the user's note, else "Continue."."""
+        if note and note.strip():
+            self._save_event(session_id, stint, AgentEvent(EventType.USER_MESSAGE, {"text": note.strip()}))
+        first = stint.brief if stint.brief else (note.strip() if note and note.strip() else "Continue.")
+        # With a brief, the images the user showed the previous agent go along again.
+        images = recent_images(events) if stint.brief else []
+        self._equip(session_id, adapter, self._level(agent_session, stint.agent))
+        self._start_turn(session_id, stint, adapter, adapter.start_task(first, attachments=images))
 
 
 def _limited_agents(db: Session, session_id: str) -> set[AgentKind]:
@@ -274,3 +282,22 @@ def _limited_agents(db: Session, session_id: str) -> set[AgentKind]:
             break
         limited.add(before.agent)
     return limited
+
+
+def _handoff_event(
+    previous: Stint, stint: Stint, target: ChainEntry, reason: StintReason, brief: bool, wait: bool
+) -> AgentEvent:
+    """The HANDOFF event the new stint's transcript starts with."""
+    return AgentEvent(
+        EventType.HANDOFF,
+        {
+            "from_agent": previous.agent,
+            "to_agent": target.agent,
+            "model": target.model,
+            "reason": reason,
+            "from_stint_id": previous.id,
+            "brief": brief,
+            "messages": not brief and stint.brief is not None,
+            "waiting": wait,
+        },
+    )
