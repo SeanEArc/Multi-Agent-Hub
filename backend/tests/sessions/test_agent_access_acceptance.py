@@ -19,6 +19,7 @@ Seams the feature must provide (the API names, settings and events are listed on
 
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -731,20 +732,39 @@ def test_each_request_times_out_on_its_own_clock(
 ) -> None:
     """Spec, Pausing: each request times out on its own clock (a request that came later isn't timed from the
     first one)."""
-    set_setting(monkeypatch, "approval_timeout", 3.0)
+    timeout = 3.0
+    set_setting(monkeypatch, "approval_timeout", timeout)
     session_id = new_session(wired.client, "claude", "ask")
-    send(wired.client, session_id, "!ask bash 2 !stagger 2")
-    [first] = wait_cards(wired.client, session_id)
-    first_at = time.monotonic()
+    send(wired.client, session_id, "!ask bash 2 !stagger 3")
+    first = wait_cards(wired.client, session_id)[0]  # the second may already be pending on a slow machine
     assert answer(wired.client, session_id, first["approval_id"], "allow").status_code == 200
-    second = None
-    while time.monotonic() - first_at < 4.0:
-        second = next(iter(pending(wired.client, session_id)), second)
+    deadline = time.monotonic() + 15
+    while not (later := [c for c in pending(wired.client, session_id) if c["approval_id"] != first["approval_id"]]):
+        assert time.monotonic() < deadline, "the second request never came"
         time.sleep(0.05)
-    assert second is not None, "the second request never came"
-    assert status(wired.client, session_id) == "waiting_for_approval", "timed out from the first request's clock"
+    second = later[0]
+    # Timed from when the hub held each request (its saved event), not from when this test saw it, so a slow
+    # runner can't eat the margin: check after the first request's clock would have run out, before the second's.
+    held = {
+        e["payload"]["approval_id"]: _utc(e["created_at"])
+        for e in events(wired.client, session_id)
+        if e["type"] == "approval_request"
+    }
+    first_ends = held[first["approval_id"]] + timedelta(seconds=timeout + 0.3)
+    second_ends = held[second["approval_id"]] + timedelta(seconds=timeout)
+    while datetime.now(UTC) < first_ends:
+        time.sleep(0.05)
+    checked = status(wired.client, session_id)
+    assert datetime.now(UTC) < second_ends, "checked too late to tell the two clocks apart"
+    assert checked == "waiting_for_approval", "timed out from the first request's clock"
     assert answer(wired.client, session_id, second["approval_id"], "allow").status_code == 200
     assert wait_rest(wired.client, session_id)["status"] == "completed"
+
+
+def _utc(stamp: str) -> datetime:
+    """An event's `created_at` (saved in UTC; SQLite drops the zone)."""
+    moment = datetime.fromisoformat(stamp)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def test_a_restart_with_a_request_pending_pauses_the_session(wired: WiredHub, claude_log: ClaudeLog) -> None:
