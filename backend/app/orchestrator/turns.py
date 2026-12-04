@@ -18,7 +18,7 @@ from app.files.attachments import Attachment, AttachmentError
 from app.files.outputs import OutputFile, changes
 from app.handoff import git_state, recent_images, with_brief
 from app.model_list import is_unavailable_model_error
-from app.models import AgentSession, SessionEvent, SessionStatus, Stint, current_stint, session_worktree
+from app.models import AgentSession, SessionEvent, SessionStatus, Stint, Worktree, current_stint, session_worktree
 from app.orchestrator.common import (
     AgentUnavailable,
     SessionBusy,
@@ -61,40 +61,18 @@ class _Turns:
                 raise SessionNotFound(session_id)
             files = self.attachments.load(session_id, attachment_ids)
             stint = current_stint(db, session_id)
-            command = route(stint.agent, text, load_capabilities(db, stint.agent))
-            if files and command is not None and not _takes_attachments(command):
-                raise AttachmentError(f"Files can't be attached to /{command.name}; send them in a normal message.")
-            # A new agent that waited after a handoff gets the images from the user's last messages again.
-            carried = (
-                recent_images(_events(db, session_id), exclude=[f.id for f in files])
-                if stint.brief and not stint.native_session_id
-                else []
-            )
-            # A command answered without a model request still runs once the limit is reached (/usage then).
-            limit_known = _limit_already_reached(db, stint) and not (command is not None and command.local)
+            command, carried, limit_known = self._route_message(db, session_id, stint, text, files)
             worktree = session_worktree(db, session_id)
             if not limit_known and (command is None or command.action == "agent"):
-                adapter = self._adapters.get(session_id) or self._adapter_factory(
-                    agent_session, stint, session_workdir(db, agent_session)
-                )
-                if worktree is not None and hasattr(adapter, "review_base"):
-                    adapter.review_base = worktree.base_commit
-                self._equip(session_id, adapter, self._level(agent_session, stint.agent))
-        if command is not None and command.action == "notice":
-            self._notice(session_id, stint, command.message, "command")
-            return
-        if command is not None and command.action == "hub":
-            await self._answer_in_hub(session_id, stint, command, text)
+                adapter = self._turn_adapter(db, session_id, agent_session, stint, worktree)
+        if await self._answered_without_agent(session_id, stint, command, text):
             return
         if command is not None and command.compact and not limit_known and adapter.native_session_id is None:
             self._notice(session_id, stint, "Nothing to compact yet: the conversation hasn't started.", "command")
             return
-        if command is not None and command.review and not limit_known:
-            prompt, problem = await self._review_request(session_id, command.rest)
-            if prompt is None:
-                self._notice(session_id, stint, problem, "command")
-                return
-            command = replace(command, prompt=prompt)
+        command, answered = await self._with_review(session_id, stint, command, limit_known)
+        if answered:
+            return
         if command is not None and command.compact and hasattr(adapter, "compact_fallback"):
             adapter.compact_fallback = partial(self._compact_brief, session_id, command.rest)
 
@@ -105,39 +83,106 @@ class _Turns:
         # Sent files stay with the session; unsent uploads can still be discarded.
         self.attachments.mark_sent(session_id, files)
         if limit_known:
-            # Codex reports a reached limit only after a turn; don't spend a turn finding out again.
-            self._save_event(
-                session_id,
-                stint,
-                AgentEvent(
-                    EventType.LIMIT_REACHED,
-                    {
-                        "message": "The usage limit was already reached, so this message was not sent to this agent.",
-                    },
-                ),
-            )
-            await self._after_limit(session_id)
+            await self._limit_already_known(session_id, stint)
             return
 
         self._adapters[session_id] = adapter
+        self._start_turn(session_id, stint, adapter, self._turn_events(adapter, stint, command, text, files, carried))
+
+    @staticmethod
+    def _route_message(
+        db: Session, session_id: str, stint: Stint, text: str, files: Sequence[Attachment]
+    ) -> tuple[Route | None, list[Attachment], bool]:
+        """How the message runs (`app.commands.route`; None for a plain message), the images carried over from before
+        a handoff, and whether the agent's usage limit is already known to be reached."""
+        command = route(stint.agent, text, load_capabilities(db, stint.agent))
+        if files and command is not None and not _takes_attachments(command):
+            raise AttachmentError(f"Files can't be attached to /{command.name}; send them in a normal message.")
+        # A new agent that waited after a handoff gets the images from the user's last messages again.
+        carried = (
+            recent_images(_events(db, session_id), exclude=[f.id for f in files])
+            if stint.brief and not stint.native_session_id
+            else []
+        )
+        # A command answered without a model request still runs once the limit is reached (/usage then).
+        limit_known = _limit_already_reached(db, stint) and not (command is not None and command.local)
+        return command, carried, limit_known
+
+    def _turn_adapter(
+        self, db: Session, session_id: str, agent_session: AgentSession, stint: Stint, worktree: Worktree | None
+    ) -> AgentAdapter:
+        """The session's adapter (made for the stint if it has none yet), equipped for the turn."""
+        adapter = self._adapters.get(session_id) or self._adapter_factory(
+            agent_session, stint, session_workdir(db, agent_session)
+        )
+        if worktree is not None and hasattr(adapter, "review_base"):
+            adapter.review_base = worktree.base_commit
+        self._equip(session_id, adapter, self._level(agent_session, stint.agent))
+        return adapter
+
+    async def _answered_without_agent(self, session_id: str, stint: Stint, command: Route | None, text: str) -> bool:
+        """True if the command is a notice or one the hub answers itself (no agent turn), after answering it."""
+        if command is not None and command.action == "notice":
+            self._notice(session_id, stint, command.message, "command")
+            return True
+        if command is not None and command.action == "hub":
+            await self._answer_in_hub(session_id, stint, command, text)
+            return True
+        return False
+
+    async def _with_review(
+        self, session_id: str, stint: Stint, command: Route | None, limit_known: bool
+    ) -> tuple[Route | None, bool]:
+        """The command, with its request for the local model's `/code-review`; True when there is nothing to review
+        and a notice said so instead."""
+        if not (command is not None and command.review and not limit_known):
+            return command, False
+        prompt, problem = await self._review_request(session_id, command.rest)
+        if prompt is None:
+            self._notice(session_id, stint, problem, "command")
+            return command, True
+        return replace(command, prompt=prompt), False
+
+    async def _limit_already_known(self, session_id: str, stint: Stint) -> None:
+        # Codex reports a reached limit only after a turn; don't spend a turn finding out again.
+        self._save_event(
+            session_id,
+            stint,
+            AgentEvent(
+                EventType.LIMIT_REACHED,
+                {
+                    "message": "The usage limit was already reached, so this message was not sent to this agent.",
+                },
+            ),
+        )
+        await self._after_limit(session_id)
+
+    def _turn_events(
+        self,
+        adapter: AgentAdapter,
+        stint: Stint,
+        command: Route | None,
+        text: str,
+        files: Sequence[Attachment],
+        carried: Sequence[Attachment],
+    ) -> AsyncGenerator[AgentEvent]:
+        """The turn's events: one of the agent's commands, or the message (a skill expanded) as the conversation's
+        start, after the brief, or as a reply."""
         if command is not None and command.prompt is None:
-            events = self._command_events(adapter, stint, command, text, files, carried)
-        else:
-            # A message starting with /name may name a skill; the agent gets it in a form it can run. A command
-            # with the hub's own request (Codex's /init) is sent as that request.
-            prompt = (
-                command.prompt
-                if command is not None and command.prompt
-                else (expand_command(stint.agent, text, self.skills, cached_codex_names()))
+            return self._command_events(adapter, stint, command, text, files, carried)
+        # A message starting with /name may name a skill; the agent gets it in a form it can run. A command
+        # with the hub's own request (Codex's /init) is sent as that request.
+        prompt = (
+            command.prompt
+            if command is not None and command.prompt
+            else (expand_command(stint.agent, text, self.skills, cached_codex_names()))
+        )
+        if adapter.native_session_id is None:
+            # An agent that waited after a handoff (or whose first turn never started) gets its brief first.
+            return adapter.start_task(
+                with_brief(stint.brief, prompt) if stint.brief else prompt, attachments=[*carried, *files]
             )
-            if adapter.native_session_id is None:
-                # An agent that waited after a handoff (or whose first turn never started) gets its brief first.
-                events = adapter.start_task(
-                    with_brief(stint.brief, prompt) if stint.brief else prompt, attachments=[*carried, *files]
-                )
-            else:
-                events = adapter.send_reply(prompt, attachments=files)
-        self._start_turn(session_id, stint, adapter, events)
+        return adapter.send_reply(prompt, attachments=files)
 
     @staticmethod
     def _command_events(
