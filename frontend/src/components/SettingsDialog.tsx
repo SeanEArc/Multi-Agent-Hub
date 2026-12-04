@@ -420,7 +420,7 @@ function sharedReason(server: McpServer): string | null {
   const first = server.tools[0]?.reason;
   return first && server.tools.every((t) => !t.allowable && t.reason === first) ? first : null;
 }
-// The backend refuses more (`MCP_ALLOW_LIMIT` in app/models.py).
+// The backend refuses more (`MCP_ALLOW_LIMIT` in app/models/mcp.py).
 const MCP_ALLOW_LIMIT = 100;
 const MCP_AGENTS: { agent: McpAgent; label: string }[] = [
   { agent: "claude", label: "Claude Code" },
