@@ -127,6 +127,31 @@ def test_limit_reported_after_turn_hands_off_before_next_turn(client: TestClient
     assert "cut off before finishing its reply to:\n\nsecond" in brief
 
 
+def test_compact_after_a_known_limit_hands_off_instead_of_crashing(client: TestClient, engine, tmp_path: Path) -> None:
+    """A /compact sent once the limit is known goes the way of any message then: saved, not sent, handed off."""
+    session_id = create(client, tmp_path, "ok", agent="codex", chain=CODEX_THEN_CLAUDE)
+    client.post(f"/api/sessions/{session_id}/messages", json={"text": "first"})
+    session = wait_until_idle(client, session_id)
+    with Session(engine) as db:
+        db.add(
+            SessionEvent(
+                session_id=session_id,
+                stint_id=session["stints"][0]["id"],
+                agent=AgentKind.CODEX,
+                type=EventType.RATE_LIMIT,
+                payload={"status": "rejected", "resets_at": 4102444800},
+            )
+        )
+        db.commit()
+
+    sent = client.post(f"/api/sessions/{session_id}/messages", json={"text": "/compact"})
+    assert sent.status_code < 300
+    session = wait_until_idle(client, session_id)
+    assert session["agent"] == "claude"
+    assert len(prompts_sent(client, session_id, "codex")) == 1  # the /compact never reached Codex
+    assert "limit_reached" in [e["type"] for e in events_of(client, session_id)]
+
+
 def test_expired_limit_report_does_not_hand_off(client: TestClient, engine, tmp_path: Path) -> None:
     session_id = create(client, tmp_path, "ok", agent="codex", chain=CODEX_THEN_CLAUDE)
     client.post(f"/api/sessions/{session_id}/messages", json={"text": "first"})
