@@ -4,7 +4,7 @@ Paths like `app/...` and `tests/...` are inside `backend/`.
 
 ## Adapter interface
 
-**Adapter interface** (`app/adapters/base.py`): one `AgentAdapter` instance per session, constructed with its cwd and model. `start_task` and `send_reply` return async iterators of normalized `AgentEvent`s (`EventType`). A usage limit is a `LIMIT_REACHED` **event**, not an exception, and handoff will key off it. The orchestrator, UI and history should depend only on this interface. Revision 7 adds `access_level` (set by the orchestrator before each turn, like `documents`) and `answer_approval(approval_id, decision)` (below). It also holds the small helpers every adapter shares: `approval_request` and `clip` (below), and the command helpers `_report` (a command's answer as a message and the end of the turn) and `_tokens` (a token count as `12.3k`).
+**Adapter interface** (`app/adapters/base.py`): one `AgentAdapter` instance per session, constructed with its cwd and model. `start_task` and `send_reply` return async iterators of normalized `AgentEvent`s (`EventType`). A usage limit is a `LIMIT_REACHED` **event**, not an exception, and handoff will key off it. The orchestrator, UI and history should depend only on this interface. Revision 7 adds `access_level` (set by the orchestrator before each turn, like `documents`) and `answer_approval(approval_id, decision)` (below). It also holds small helpers used by more than one adapter module: `approval_request` and `clip` (below), `_report` (a command's answer as a message and the end of the turn; used by the Codex and local-model command modules) and `_tokens` (a token count as `12.3k`; those two plus Claude's parser).
 
 ## Runner
 
