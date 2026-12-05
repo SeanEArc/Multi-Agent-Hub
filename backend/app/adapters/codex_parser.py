@@ -124,42 +124,51 @@ class TurnParser:
             case "item/completed":
                 return self._item_completed(params.get("item") or {})
             case "turn/plan/updated":
-                steps = params.get("plan") or []
-                return self._plan_event(
-                    [
-                        {"text": s.get("step") or "", "status": PLAN_STATUS.get(s.get("status"), "pending")}
-                        for s in steps
-                    ]
-                )
+                return self._plan_updated(params)
             case "thread/tokenUsage/updated":
-                last = (params.get("tokenUsage") or {}).get("last") or {}
-                for key, value in last.items():
-                    if isinstance(value, int):
-                        self.tokens[key] = self.tokens.get(key, 0) + value
+                self._add_tokens(params)
             case "account/rateLimits/updated":
                 return self._limits(params.get("rateLimits") or {})
             case "model/rerouted" if params.get("toModel"):
                 return [AgentEvent(EventType.MODEL, {"model": params["toModel"]})]
             case "error":
-                error = params.get("error") or {}
-                if params.get("willRetry"):
-                    # Codex retries on its own (up to 5 times per attempt, seen without a login); the turn goes on.
-                    if self._retry_noted:
-                        return []
-                    self._retry_noted = True
-                    return [
-                        AgentEvent(
-                            EventType.NOTICE,
-                            {"message": f"Codex is retrying: {error.get('message')}", "reason": "retrying"},
-                        )
-                    ]
-                return self._failure(error)
+                return self._error(params)
             case "turn/completed":
                 return self._turn_completed(params.get("turn") or {})
             case "item/autoApprovalReview/completed":
                 return [self._review(params)]
         # turn/started, deltas, thread/started and anything new are not shown in the UI.
         return []
+
+    def _plan_updated(self, params: dict[str, Any]) -> list[AgentEvent]:
+        """`turn/plan/updated`: Codex's plan steps as a plan event, when the plan changed."""
+        steps = params.get("plan") or []
+        return self._plan_event(
+            [{"text": s.get("step") or "", "status": PLAN_STATUS.get(s.get("status"), "pending")} for s in steps]
+        )
+
+    def _add_tokens(self, params: dict[str, Any]) -> None:
+        """`thread/tokenUsage/updated`: one model call's `last` usage, added to the turn's tokens."""
+        last = (params.get("tokenUsage") or {}).get("last") or {}
+        for key, value in last.items():
+            if isinstance(value, int):
+                self.tokens[key] = self.tokens.get(key, 0) + value
+
+    def _error(self, params: dict[str, Any]) -> list[AgentEvent]:
+        """An `error` notification: one notice per turn for a retry (the turn goes on), else the turn's failure."""
+        error = params.get("error") or {}
+        if params.get("willRetry"):
+            # Codex retries on its own (up to 5 times per attempt, seen without a login); the turn goes on.
+            if self._retry_noted:
+                return []
+            self._retry_noted = True
+            return [
+                AgentEvent(
+                    EventType.NOTICE,
+                    {"message": f"Codex is retrying: {error.get('message')}", "reason": "retrying"},
+                )
+            ]
+        return self._failure(error)
 
     def _item_started(self, item: dict[str, Any]) -> list[AgentEvent]:
         if item.get("type") not in TOOL_ITEMS:
