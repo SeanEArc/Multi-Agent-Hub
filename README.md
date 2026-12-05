@@ -136,7 +136,7 @@ Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, t
 backend/               FastAPI backend (Python, uv)
   app/orchestrator/    Sessions: turns, handoff, approvals, summaries, one module each
   app/models/          Database tables, API schemas, the settings store and MCP rules
-  app/adapters/        Claude, Codex and local-model adapters, process plumbing
+  app/adapters/        Claude, Codex and local-model adapters (process, parser, approvals), plumbing
   app/api/             HTTP routes under /api, all behind the bearer token
   app/files/           Attachments, text extraction, session outputs, Office automation
   app/doctool/         hub-doc, the document program agents call
