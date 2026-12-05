@@ -38,6 +38,8 @@ import json
 import os
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from contextlib import aclosing
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +47,7 @@ import httpx2 as httpx
 
 from app.adapters import local_commands
 from app.adapters.base import AgentAdapter, AgentEvent, EventType
-from app.adapters.local_context import fit, prompt_budget
+from app.adapters.local_context import Fitted, fit, prompt_budget
 from app.adapters.local_tools import (
     DEFAULT_COMMAND_TIMEOUT,
     TOOL_DEFINITIONS,
@@ -328,55 +330,28 @@ class OllamaAdapter(AgentAdapter):
     async def _turn(self, text: str, new: bool, attachments: Sequence[Attachment] = ()) -> AsyncGenerator[AgentEvent]:
         """One turn: ask, run the tools the reply calls, ask again, until a reply calls none."""
         path = history_path(self.history_dir, self._conversation_id)
-        if new:
-            history: list[dict[str, Any]] = []
-        else:
-            try:
-                history = load_history(path)
-            except OSError, ValueError:
-                yield AgentEvent(
-                    EventType.ERROR,
-                    {
-                        "message": f"This conversation's history ({path}) is missing or unreadable, so the local "
-                        "model can't continue it. Hand the session off to start again from a brief.",
-                    },
-                )
-                return
+        history, unreadable = _turn_history(path, new)
+        if unreadable is not None:
+            yield unreadable
+            return
 
         self._stopping = False
         yield AgentEvent(
             EventType.STARTED, {"session_id": self._conversation_id, "model": self.model, "cwd": str(self.cwd)}
         )
         system = {"role": "system", "content": self._system_prompt()}
-        images = [a for a in attachments if a.is_image]
-        seen = images if self.vision else []
-        if images and not self.vision:
-            names = ", ".join(a.name for a in images)
-            yield AgentEvent(
-                EventType.NOTICE,
-                {
-                    "message": f"{self.model} can't see images, so it was only told where {names} "
-                    f"{'is' if len(images) == 1 else 'are'} saved. Pick a local model with vision, or "
-                    "switch to Claude or Codex, to have the image looked at.",
-                    "reason": "no_vision",
-                },
-            )
-        user: dict[str, Any] = {
-            "role": "user",
-            "content": with_files(text, attachments, attached={a.id for a in seen}, inline_text=True),
-        }
-        if seen:
-            user["hub_images"] = [a.path for a in seen]
+        seen, no_vision = self._images_seen(attachments)
+        if no_vision is not None:
+            yield no_vision
+        user = _user_message(text, attachments, seen)
         # The current message's images, base64 for Ollama, read once per turn.
         encoded = await asyncio.to_thread(_encode_images, user.get("hub_images") or [])
         # This turn's messages, saved after the history when the turn ends.
         added: list[dict[str, Any]] = [user]
         usage = _Usage()
-        turn = uuid.uuid4().hex[:8]
-        calls_made = 0
+        calls = _Calls(turn=uuid.uuid4().hex[:8])
         budget = prompt_budget(self.num_ctx, TOOL_DEFINITIONS if self.use_tools else None)
         context_noted = False
-        last_call, repeats = "", 0
         # Asked once per turn for an answer after the model went quiet; sent, not saved.
         nudge: dict[str, Any] | None = None
         nudged = False
@@ -397,37 +372,17 @@ class OllamaAdapter(AgentAdapter):
             fitted = fit([system, *history, *added], budget)
             if fitted.changed and not context_noted:
                 context_noted = True
-                yield AgentEvent(
-                    EventType.NOTICE,
-                    {
-                        "message": _context_note(fitted, self.num_ctx),
-                        "reason": "context",
-                        "shortened": fitted.shortened,
-                        "dropped": fitted.dropped,
-                        "cut_prompt": fitted.cut_prompt,
-                    },
-                )
+                yield _context_notice(fitted, self.num_ctx)
             try:
                 reply, tool_calls, final = await self._ask(
                     [*_with_images(fitted.messages, encoded), *([nudge] if nudge else [])]
                 )
-            except _Stopped as stopped:
-                if stopped.partial:
-                    # Keep what the user saw, so the next message follows on from it.
-                    added.append({"role": "assistant", "content": stopped.partial})
-                save()
-                yield usage.event()
-                yield AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
-                return
-            except OllamaError as exc:
-                if round_number > 1:
-                    save()  # the tools already ran, so their results stay in the conversation
-                # Otherwise not saved: sending the message again shouldn't put it in the conversation twice.
-                yield usage.event()
-                yield AgentEvent(EventType.ERROR, {"message": str(exc)})
+            except (_Stopped, OllamaError) as exc:
+                for event in _failed_ask(exc, round_number, added, save, usage):
+                    yield event
                 return
             usage.add(final)
-            if not reply and not tool_calls and round_number > 1 and not nudged and not self._stopping:
+            if self._went_quiet(reply, tool_calls, round_number, nudged):
                 # Small models often answer in their (dropped) thinking and then say nothing. Ask once more.
                 nudge, nudged = {"role": "user", "content": QUIET_NUDGE}, True
                 continue
@@ -442,102 +397,15 @@ class OllamaAdapter(AgentAdapter):
 
             if not tool_calls:
                 save()
-                yield usage.event()
-                if reply or round_number > 1:
-                    # Small models often finish their tool work with no closing words; the work still counts.
-                    yield AgentEvent(EventType.COMPLETED, {"text": reply, "done_reason": final.get("done_reason")})
-                else:
-                    yield AgentEvent(EventType.ERROR, {"message": "The local model returned an empty answer."})
+                for event in _finished(reply, round_number, final, usage):
+                    yield event
                 return
 
-            question: str | None = None
-            looping = False
-            for call in tool_calls:
-                function = call["function"]
-                name, args = function["name"], function["arguments"]
-                if self._stopping or question is not None or looping:
-                    # Every call gets an answer, or the next request confuses the model.
-                    added.append(_tool_message(call, "Not run: the turn ended first."))
-                    continue
-                if isinstance(args, str):
-                    added.append(
-                        _tool_message(
-                            call,
-                            f"Error: the arguments for {name} weren't valid JSON. Call it again with a JSON object.",
-                        )
-                    )
-                    continue
-                if name == "ask_user":
-                    question = str(args.get("question") or "").strip() or "The model asked for your input."
-                    added.append(
-                        _tool_message(call, "The question was shown to the user. Their answer is the next message.")
-                    )
-                    continue
-                if name == "update_plan":
-                    try:
-                        items = plan_from_args(args)
-                    except ToolError as exc:
-                        added.append(_tool_message(call, f"Error: {exc}"))
-                        continue
-                    yield AgentEvent(EventType.PLAN, {"items": items})
-                    added.append(_tool_message(call, "Plan updated."))
-                    continue
-
-                signature = f"{name} {json.dumps(args, sort_keys=True)}"
-                repeats = repeats + 1 if signature == last_call else 1
-                last_call = signature
-                if repeats >= REPEAT_STOP:
-                    looping = True
-                    added.append(_tool_message(call, "Not run: the same call again."))
-                    continue
-                if repeats == REPEAT_NUDGE:
-                    added.append(
-                        _tool_message(
-                            call,
-                            "Not run: you already made this exact call twice in a row and "
-                            "got the result above. Use that result, try something else, "
-                            "or give your answer.",
-                        )
-                    )
-                    continue
-
-                calls_made += 1
-                tool_use_id = f"{turn}-{calls_made}"
-                shown = self.tools.display(name, args)
-                yield AgentEvent(
-                    EventType.TOOL_USE,
-                    {"tool_use_id": tool_use_id, "name": shown.name, "input": shown.input, "parent_tool_use_id": None},
-                )
-                result = await self.tools.run(name, args)
-                yield AgentEvent(
-                    EventType.TOOL_RESULT,
-                    {
-                        "tool_use_id": tool_use_id,
-                        "is_error": result.is_error,
-                        "content": result.content,
-                        "parent_tool_use_id": None,
-                        **result.extra,
-                    },
-                )
-                added.append(_tool_message(call, result.content))
-
-            if self._stopping:
-                save()
-                yield usage.event()
-                yield AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})
-                return
-            if question is not None:
-                save()
-                yield AgentEvent(EventType.MESSAGE, {"text": question, "parent_tool_use_id": None})
-                yield usage.event()
-                yield AgentEvent(EventType.QUESTION, {"text": question})
-                return
-            if looping:
-                for event in end_early(
-                    "The local model kept repeating the same step, so the hub stopped the turn. Send a message "
-                    "to steer it (for example, what to try instead), or hand the session off.",
-                    "loop",
-                ):
+            async with aclosing(self._run_tool_calls(tool_calls, calls, added)) as tool_events:
+                async for event in tool_events:
+                    yield event
+            if ending := self._round_end(calls, usage, save, end_early):
+                for event in ending:
                     yield event
                 return
 
@@ -547,6 +415,119 @@ class OllamaAdapter(AgentAdapter):
             "round_cap",
         ):
             yield event
+
+    def _images_seen(self, attachments: Sequence[Attachment]) -> tuple[list[Attachment], AgentEvent | None]:
+        """The attached images the model sees (none without vision), and the notice when it can't see them."""
+        images = [a for a in attachments if a.is_image]
+        seen = images if self.vision else []
+        if images and not self.vision:
+            return seen, self._no_vision_notice(images)
+        return seen, None
+
+    def _went_quiet(self, reply: str, tool_calls: list[dict[str, Any]], round_number: int, nudged: bool) -> bool:
+        """The model said nothing after using tools, and wasn't asked again yet this turn."""
+        return not reply and not tool_calls and round_number > 1 and not nudged and not self._stopping
+
+    def _no_vision_notice(self, images: Sequence[Attachment]) -> AgentEvent:
+        """The model can't see the attached images: it is only told where they are saved."""
+        names = ", ".join(a.name for a in images)
+        return AgentEvent(
+            EventType.NOTICE,
+            {
+                "message": f"{self.model} can't see images, so it was only told where {names} "
+                f"{'is' if len(images) == 1 else 'are'} saved. Pick a local model with vision, or "
+                "switch to Claude or Codex, to have the image looked at.",
+                "reason": "no_vision",
+            },
+        )
+
+    async def _run_tool_calls(
+        self, tool_calls: list[dict[str, Any]], calls: _Calls, added: list[dict[str, Any]]
+    ) -> AsyncGenerator[AgentEvent]:
+        """Run one reply's tool calls in order, answering each in `added`; `calls` records a question for the user
+        or a repeated call that stops the turn."""
+        calls.question = None
+        calls.looping = False
+        for call in tool_calls:
+            function = call["function"]
+            name, args = function["name"], function["arguments"]
+            if self._stopping or calls.question is not None or calls.looping:
+                # Every call gets an answer, or the next request confuses the model.
+                added.append(_tool_message(call, "Not run: the turn ended first."))
+                continue
+            if isinstance(args, str):
+                added.append(
+                    _tool_message(
+                        call,
+                        f"Error: the arguments for {name} weren't valid JSON. Call it again with a JSON object.",
+                    )
+                )
+                continue
+            if name == "ask_user":
+                calls.question = str(args.get("question") or "").strip() or "The model asked for your input."
+                added.append(
+                    _tool_message(call, "The question was shown to the user. Their answer is the next message.")
+                )
+                continue
+            if name == "update_plan":
+                try:
+                    items = plan_from_args(args)
+                except ToolError as exc:
+                    added.append(_tool_message(call, f"Error: {exc}"))
+                    continue
+                yield AgentEvent(EventType.PLAN, {"items": items})
+                added.append(_tool_message(call, "Plan updated."))
+                continue
+            if (refusal := _repeat_refusal(calls, name, args)) is not None:
+                added.append(_tool_message(call, refusal))
+                continue
+
+            calls.made += 1
+            tool_use_id = f"{calls.turn}-{calls.made}"
+            shown = self.tools.display(name, args)
+            yield AgentEvent(
+                EventType.TOOL_USE,
+                {"tool_use_id": tool_use_id, "name": shown.name, "input": shown.input, "parent_tool_use_id": None},
+            )
+            result = await self.tools.run(name, args)
+            yield AgentEvent(
+                EventType.TOOL_RESULT,
+                {
+                    "tool_use_id": tool_use_id,
+                    "is_error": result.is_error,
+                    "content": result.content,
+                    "parent_tool_use_id": None,
+                    **result.extra,
+                },
+            )
+            added.append(_tool_message(call, result.content))
+
+    def _round_end(
+        self,
+        calls: _Calls,
+        usage: _Usage,
+        save: Callable[[], None],
+        end_early: Callable[[str, str], list[AgentEvent]],
+    ) -> list[AgentEvent]:
+        """After a round's tool calls: the events the turn ends with (stopped, a question, a loop), or none to go
+        on."""
+        if self._stopping:
+            save()
+            return [usage.event(), AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})]
+        if calls.question is not None:
+            save()
+            return [
+                AgentEvent(EventType.MESSAGE, {"text": calls.question, "parent_tool_use_id": None}),
+                usage.event(),
+                AgentEvent(EventType.QUESTION, {"text": calls.question}),
+            ]
+        if calls.looping:
+            return end_early(
+                "The local model kept repeating the same step, so the hub stopped the turn. Send a message "
+                "to steer it (for example, what to try instead), or hand the session off.",
+                "loop",
+            )
+        return []
 
     async def _ask(self, messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
         """One request: the reply's text, its tool calls (normalized) and the final chunk.
@@ -769,3 +750,101 @@ def _usage(final: dict[str, Any]) -> AgentEvent:
         },
         raw=final or None,
     )
+
+
+@dataclass
+class _Calls:
+    """A turn's tool calls so far: its id (for the calls' ids), how many ran, the last call and how many times in a
+    row it came, and from the current round, a question for the user or a repeat that stops the turn."""
+
+    turn: str
+    made: int = 0
+    last: str = ""
+    repeats: int = 0
+    question: str | None = None
+    looping: bool = False
+
+
+def _turn_history(path: Path, new: bool) -> tuple[list[dict[str, Any]], AgentEvent | None]:
+    """The conversation so far (none for a new one), or the error a turn ends with when it can't be read."""
+    if new:
+        return [], None
+    try:
+        return load_history(path), None
+    except OSError, ValueError:
+        return [], AgentEvent(
+            EventType.ERROR,
+            {
+                "message": f"This conversation's history ({path}) is missing or unreadable, so the local "
+                "model can't continue it. Hand the session off to start again from a brief.",
+            },
+        )
+
+
+def _user_message(text: str, attachments: Sequence[Attachment], seen: Sequence[Attachment]) -> dict[str, Any]:
+    """The user's message with its files; images the model sees are named in `hub_images`."""
+    user: dict[str, Any] = {
+        "role": "user",
+        "content": with_files(text, attachments, attached={a.id for a in seen}, inline_text=True),
+    }
+    if seen:
+        user["hub_images"] = [a.path for a in seen]
+    return user
+
+
+def _context_notice(fitted: Fitted, num_ctx: int) -> AgentEvent:
+    """The conversation was shortened to fit the model's context."""
+    return AgentEvent(
+        EventType.NOTICE,
+        {
+            "message": _context_note(fitted, num_ctx),
+            "reason": "context",
+            "shortened": fitted.shortened,
+            "dropped": fitted.dropped,
+            "cut_prompt": fitted.cut_prompt,
+        },
+    )
+
+
+def _failed_ask(
+    exc: Exception, round_number: int, added: list[dict[str, Any]], save: Callable[[], None], usage: _Usage
+) -> list[AgentEvent]:
+    """The events a turn ends with when a request is stopped (`_Stopped`) or fails (`OllamaError`)."""
+    if isinstance(exc, _Stopped):
+        if exc.partial:
+            # Keep what the user saw, so the next message follows on from it.
+            added.append({"role": "assistant", "content": exc.partial})
+        save()
+        return [usage.event(), AgentEvent(EventType.ERROR, {"message": "Stopped by user", "stopped": True})]
+    if round_number > 1:
+        save()  # the tools already ran, so their results stay in the conversation
+    # Otherwise not saved: sending the message again shouldn't put it in the conversation twice.
+    return [usage.event(), AgentEvent(EventType.ERROR, {"message": str(exc)})]
+
+
+def _finished(reply: str, round_number: int, final: dict[str, Any], usage: _Usage) -> list[AgentEvent]:
+    """The events a turn ends with when a reply calls no tools."""
+    events = [usage.event()]
+    if reply or round_number > 1:
+        # Small models often finish their tool work with no closing words; the work still counts.
+        events.append(AgentEvent(EventType.COMPLETED, {"text": reply, "done_reason": final.get("done_reason")}))
+    else:
+        events.append(AgentEvent(EventType.ERROR, {"message": "The local model returned an empty answer."}))
+    return events
+
+
+def _repeat_refusal(calls: _Calls, name: str, args: dict[str, Any]) -> str | None:
+    """Why a call that repeats the last one isn't run (REPEAT_STOP in a row also stop the turn), or None to run it."""
+    signature = f"{name} {json.dumps(args, sort_keys=True)}"
+    calls.repeats = calls.repeats + 1 if signature == calls.last else 1
+    calls.last = signature
+    if calls.repeats >= REPEAT_STOP:
+        calls.looping = True
+        return "Not run: the same call again."
+    if calls.repeats == REPEAT_NUDGE:
+        return (
+            "Not run: you already made this exact call twice in a row and "
+            "got the result above. Use that result, try something else, "
+            "or give your answer."
+        )
+    return None

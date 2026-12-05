@@ -1,7 +1,7 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -26,7 +26,7 @@ from app.api import (
 )
 from app.api.attachments import FileOpener, default_open_file
 from app.auth import HostOriginMiddleware, load_or_create_token, require_caller
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db import init_db, make_engine
 from app.files.attachments import AttachmentStore
 from app.files.documents import DocumentToolkit
@@ -81,6 +81,41 @@ def create_app(
         documents=toolkit,
     )
 
+    lifespan = _lifespan(settings, token, engine, orchestrator, attachments, toolkit, office)
+    app = FastAPI(title="Multi-Agent Hub", version="0.1.0", lifespan=lifespan)
+    app.state.engine = engine
+    app.state.orchestrator = orchestrator
+    app.state.worktrees_dir = worktrees_dir or settings.worktrees_dir
+    app.state.chats_dir = chats_dir or settings.chats_dir
+    app.state.local_dir = local_dir or settings.local_dir
+    app.state.ollama_url = ollama_url
+    app.state.ollama_transport = ollama_transport
+    # Where Codex keeps the account's model list (models_cache.json); never its auth.json.
+    app.state.codex_home = codex_home
+    app.state.skills = skills
+    # False in tests: the `/` menu doesn't start the real Claude or Codex CLI to learn their skills.
+    app.state.discover_native = discover_native
+    # Opens an attachment with its own app on this PC; tests pass a recorder so nothing opens.
+    app.state.open_file = open_file or default_open_file
+    app.state.office = office
+    app.state.documents = toolkit
+
+    _add_middleware(app, settings)
+    _add_routes(app)
+    return app
+
+
+def _lifespan(
+    settings: Settings,
+    token: str | None,
+    engine: Engine,
+    orchestrator: Orchestrator,
+    attachments: AttachmentStore,
+    toolkit: DocumentToolkit,
+    office: OfficeDetector,
+) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
+    """What the app does when it starts and stops."""
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.token = (
@@ -109,24 +144,10 @@ def create_app(
         await orchestrator.shutdown()
         engine.dispose()
 
-    app = FastAPI(title="Multi-Agent Hub", version="0.1.0", lifespan=lifespan)
-    app.state.engine = engine
-    app.state.orchestrator = orchestrator
-    app.state.worktrees_dir = worktrees_dir or settings.worktrees_dir
-    app.state.chats_dir = chats_dir or settings.chats_dir
-    app.state.local_dir = local_dir or settings.local_dir
-    app.state.ollama_url = ollama_url
-    app.state.ollama_transport = ollama_transport
-    # Where Codex keeps the account's model list (models_cache.json); never its auth.json.
-    app.state.codex_home = codex_home
-    app.state.skills = skills
-    # False in tests: the `/` menu doesn't start the real Claude or Codex CLI to learn their skills.
-    app.state.discover_native = discover_native
-    # Opens an attachment with its own app on this PC; tests pass a recorder so nothing opens.
-    app.state.open_file = open_file or default_open_file
-    app.state.office = office
-    app.state.documents = toolkit
+    return lifespan
 
+
+def _add_middleware(app: FastAPI, settings: Settings) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -136,6 +157,9 @@ def create_app(
     # Added last, so it runs first: bad Host/Origin is rejected before anything else.
     app.add_middleware(HostOriginMiddleware, allowed_origins=settings.cors_origins)
 
+
+def _add_routes(app: FastAPI) -> None:
+    """Every API router, under /api and behind the bearer token."""
     authenticated = [Depends(require_caller)]
     app.include_router(health.router, prefix="/api", dependencies=authenticated)
     app.include_router(sessions.router, prefix="/api", dependencies=authenticated)
@@ -149,7 +173,6 @@ def create_app(
     app.include_router(output_routes.router, prefix="/api", dependencies=authenticated)
     app.include_router(office_routes.router, prefix="/api", dependencies=authenticated)
     app.include_router(links.router, prefix="/api", dependencies=authenticated)
-    return app
 
 
 app = create_app()

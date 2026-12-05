@@ -39,7 +39,7 @@ uv run pytest
 
 ## Changing the database schema
 
-1. Edit the models in `app/models.py`.
+1. Edit the tables in `app/models/tables.py`.
 2. Generate a migration, then read it before committing:
    ```powershell
    uv run alembic revision --autogenerate -m "describe the change"
@@ -94,7 +94,8 @@ Claude test and consumes subscription usage; it is not loaded from `.env` by the
 - `app/config.py`: settings
 - `app/auth.py`: token file, bearer-token dependency, Host/Origin middleware
 - `app/db.py`: SQLite engine (foreign keys, WAL), migrations at startup, request-scoped DB session
-- `app/models.py`: sessions and events tables, status and agent enums
+- `app/models/`: the database tables and their enums (`tables.py`), API schemas (`schemas.py`), the settings store (`settings.py`) and MCP rules (`mcp.py`)
+- `app/orchestrator/`: runs sessions; the `Orchestrator` (`core.py`) is built from one mixin per job: turns, handoffs, approvals, summaries and the adapter factory
 - `app/migrations/`: Alembic migrations
 - `app/adapters/base.py`: the interface each agent adapter implements
 - `app/api/`: HTTP routes
