@@ -73,7 +73,7 @@ class _Turns:
         command, answered = await self._with_review(session_id, stint, command, limit_known)
         if answered:
             return
-        if command is not None and command.compact and hasattr(adapter, "compact_fallback"):
+        if command is not None and command.compact and not limit_known and hasattr(adapter, "compact_fallback"):
             adapter.compact_fallback = partial(self._compact_brief, session_id, command.rest)
 
         message: dict[str, Any] = {"text": text}

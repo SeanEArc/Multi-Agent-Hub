@@ -113,6 +113,8 @@ workflow uses that section as the release notes and refuses a tag without one. S
   effort (from Settings' default or a switch) reaches Codex as Extra high.
 
 ### Fixed
+- `/compact` sent to Claude Code or Codex after its usage limit was already reached failed with a server error.
+  It is now handled like any other message at that point: saved, not sent, and the session hands off.
 - Handoff tests that sometimes failed with "session still working": the tests shared one database
   connection between threads, so a status update could be lost. Tests now use a database file each, as the
   app does; the app itself wasn't affected.
