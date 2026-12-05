@@ -14,7 +14,9 @@ from collections.abc import AsyncGenerator
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from app.adapters.base import AgentEvent, EventType
+from app.adapters.base import AgentEvent, EventType, _report, _tokens
+from app.adapters.codex_approvals import _unwrap_shell
+from app.adapters.codex_parser import limit_reached, rate_limit_event, turn_failure
 from app.adapters.codex_server import AppServer, AppServerError
 
 if TYPE_CHECKING:
@@ -84,8 +86,6 @@ async def _context(adapter: CodexAdapter, server: AppServer, rest: str) -> Async
 
 
 async def _usage(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
-    from app.adapters.codex import rate_limit_event
-
     snapshot = (await server.request("account/rateLimits/read")).get("rateLimits") or {}
     yield rate_limit_event(snapshot)
     for event in _report("## Codex usage\n\n" + _usage_lines(snapshot)):
@@ -104,8 +104,6 @@ async def _status(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncG
         else "- **Thread:** not started yet",
         f"- {await _context_line(adapter, server)}",
     ]
-    from app.adapters.codex import rate_limit_event
-
     snapshot = (await server.request("account/rateLimits/read")).get("rateLimits") or {}
     yield rate_limit_event(snapshot)
     for event in _report("\n".join(lines) + "\n\n**Usage**\n\n" + _usage_lines(snapshot)):
@@ -174,14 +172,6 @@ def _thread(adapter: CodexAdapter) -> str:
     return adapter.native_session_id
 
 
-def _report(text: str) -> list[AgentEvent]:
-    """A command's answer: a message row, then the end of the turn."""
-    return [
-        AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
-        AgentEvent(EventType.COMPLETED, {"text": text}),
-    ]
-
-
 async def _token_usage(server: AppServer, thread: str) -> dict[str, Any] | None:
     """The thread's latest `tokenUsage`: from its turns on this server, or the one Codex sends after a resume if it
     sends one within `USAGE_WAIT` seconds."""
@@ -216,8 +206,6 @@ async def _context_line(adapter: CodexAdapter, server: AppServer) -> str:
 
 async def _wait_for_turn(adapter: CodexAdapter, server: AppServer, thread: str) -> AgentEvent | None:
     """Wait for the thread's running turn to end; an `ERROR`/`LIMIT_REACHED` event if it failed, else None."""
-    from app.adapters.codex import limit_reached, turn_failure
-
     error: dict[str, Any] = {}
     reached = False
     async with asyncio.timeout(TURN_TIMEOUT):
@@ -244,8 +232,6 @@ async def _review_events(
     adapter: CodexAdapter, server: AppServer, thread: str, turn_id: str | None
 ) -> AsyncGenerator[AgentEvent]:
     """The review turn's command rows and findings, in the shapes turns use."""
-    from app.adapters.codex import _unwrap_shell, limit_reached, turn_failure
-
     last_message = ""
     error: dict[str, Any] = {}
     reached = False
@@ -257,30 +243,12 @@ async def _review_events(
                 continue
             item = params.get("item") or {}
             kind, item_id = item.get("type"), f"review-{item.get('id')}"
-            if method == "item/started" and kind == "commandExecution":
-                started.add(item_id)
-                yield _shell_use(item_id, _unwrap_shell(item.get("command") or ""))
-            elif method == "item/completed" and kind == "commandExecution":
-                if item_id not in started:
-                    yield _shell_use(item_id, _unwrap_shell(item.get("command") or ""))
-                code = item.get("exitCode")
-                yield AgentEvent(
-                    EventType.TOOL_RESULT,
-                    {
-                        "tool_use_id": item_id,
-                        "is_error": code not in (0, None) or item.get("status") == "failed",
-                        "content": item.get("aggregatedOutput") or "",
-                        "exit_code": code,
-                        "parent_tool_use_id": None,
-                    },
-                )
+            if kind == "commandExecution" and method in ("item/started", "item/completed"):
+                for event in _command_rows(method, item, item_id, started):
+                    yield event
             elif method == "item/completed" and kind == "agentMessage" and item.get("text"):
                 last_message = item["text"]
                 yield AgentEvent(EventType.MESSAGE, {"text": last_message, "parent_tool_use_id": None})
-            elif method == "account/rateLimits/updated":
-                reached = limit_reached(params.get("rateLimits") or {})
-            elif method == "error" and not params.get("willRetry"):
-                error = params.get("error") or error
             elif method == "turn/completed":
                 turn = params.get("turn") or {}
                 if turn_id and turn.get("id") != turn_id:
@@ -290,10 +258,47 @@ async def _review_events(
                     return
                 error = turn.get("error") or error or {"message": f"The review ended {turn.get('status')}"}
                 break
+            else:
+                error, reached = _failure_state(method, params, error, reached)
     if adapter._stopping:
         yield adapter._stopped()
         return
     yield turn_failure(error, "Codex's app server exited before the review finished", reached)
+
+
+def _failure_state(
+    method: str | None, params: dict[str, Any], error: dict[str, Any], reached: bool
+) -> tuple[dict[str, Any], bool]:
+    """What a failed review would report, brought up to date by a rate-limit snapshot (whether the plan's limit is
+    reached) or a final `error` (not one Codex retries); any other notification leaves it as it was."""
+    if method == "account/rateLimits/updated":
+        return error, limit_reached(params.get("rateLimits") or {})
+    if method == "error" and not params.get("willRetry"):
+        return params.get("error") or error, reached
+    return error, reached
+
+
+def _command_rows(method: str, item: dict[str, Any], item_id: str, started: set[str]) -> list[AgentEvent]:
+    """A review command's rows: its Shell row when it starts (or completes without a start, which `started` tells),
+    and its result when it completes."""
+    if method == "item/started":
+        started.add(item_id)
+        return [_shell_use(item_id, _unwrap_shell(item.get("command") or ""))]
+    events = [] if item_id in started else [_shell_use(item_id, _unwrap_shell(item.get("command") or ""))]
+    code = item.get("exitCode")
+    events.append(
+        AgentEvent(
+            EventType.TOOL_RESULT,
+            {
+                "tool_use_id": item_id,
+                "is_error": code not in (0, None) or item.get("status") == "failed",
+                "content": item.get("aggregatedOutput") or "",
+                "exit_code": code,
+                "parent_tool_use_id": None,
+            },
+        )
+    )
+    return events
 
 
 def _shell_use(item_id: str, command: str) -> AgentEvent:
@@ -324,10 +329,6 @@ def _when(epoch: int) -> str:
     moment = datetime.fromtimestamp(epoch)
     today = datetime.now().date()
     return moment.strftime("%H:%M") if moment.date() == today else moment.strftime("%a %d %b, %H:%M")
-
-
-def _tokens(count: int) -> str:
-    return f"{count / 1000:.1f}k" if count >= 1000 else str(count)
 
 
 def _effort_name(effort: str | None) -> str:

@@ -514,7 +514,7 @@ def test_mcp_images_are_saved_only_when_the_adapter_prepares_the_event(tmp_path:
     import asyncio
 
     from app.adapters.base import prepared
-    from app.adapters.codex import TurnParser
+    from app.adapters.codex_parser import TurnParser
 
     data = base64.b64encode(png()).decode("ascii")
     parser = TurnParser("th", "tu", outputs=tmp_path)
@@ -580,7 +580,7 @@ def test_one_line_with_two_mcp_results_blanks_both_copies_in_order(tmp_path: Pat
     import asyncio
 
     from app.adapters.base import prepared
-    from app.adapters.claude import TurnParser
+    from app.adapters.claude_parser import TurnParser
 
     first, second = (base64.b64encode(png(rgb=c)).decode("ascii") for c in ((255, 0, 0), (0, 0, 255)))
     parser = TurnParser(outputs=tmp_path)

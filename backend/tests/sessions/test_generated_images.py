@@ -19,7 +19,8 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session, select
 
 from app.adapters.base import EventType
-from app.adapters.codex import IMAGES_NOTE, TurnParser
+from app.adapters.codex import IMAGES_NOTE
+from app.adapters.codex_parser import TurnParser
 from app.handoff import recent_images
 from app.models import SessionEvent
 from support.codex import codex_adapter, run_turns, types

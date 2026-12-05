@@ -421,10 +421,10 @@ def test_the_fake_refuses_anything_but_the_hubs_narrow_rule(
 ) -> None:
     """Round 2: for a request with no suggestions the fake accepts only the hub's `git <subcommand> *`, so a hub that
     remembered the whole tool (or a wider rule) fails the tests."""
-    import app.adapters.claude as claude
+    import app.adapters.claude_approvals as claude_approvals
 
     monkeypatch.setattr(
-        claude,
+        claude_approvals,
         "session_suggestions",
         lambda request: [{"type": "addRules", "rules": [rule], "behavior": "allow", "destination": "session"}],
     )

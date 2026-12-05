@@ -168,3 +168,15 @@ def clip(value: Any, limit: int = CLIP) -> Any:
     if isinstance(value, list):
         return [clip(item, limit) for item in value]
     return value
+
+
+def _report(text: str) -> list[AgentEvent]:
+    """A command's answer: a message row, then the end of the turn."""
+    return [
+        AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
+        AgentEvent(EventType.COMPLETED, {"text": text}),
+    ]
+
+
+def _tokens(count: int) -> str:
+    return f"{count / 1000:.1f}k" if count >= 1000 else str(count)
