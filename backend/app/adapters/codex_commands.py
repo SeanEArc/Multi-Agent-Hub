@@ -243,30 +243,12 @@ async def _review_events(
                 continue
             item = params.get("item") or {}
             kind, item_id = item.get("type"), f"review-{item.get('id')}"
-            if method == "item/started" and kind == "commandExecution":
-                started.add(item_id)
-                yield _shell_use(item_id, _unwrap_shell(item.get("command") or ""))
-            elif method == "item/completed" and kind == "commandExecution":
-                if item_id not in started:
-                    yield _shell_use(item_id, _unwrap_shell(item.get("command") or ""))
-                code = item.get("exitCode")
-                yield AgentEvent(
-                    EventType.TOOL_RESULT,
-                    {
-                        "tool_use_id": item_id,
-                        "is_error": code not in (0, None) or item.get("status") == "failed",
-                        "content": item.get("aggregatedOutput") or "",
-                        "exit_code": code,
-                        "parent_tool_use_id": None,
-                    },
-                )
+            if kind == "commandExecution" and method in ("item/started", "item/completed"):
+                for event in _command_rows(method, item, item_id, started):
+                    yield event
             elif method == "item/completed" and kind == "agentMessage" and item.get("text"):
                 last_message = item["text"]
                 yield AgentEvent(EventType.MESSAGE, {"text": last_message, "parent_tool_use_id": None})
-            elif method == "account/rateLimits/updated":
-                reached = limit_reached(params.get("rateLimits") or {})
-            elif method == "error" and not params.get("willRetry"):
-                error = params.get("error") or error
             elif method == "turn/completed":
                 turn = params.get("turn") or {}
                 if turn_id and turn.get("id") != turn_id:
@@ -276,10 +258,47 @@ async def _review_events(
                     return
                 error = turn.get("error") or error or {"message": f"The review ended {turn.get('status')}"}
                 break
+            else:
+                error, reached = _failure_state(method, params, error, reached)
     if adapter._stopping:
         yield adapter._stopped()
         return
     yield turn_failure(error, "Codex's app server exited before the review finished", reached)
+
+
+def _failure_state(
+    method: str | None, params: dict[str, Any], error: dict[str, Any], reached: bool
+) -> tuple[dict[str, Any], bool]:
+    """What a failed review would report, brought up to date by a rate-limit snapshot (whether the plan's limit is
+    reached) or a final `error` (not one Codex retries); any other notification leaves it as it was."""
+    if method == "account/rateLimits/updated":
+        return error, limit_reached(params.get("rateLimits") or {})
+    if method == "error" and not params.get("willRetry"):
+        return params.get("error") or error, reached
+    return error, reached
+
+
+def _command_rows(method: str, item: dict[str, Any], item_id: str, started: set[str]) -> list[AgentEvent]:
+    """A review command's rows: its Shell row when it starts (or completes without a start, which `started` tells),
+    and its result when it completes."""
+    if method == "item/started":
+        started.add(item_id)
+        return [_shell_use(item_id, _unwrap_shell(item.get("command") or ""))]
+    events = [] if item_id in started else [_shell_use(item_id, _unwrap_shell(item.get("command") or ""))]
+    code = item.get("exitCode")
+    events.append(
+        AgentEvent(
+            EventType.TOOL_RESULT,
+            {
+                "tool_use_id": item_id,
+                "is_error": code not in (0, None) or item.get("status") == "failed",
+                "content": item.get("aggregatedOutput") or "",
+                "exit_code": code,
+                "parent_tool_use_id": None,
+            },
+        )
+    )
+    return events
 
 
 def _shell_use(item_id: str, command: str) -> AgentEvent:
