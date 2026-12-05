@@ -1,5 +1,6 @@
 """Claude Code adapter: runs the official `claude` CLI headless, one kept-open process per session (revision 11
-part B; the process itself is `claude_process.ClaudeProcess`).
+part B; the process itself is `claude_process.ClaudeProcess`). Reading its output is `claude_parser.TurnParser`;
+approval cards, answers and the hub's session rules are in `claude_approvals`.
 
 Behavior verified against Claude Code 2.1.305:
 - `claude -p --output-format stream-json --verbose` prints one JSON event per line,

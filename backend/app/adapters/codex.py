@@ -1,5 +1,6 @@
 """Codex adapter: drives the official `codex` CLI through `codex app-server` (`app.adapters.codex_server`), one
-server per session (revision 11; `codex exec` is gone).
+server per session (revision 11; `codex exec` is gone). Reading its notifications is `codex_parser.TurnParser` (with
+the limit helpers); approval cards and policies are in `codex_approvals`.
 
 Behavior verified against codex-cli 0.164.0 (ChatGPT login, Windows):
 - A new task is `thread/start {cwd, model, approvalPolicy, sandbox, developerInstructions}`, then
