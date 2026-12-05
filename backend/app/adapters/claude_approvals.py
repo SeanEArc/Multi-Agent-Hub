@@ -48,6 +48,17 @@ def approval_card(request: dict[str, Any]) -> AgentEvent:
     tool = request.get("tool_name") or ""
     tool_input = request.get("input") if isinstance(request.get("input"), dict) else {}
     name = request.get("display_name") or tool
+    detail = _card_detail(request, tool, tool_input)
+    kind, title = _card_kind_and_title(request, tool, tool_input, name)
+    reasons = [r for r in (request.get("description"), request.get("decision_reason")) if isinstance(r, str) and r]
+    return approval_request(
+        AgentKind.CLAUDE, kind, title, detail, "\n\n".join(reasons) or None, bool(session_suggestions(request))
+    )
+
+
+def _card_detail(request: dict[str, Any], tool: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+    """The card's detail: the tool and its input, plus the blocked path, the MCP server and the session rule when the
+    request has them."""
     detail: dict[str, Any] = {"tool": tool, "input": tool_input}
     if request.get("blocked_path"):
         detail["path"] = request["blocked_path"]
@@ -55,6 +66,12 @@ def approval_card(request: dict[str, Any]) -> AgentEvent:
         detail["server"] = request["mcp_server"]["name"]
     if rule := session_rule(request):
         detail["rule"] = rule  # what "allow for this session" remembers, named on the card's button
+    return detail
+
+
+def _card_kind_and_title(request: dict[str, Any], tool: str, tool_input: dict[str, Any], name: str) -> tuple[str, str]:
+    """The card's kind and title, by tool: an MCP tool, a web search or fetch, a shell command (or the folder it was
+    blocked from), a file change, or any other tool."""
     if tool.startswith("mcp__"):
         kind, title = "mcp", f"Use {name}"
     elif tool == "WebSearch":
@@ -69,10 +86,7 @@ def approval_card(request: dict[str, Any]) -> AgentEvent:
         title = f"Change {tool_input.get('file_path') or tool_input.get('notebook_path') or 'a file'}"
     else:
         kind, title = "tool", f"Use {name}"
-    reasons = [r for r in (request.get("description"), request.get("decision_reason")) if isinstance(r, str) and r]
-    return approval_request(
-        AgentKind.CLAUDE, kind, title, detail, "\n\n".join(reasons) or None, bool(session_suggestions(request))
-    )
+    return kind, title
 
 
 def approval_answer(request: dict[str, Any], decision: Decision) -> dict[str, Any]:
