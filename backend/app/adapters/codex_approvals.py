@@ -35,16 +35,31 @@ def approval_card(method: str, params: dict[str, Any], item: dict[str, Any] | No
     """The APPROVAL_REQUEST for one of Codex's approval requests; `item` is the item it is about, when started."""
     reason = params.get("reason") or params.get("message")
     if method == "item/commandExecution/requestApproval":
-        command = _unwrap_shell(params.get("command") or (item or {}).get("command") or "")
-        return approval_request(
-            AgentKind.CODEX, "command", f"Run `{command}`", {"command": command, "cwd": params.get("cwd")}, reason, True
-        )
+        return _command_card(params, item, reason)
     if method == "item/fileChange/requestApproval":
-        paths = [c.get("path") for c in (item or {}).get("changes") or [] if isinstance(c, dict) and c.get("path")]
-        title = f"Change {', '.join(paths)}" if paths else "Change files"
-        return approval_request(
-            AgentKind.CODEX, "file_change", title, {"paths": paths, "grant_root": params.get("grantRoot")}, reason, True
-        )
+        return _file_change_card(params, item, reason)
+    return _mcp_card(params, item, reason)
+
+
+def _command_card(params: dict[str, Any], item: dict[str, Any] | None, reason: Any) -> AgentEvent:
+    """A command's card, the command shown without Codex's PowerShell wrapper."""
+    command = _unwrap_shell(params.get("command") or (item or {}).get("command") or "")
+    return approval_request(
+        AgentKind.CODEX, "command", f"Run `{command}`", {"command": command, "cwd": params.get("cwd")}, reason, True
+    )
+
+
+def _file_change_card(params: dict[str, Any], item: dict[str, Any] | None, reason: Any) -> AgentEvent:
+    """A file change's card: the paths are on the `fileChange` item, not the request."""
+    paths = [c.get("path") for c in (item or {}).get("changes") or [] if isinstance(c, dict) and c.get("path")]
+    title = f"Change {', '.join(paths)}" if paths else "Change files"
+    return approval_request(
+        AgentKind.CODEX, "file_change", title, {"paths": paths, "grant_root": params.get("grantRoot")}, reason, True
+    )
+
+
+def _mcp_card(params: dict[str, Any], item: dict[str, Any] | None, reason: Any) -> AgentEvent:
+    """An MCP elicitation's card; "for this session" is offered only when the request's `_meta.persist` offers it."""
     meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
     tool = (item or {}).get("tool") or ""
     persist = meta.get("persist")
