@@ -15,8 +15,8 @@ from typing import Any
 import pytest
 from sqlmodel import Session, select
 
-from app.adapters.claude import approval_answer, approval_card
-from app.adapters.codex import TurnParser
+from app.adapters.claude_approvals import approval_answer, approval_card
+from app.adapters.codex_parser import TurnParser
 from app.config import get_settings
 from app.db import init_db
 from app.main import create_app

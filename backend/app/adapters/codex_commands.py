@@ -15,6 +15,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from app.adapters.base import AgentEvent, EventType
+from app.adapters.codex_approvals import _unwrap_shell
+from app.adapters.codex_parser import limit_reached, rate_limit_event, turn_failure
 from app.adapters.codex_server import AppServer, AppServerError
 
 if TYPE_CHECKING:
@@ -84,8 +86,6 @@ async def _context(adapter: CodexAdapter, server: AppServer, rest: str) -> Async
 
 
 async def _usage(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncGenerator[AgentEvent]:
-    from app.adapters.codex import rate_limit_event
-
     snapshot = (await server.request("account/rateLimits/read")).get("rateLimits") or {}
     yield rate_limit_event(snapshot)
     for event in _report("## Codex usage\n\n" + _usage_lines(snapshot)):
@@ -104,8 +104,6 @@ async def _status(adapter: CodexAdapter, server: AppServer, rest: str) -> AsyncG
         else "- **Thread:** not started yet",
         f"- {await _context_line(adapter, server)}",
     ]
-    from app.adapters.codex import rate_limit_event
-
     snapshot = (await server.request("account/rateLimits/read")).get("rateLimits") or {}
     yield rate_limit_event(snapshot)
     for event in _report("\n".join(lines) + "\n\n**Usage**\n\n" + _usage_lines(snapshot)):
@@ -216,8 +214,6 @@ async def _context_line(adapter: CodexAdapter, server: AppServer) -> str:
 
 async def _wait_for_turn(adapter: CodexAdapter, server: AppServer, thread: str) -> AgentEvent | None:
     """Wait for the thread's running turn to end; an `ERROR`/`LIMIT_REACHED` event if it failed, else None."""
-    from app.adapters.codex import limit_reached, turn_failure
-
     error: dict[str, Any] = {}
     reached = False
     async with asyncio.timeout(TURN_TIMEOUT):
@@ -244,8 +240,6 @@ async def _review_events(
     adapter: CodexAdapter, server: AppServer, thread: str, turn_id: str | None
 ) -> AsyncGenerator[AgentEvent]:
     """The review turn's command rows and findings, in the shapes turns use."""
-    from app.adapters.codex import _unwrap_shell, limit_reached, turn_failure
-
     last_message = ""
     error: dict[str, Any] = {}
     reached = False

@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from app.adapters.base import AgentEvent, EventType
-from app.adapters.claude import ClaudeAdapter, TurnParser, approval_answer
+from app.adapters.claude import ClaudeAdapter
+from app.adapters.claude_approvals import approval_answer
+from app.adapters.claude_parser import TurnParser
 from support.claude import FAKE_TURN_COST, ClaudeLog, claude_adapter
 from support.codex import collect_turn, run_turns, wait_dead, wait_for
 from support.paths import FAKE_CLAUDE

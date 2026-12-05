@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.base import EventType
-from app.adapters.claude import TurnParser
+from app.adapters.claude_parser import TurnParser
 from app.adapters.codex import CodexAdapter
 from app.adapters.codex_server import AppServer
 from app.adapters.runner import HostRunner
