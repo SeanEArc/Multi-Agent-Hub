@@ -15,7 +15,7 @@ import json
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any
 
-from app.adapters.base import AgentEvent, EventType
+from app.adapters.base import AgentEvent, EventType, _report, _tokens
 from app.adapters.local_context import (
     CHARS_PER_TOKEN,
     MIN_REPLY_TOKENS,
@@ -260,17 +260,5 @@ def _saved_history(adapter: OllamaAdapter) -> list[dict[str, Any]]:
         return []
 
 
-def _report(text: str) -> list[AgentEvent]:
-    """A command's answer: a message row, then the end of the turn."""
-    return [
-        AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
-        AgentEvent(EventType.COMPLETED, {"text": text}),
-    ]
-
-
 def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
-
-
-def _tokens(count: int) -> str:
-    return f"{count / 1000:.1f}k" if count >= 1000 else str(count)

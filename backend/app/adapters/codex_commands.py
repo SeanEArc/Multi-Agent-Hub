@@ -14,7 +14,7 @@ from collections.abc import AsyncGenerator
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from app.adapters.base import AgentEvent, EventType
+from app.adapters.base import AgentEvent, EventType, _report, _tokens
 from app.adapters.codex_approvals import _unwrap_shell
 from app.adapters.codex_parser import limit_reached, rate_limit_event, turn_failure
 from app.adapters.codex_server import AppServer, AppServerError
@@ -172,14 +172,6 @@ def _thread(adapter: CodexAdapter) -> str:
     return adapter.native_session_id
 
 
-def _report(text: str) -> list[AgentEvent]:
-    """A command's answer: a message row, then the end of the turn."""
-    return [
-        AgentEvent(EventType.MESSAGE, {"text": text, "parent_tool_use_id": None}),
-        AgentEvent(EventType.COMPLETED, {"text": text}),
-    ]
-
-
 async def _token_usage(server: AppServer, thread: str) -> dict[str, Any] | None:
     """The thread's latest `tokenUsage`: from its turns on this server, or the one Codex sends after a resume if it
     sends one within `USAGE_WAIT` seconds."""
@@ -318,10 +310,6 @@ def _when(epoch: int) -> str:
     moment = datetime.fromtimestamp(epoch)
     today = datetime.now().date()
     return moment.strftime("%H:%M") if moment.date() == today else moment.strftime("%a %d %b, %H:%M")
-
-
-def _tokens(count: int) -> str:
-    return f"{count / 1000:.1f}k" if count >= 1000 else str(count)
 
 
 def _effort_name(effort: str | None) -> str:

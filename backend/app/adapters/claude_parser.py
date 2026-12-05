@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from app.adapters.base import AgentEvent, EventType
+from app.adapters.base import AgentEvent, EventType, _tokens
 from app.adapters.claude_approvals import approval_card
 from app.adapters.cli import NEEDS_INPUT_MARKER, split_plan
 from app.adapters.diffs import claude_diffs
@@ -251,10 +251,6 @@ def compacted_notice(meta: dict[str, Any]) -> AgentEvent:
         EventType.NOTICE,
         {"message": message, "reason": "compacted", "trigger": trigger, "pre_tokens": before, "post_tokens": after},
     )
-
-
-def _tokens(count: int) -> str:
-    return f"{count / 1000:.1f}k" if count >= 1000 else str(count)
 
 
 def _content_blocks(raw: dict[str, Any]) -> list[dict[str, Any]]:
