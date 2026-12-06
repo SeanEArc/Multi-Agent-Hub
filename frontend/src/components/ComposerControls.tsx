@@ -12,9 +12,9 @@ import {
   effortsFor,
   type LocalModels,
 } from "../api";
+import { folderName } from "../features/dashboard/Dashboard";
 import { agentClass } from "./AgentBadge";
 import { AgentLogo } from "./AgentLogo";
-import { folderName } from "./Dashboard";
 import { localModelLabel, orderedModels, useLocalModels, useModelCatalog } from "./ModelSelect";
 
 export const AGENT_OPTIONS: { agent: AgentKind; label: string }[] = [
