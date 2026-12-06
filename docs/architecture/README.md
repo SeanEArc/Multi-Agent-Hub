@@ -15,7 +15,7 @@ How each part of Multi-Agent Hub works, and why, one file per topic. Read the fi
 | [`documents.md`](documents.md) | `hub-doc`, the outputs folder and Office automation |
 | [`api-and-auth.md`](api-and-auth.md) | The app factory, API routes, the token and origin checks |
 | [`desktop.md`](desktop.md) | The Tauri shell, backend supervision and job objects |
-| [`frontend.md`](frontend.md) | Theme and styling conventions, the preview pane |
+| [`frontend.md`](frontend.md) | The UI's folder layout, theme and styling conventions, the preview pane |
 | [`testing.md`](testing.md) | Fakes, fixtures and live tests |
 | [`settings.md`](settings.md) | `HUB_*` settings and app data folders |
 | [`notices.md`](notices.md) | Third-party notices and license checks |

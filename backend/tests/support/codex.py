@@ -203,9 +203,9 @@ def echo(events: list[AgentEvent]) -> dict[str, Any]:
 
 
 def ui_turn_tokens(usage_events: Iterable[tuple[str, dict[str, Any]]]) -> list[int]:
-    """Each usage event's tokens for its own turn, computed as the UI does (`turnTokens` in frontend/src/history.ts):
-    a `cumulative` report counts the growth since the previous one (a smaller total starts over); otherwise the
-    report is the turn's own. Input is (agent, payload) per usage event, in order."""
+    """Each usage event's tokens for its own turn, computed as the UI does (`turnTokens` in
+    frontend/src/features/history/history.ts): a `cumulative` report counts the growth since the previous one (a
+    smaller total starts over); otherwise the report is the turn's own. Input is (agent, payload) per usage event, in order."""
     counts, thread = [], 0
     for agent, payload in usage_events:
         usage = payload.get("usage") or {}

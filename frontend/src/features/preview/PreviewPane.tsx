@@ -127,7 +127,7 @@ function ImageView({ blob, name, drawing }: { blob: Blob; name: string; drawing?
   return url ? <img className={`preview-image${drawing ? " preview-svg" : ""}`} src={url} alt={name} /> : null;
 }
 
-/** An HTML page drawn from a sanitized copy (frontend/src/visuals.ts) in a frame with every sandbox flag off: no
+/** An HTML page drawn from a sanitized copy (visuals.ts, beside this file) in a frame with every sandbox flag off: no
  * scripts, forms, popups or navigation, and the frame's own CSP loads nothing but inline styles and data: images.
  * Source shows the file as text. A page sanitizeHtml refuses shows its source only. */
 function HtmlView({ blob, name, onOpen }: { blob: Blob; name: string; onOpen: () => void }) {
