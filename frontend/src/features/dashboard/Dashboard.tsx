@@ -9,9 +9,8 @@ import {
 } from "../../api";
 import { AgentChip, agentClass } from "../../components/AgentBadge";
 import { StatusBadge } from "../../components/StatusBadge";
-import { timeAgo } from "../../lib/format";
-import { type PlanItem, planCounts } from "../../lib/progress";
-import { PLAN_LABELS, summarize, truncate } from "../session/transcript/Transcript";
+import { folderName, summarize, timeAgo, truncate } from "../../lib/format";
+import { PLAN_LABELS, type PlanItem, planCounts } from "../../lib/progress";
 
 // A card lists at most this many plan steps, around the current one.
 const CARD_PLAN_STEPS = 5;
@@ -235,8 +234,4 @@ function activity(session: AgentSession): string {
 function firstLine(text: string | undefined): string {
   const line = (text ?? "").split("\n").find((l) => l.trim()) ?? "";
   return truncate(line.replace(/^#+\s*/, "").trim(), 160);
-}
-
-export function folderName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }

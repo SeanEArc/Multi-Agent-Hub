@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { type AgentSession, api, type SessionEvent, type SessionSummary } from "../../api";
 import { MarkdownText } from "../../components/MarkdownText";
-import { formatTime } from "../../lib/format";
+import { agentName, formatTime, truncate } from "../../lib/format";
 import { type PlanItem, planCounts } from "../../lib/progress";
-import { agentName, truncate } from "../session/transcript/Transcript";
 import { formatTokens, type StintHistory, type TurnOutcome } from "./history";
 
 interface Props {

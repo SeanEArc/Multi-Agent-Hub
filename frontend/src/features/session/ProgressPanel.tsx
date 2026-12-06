@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { formatClock, formatTime } from "../../lib/format";
+import { agentName, formatClock, formatTime, relativeTo } from "../../lib/format";
 import {
   type FileEdit,
   type FileTouched,
@@ -10,7 +10,8 @@ import {
   type ToolOutcomes,
 } from "../../lib/progress";
 import { DiffStat, DiffView } from "./transcript/DiffView";
-import { agentName, PlanList, relativeTo, SubagentSteps } from "./transcript/Transcript";
+import { PlanList } from "./transcript/PlanList";
+import { SubagentSteps } from "./transcript/SubagentSteps";
 
 interface Props {
   progress: Progress;

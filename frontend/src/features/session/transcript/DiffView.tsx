@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { diffCounts, type FileDiff, parseDiff } from "../../../lib/diffs";
-import { relativeTo } from "./Transcript";
+import { relativeTo } from "../../../lib/format";
 
 const KIND_LABELS: Record<string, string> = { add: "new", delete: "deleted" };
 // A diff starts open when it adds and removes at most this many lines, and closed when it changes more.

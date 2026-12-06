@@ -1,4 +1,5 @@
-// Date helpers shared by the dashboard and history.
+// Date and text helpers shared across the UI.
+import { AGENT_NAMES, type AgentKind } from "../api";
 
 /** The backend's times are UTC; ones read back from SQLite lose their offset, so treat those as UTC too. */
 export function parseTime(value: string): Date {
@@ -40,4 +41,53 @@ export function formatDuration(from: string, to: string): string {
   }
   const days = Math.round(seconds / 86400);
   return `${days} day${days === 1 ? "" : "s"}`;
+}
+
+export const REASONS: Record<string, string> = {
+  limit: "usage limit",
+  manual: "handed off by you",
+  delegation: "delegated",
+};
+
+export function agentName(agent: string): string {
+  return AGENT_NAMES[agent as AgentKind] ?? agent;
+}
+
+/** One short line describing a tool call, like Claude Code's `Write(color.txt)`. */
+export function summarize(input: Record<string, any>, projectPath: string): string {
+  if (Array.isArray(input.changes)) return truncate(fileChanges(input.changes, projectPath), 120);
+  const value =
+    input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description;
+  const text = typeof value === "string" ? relativeTo(projectPath, value) : JSON.stringify(input);
+  return truncate(text.replace(/\s+/g, " "), 120);
+}
+
+const CHANGE_KINDS: Record<string, string> = { add: "new", delete: "deleted" };
+
+/** Codex's file_change: each file relative to the project, marked when it was added or deleted. */
+function fileChanges(changes: { path?: string; kind?: string }[], projectPath: string): string {
+  const files = changes
+    .filter((c) => c.path)
+    .map((c) => {
+      const kind = CHANGE_KINDS[c.kind ?? ""];
+      return `${relativeTo(projectPath, c.path!)}${kind ? ` (${kind})` : ""}`;
+    });
+  return files.join(", ") || "(no files)";
+}
+
+/** Shows paths inside the project relative to it; Windows paths compare case-insensitively. */
+export function relativeTo(root: string, path: string): string {
+  const normalize = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const base = normalize(root);
+  const target = normalize(path);
+  if (target === base) return ".";
+  return target.startsWith(`${base}/`) ? path.slice(base.length + 1) : path;
+}
+
+export function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+export function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 }

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { AgentSession, SessionEvent, SessionStatus } from "../../api";
 import { AgentName } from "../../components/AgentBadge";
-import { formatDuration, formatTime } from "../../lib/format";
-import { agentName, REASONS, relativeTo, truncate, useBrief } from "../session/transcript/Transcript";
+import { useBrief } from "../../components/useBrief";
+import { agentName, formatDuration, formatTime, REASONS, relativeTo, truncate } from "../../lib/format";
 import {
   deriveHistory,
   formatTokenCount,

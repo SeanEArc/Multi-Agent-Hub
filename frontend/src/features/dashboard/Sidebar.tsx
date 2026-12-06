@@ -1,7 +1,7 @@
 import { type AgentSession, sessionModel } from "../../api";
 import { AgentName } from "../../components/AgentBadge";
 import { StatusDot } from "../../components/StatusBadge";
-import { folderName } from "./Dashboard";
+import { folderName } from "../../lib/format";
 
 interface Props {
   sessions: AgentSession[];

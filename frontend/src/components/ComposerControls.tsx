@@ -12,7 +12,7 @@ import {
   effortsFor,
   type LocalModels,
 } from "../api";
-import { folderName } from "../features/dashboard/Dashboard";
+import { folderName } from "../lib/format";
 import { agentClass } from "./AgentBadge";
 import { AgentLogo } from "./AgentLogo";
 import { localModelLabel, orderedModels, useLocalModels, useModelCatalog } from "./ModelSelect";

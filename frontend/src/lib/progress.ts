@@ -137,3 +137,9 @@ export function planCounts(plan: PlanItem[]): { done: number; total: number; cur
     current: plan.find((item) => item.status === "in_progress"),
   };
 }
+
+export const PLAN_LABELS: Record<string, string> = {
+  completed: "Done",
+  in_progress: "In progress",
+  pending: "Pending",
+};
