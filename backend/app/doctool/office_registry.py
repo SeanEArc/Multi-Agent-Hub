@@ -28,7 +28,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, TypeGuard
 
 from app.doctool import winproc
 
@@ -46,7 +46,7 @@ class OfficeLock:
 
     def __init__(self, where: Path | None = None) -> None:
         self.path = (where or folder()) / LOCK_NAME
-        self._file = None
+        self._file: IO[bytes] | None = None
         self.usable = True
 
     def acquire(self, deadline: float, cancelled: threading.Event) -> bool:
@@ -116,7 +116,7 @@ class RunRecord:
             pass
 
 
-def _alive(pid: Any, created: Any) -> bool:
+def _alive(pid: Any, created: Any) -> TypeGuard[int]:
     return isinstance(pid, int) and created is not None and winproc.creation_time(pid) == created
 
 

@@ -14,6 +14,7 @@ $env:HUB_SIMULATE_LIMIT="claude"; uv run python -m app.main   # dev: Claude's tu
 uv run pytest                                    # all tests
 uv run pytest tests/adapters/test_claude_adapter.py::test_name   # single test
 uv run ruff check --fix; uv run ruff format   # lint and format (CI runs both as checks)
+uv run mypy                                      # type check app/ (settings in pyproject.toml; CI runs it)
 uv run alembic revision --autogenerate -m "describe change"  # after editing app/models/; review the file
 uv add <pkg> / uv add --dev <pkg>
 uv run pyinstaller hub-backend.spec --noconfirm  # bundle for the desktop app -> dist/hub-backend/ (hub-backend.exe, hub-doc.exe)

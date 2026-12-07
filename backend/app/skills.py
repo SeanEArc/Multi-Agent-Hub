@@ -742,10 +742,12 @@ async def codex_skills(command: Sequence[str], cwd: Path, timeout: float = 20.0)
     assert proc.stdin and proc.stdout
 
     async def send(message: dict[str, Any]) -> None:
+        assert proc.stdin is not None  # narrowed above, but not inside this function
         proc.stdin.write((json.dumps(message) + "\n").encode())
         await proc.stdin.drain()
 
     async def reply(request_id: int) -> dict[str, Any]:
+        assert proc.stdout is not None
         while line := await proc.stdout.readline():
             try:
                 message = json.loads(line)

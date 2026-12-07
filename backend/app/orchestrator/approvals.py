@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session
 
@@ -12,6 +12,11 @@ from app.adapters.base import AgentEvent, Decision, EventType
 from app.config import get_settings
 from app.models import SessionEvent, SessionStatus, Stint
 from app.orchestrator.common import _events
+
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
 
 
 class ApprovalNotFound(LookupError):
@@ -31,7 +36,7 @@ class _Approval:
     timer: asyncio.Task[None] | None  # pauses the session when the request waits too long
 
 
-class _Approvals:
+class _Approvals(OrchestratorBase):
     """The orchestrator's approval handling (a mixin of `Orchestrator`)."""
 
     async def answer_approval(self, session_id: str, approval_id: str, decision: Decision) -> None:
@@ -84,7 +89,7 @@ class _Approvals:
         pending = self._take_approvals(session_id)
         if not pending:
             return
-        card = (pending.get(first) or next(iter(pending.values()))).card
+        card = (pending.get(first) or next(iter(pending.values()))).card  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
         # Before the answers: the turn may end as soon as the agent has them.
         self._paused[session_id] = _pause_question(card).data["text"]
         await self._deny(session_id, pending, "timeout")

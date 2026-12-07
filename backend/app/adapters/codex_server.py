@@ -202,7 +202,7 @@ class AppServer(StdioProcess):
         if method in DECLINES:
             answer: dict[str, Any] = {"id": request["id"], "result": DECLINES[method]}
         else:
-            message = REFUSALS.get(method, "Not supported by Multi-Agent Hub")
+            message = REFUSALS.get(method, "Not supported by Multi-Agent Hub")  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
             answer = {"id": request["id"], "error": {"code": -32601, "message": message}}
         await self._send(answer)
 

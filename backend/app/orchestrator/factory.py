@@ -5,7 +5,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import aclosing
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session
 
@@ -34,6 +34,12 @@ from app.models import (
 )
 from app.orchestrator.common import AgentUnavailable, SessionBusy, log
 from app.skills import SkillLibrary, record_capabilities
+
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
+
 
 # Builds the adapter for a stint, running in `cwd` (the session's worktree or project folder).
 AdapterFactory = Callable[[AgentSession, Stint, Path], AgentAdapter]
@@ -106,7 +112,7 @@ def default_adapter_factory(session: AgentSession, stint: Stint, cwd: Path) -> A
     raise AgentUnavailable(f"The {stint.agent} agent is not supported yet")
 
 
-class _Adapters:
+class _Adapters(OrchestratorBase):
     """The orchestrator's adapter set-up and model checks (a mixin of `Orchestrator`)."""
 
     def set_effort(self, session_id: str, effort: str | None) -> None:

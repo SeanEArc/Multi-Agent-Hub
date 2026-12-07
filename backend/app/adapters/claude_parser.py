@@ -28,8 +28,8 @@ class TurnParser:
         self.save_session = save_session
         # The session's outputs folder: images MCP tools return are saved there (`app.files.mcp_images`).
         self.outputs = outputs
-        self._tools: dict[str, str] = {}  # tool names by tool_use id
-        self._hidden: set[str] = set()  # ids of HIDDEN_TOOLS calls, whose results aren't shown either
+        self._tools: dict[str | None, str] = {}  # tool names by tool_use id
+        self._hidden: set[str | None] = set()  # ids of HIDDEN_TOOLS calls, whose results aren't shown either
         self.finished = False
         self.failed = False  # the result was an error (an interrupted turn's is `error_during_execution`)
         self._open: dict[str, None] = {}  # tool cards with no result yet, in order
@@ -55,7 +55,7 @@ class TurnParser:
             if event.type is EventType.TOOL_USE and event.data.get("tool_use_id"):
                 self._open[event.data["tool_use_id"]] = None
             elif event.type is EventType.TOOL_RESULT:
-                self._open.pop(event.data.get("tool_use_id"), None)
+                self._open.pop(event.data.get("tool_use_id"), None)  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
         return events
 
     def open_tools(self) -> list[str]:

@@ -31,7 +31,7 @@ def acquire_lock(path: Path) -> IO[str]:
         else:
             import fcntl
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)  # type: ignore[attr-defined]  # POSIX only
     except OSError:
         handle.close()
         raise AlreadyRunning(

@@ -54,7 +54,7 @@ import shutil
 import time
 from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from app.adapters import codex_commands
 from app.adapters.base import AgentAdapter, AgentEvent, Decision, EventType, prepared
@@ -246,7 +246,7 @@ class CodexAdapter(AgentAdapter):
                     reply = await server.request(
                         "mcpServerStatus/list", _without_none({"detail": "toolsAndAuthOnly", "cursor": cursor})
                     )
-                    pages.append(reply.get("data") if isinstance(reply.get("data"), list) else [])
+                    pages.append(cast(list[Any], reply.get("data")) if isinstance(reply.get("data"), list) else [])
                     cursor = reply.get("nextCursor")
                     if not isinstance(cursor, str) or not cursor:
                         break

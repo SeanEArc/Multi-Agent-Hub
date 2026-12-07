@@ -90,7 +90,7 @@ def _usable_allow_list(value: Any) -> dict[str, list[dict[str, str]]]:
     }
 
 
-def allowed_mcp_tools(db: Session, agent: AgentKind) -> list[tuple[str, str]]:
+def allowed_mcp_tools(db: Session, agent: AgentKind | None) -> list[tuple[str, str]]:
     """The (server, tool) pairs `agent` may run without asking (empty for the local model). For Codex, once a tool
     list is stored, only servers it shows: an override for a server since removed from config.toml would stop Codex
     from starting."""

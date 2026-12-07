@@ -68,6 +68,7 @@ async def run(adapter: OllamaAdapter, name: str, rest: str) -> AsyncGenerator[Ag
 async def _compact(adapter: OllamaAdapter, rest: str) -> AsyncGenerator[AgentEvent]:
     from app.adapters.ollama import OllamaError, _Stopped, history_path, load_history, save_history
 
+    assert adapter.native_session_id is not None  # the orchestrator sends /compact only once a conversation started
     path = history_path(adapter.history_dir, adapter.native_session_id)
     try:
         history = load_history(path)

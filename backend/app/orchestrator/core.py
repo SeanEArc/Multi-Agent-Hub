@@ -4,6 +4,7 @@ mixins it is built from, one module per job."""
 import asyncio
 from collections import defaultdict
 from collections.abc import AsyncGenerator
+from typing import cast
 
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, col, select
@@ -87,6 +88,7 @@ class Orchestrator(_Turns, _Handoffs, _Approvals, _Summaries, _Adapters):
                 s.id: _unanswered(_events(db, s.id)) for s in stuck if s.status is SessionStatus.WAITING_FOR_APPROVAL
             }
         for session_id, stint in stints.items():
+            assert stint is not None  # every session has a stint
             if waiting.get(session_id):
                 cards = waiting[session_id]
                 for card in cards:
@@ -154,7 +156,7 @@ class Orchestrator(_Turns, _Handoffs, _Approvals, _Summaries, _Adapters):
             last_id = after_id
             for row in backlog:
                 yield _event_message(row)
-                last_id = row.id
+                last_id = cast(int, row.id)  # a saved row's id
 
             while True:
                 try:

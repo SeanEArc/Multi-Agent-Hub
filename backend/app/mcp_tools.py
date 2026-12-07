@@ -12,7 +12,7 @@ every name again at launch (`mcp_name_ok`), so a name that could change a comman
 
 import re
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, cast
 
 from app.models import (
     CODEX_BUILT_IN,
@@ -79,7 +79,7 @@ def claude_init_list(init: dict[str, Any]) -> McpToolList | None:
     servers = init.get("mcp_servers")
     if not isinstance(servers, list):
         return None
-    names = [s.get("name") for s in servers if isinstance(s, dict) and isinstance(s.get("name"), str)]
+    names = cast(list[str], [s.get("name") for s in servers if isinstance(s, dict) and isinstance(s.get("name"), str)])
     tools = [t for t in init.get("tools") or [] if isinstance(t, str) and t.startswith("mcp__")]
     found: dict[str, list[str]] = {name: [] for name in names}
     # The longest server name first, so `mcp__a_b__x` goes to server `a_b`, not `a`; a name with other characters
@@ -91,7 +91,9 @@ def claude_init_list(init: dict[str, Any]) -> McpToolList | None:
                 found[name].append(tool[len(prefix) :])
                 break
     return tool_list(
-        (s.get("name"), s.get("status"), found.get(s.get("name"), [])) for s in servers if isinstance(s, dict)
+        (s.get("name"), s.get("status"), found.get(s.get("name"), []))  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
+        for s in servers
+        if isinstance(s, dict)
     )
 
 

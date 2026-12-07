@@ -45,7 +45,7 @@ def mcp_name_ok(name: Any) -> bool:
 class McpToolRef(SQLModel):
     """One allowed MCP tool: its server's name and its own, exactly as the agent lists them."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid")  # type: ignore[assignment]  # SQLModelConfig is a ConfigDict with table keys
 
     server: str
     tool: str
@@ -61,7 +61,7 @@ class McpToolRef(SQLModel):
 class McpAllowList(SQLModel):
     """The MCP tools each agent may run without asking (revision 7 PR 3), empty by default."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid")  # type: ignore[assignment]  # SQLModelConfig is a ConfigDict with table keys
 
     claude: list[McpToolRef] = Field(default_factory=list)
     codex: list[McpToolRef] = Field(default_factory=list)

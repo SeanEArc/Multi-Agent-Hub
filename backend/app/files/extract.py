@@ -171,6 +171,6 @@ def _rlimit(memory_limit: int):
     def apply() -> None:
         import resource
 
-        resource.setrlimit(resource.RLIMIT_AS, (memory_limit, memory_limit))
+        resource.setrlimit(resource.RLIMIT_AS, (memory_limit, memory_limit))  # type: ignore[attr-defined]  # POSIX only
 
     return apply

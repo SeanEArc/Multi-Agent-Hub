@@ -17,7 +17,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel
 from sqlmodel import Session
@@ -135,7 +135,7 @@ def read_codex_efforts(codex_home: Path) -> dict[str, tuple[list[str], str | Non
 
 
 def is_unavailable_model_error(message: str | None) -> bool:
-    return bool(message) and UNAVAILABLE_MODEL.search(message) is not None
+    return bool(message) and UNAVAILABLE_MODEL.search(cast(str, message)) is not None
 
 
 def _load(db: Session, key: str) -> dict[str, Any]:
@@ -191,7 +191,9 @@ def catalog(db: Session, codex_home: Path) -> ModelCatalog:
                 id=model,
                 label=label,
                 group=group,
-                **{k: (known.get(model) or {}).get(k) for k in ("available", "note", "checked_at")},
+                **cast(
+                    dict[str, Any], {k: (known.get(model) or {}).get(k) for k in ("available", "note", "checked_at")}
+                ),
             )
             # Claude Code takes every level for any model; Codex lists them per model in its cache, and
             # without a cache entry gets the four the hub offers it.

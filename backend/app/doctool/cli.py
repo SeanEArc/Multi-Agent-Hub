@@ -16,7 +16,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 from app.doctool.contract import (
     CHILD_FLAG,
@@ -279,9 +279,10 @@ def execute(command: Command) -> dict[str, Any]:
         if action.office:
             from app.doctool import office
 
-            return office.run_action(command, target, outputs, staging)
+            return office.run_action(command, cast(Path, target), outputs, staging)  # Office actions are docx: set
         if command.format == "pdf":
             return render_pages(command, Path(command.files[0]), outputs, staging)
+        assert target is not None  # set for every format but pdf, which returned above
         staged = staging.file(target.suffix)
         reply = _from_child(run_child({"command": command.to_json(), "output": str(staged)}, memory_limit()))
         reply["output"] = str(staging.commit(staged, target))

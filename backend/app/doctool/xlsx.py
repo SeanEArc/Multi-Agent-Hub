@@ -15,9 +15,12 @@ a workbook another tool saved without results (probe 2026-11-21: openpyxl-made f
 import csv
 import io
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from app.doctool.contract import Failed
+
+if TYPE_CHECKING:
+    from openpyxl.worksheet.worksheet import Worksheet
 
 # Filled cells one walk reads: a time guard (about 18 s per million cells), reported as `truncated`. Memory is kept
 # lean instead of bounded by it: check keeps only errors, csv streams rows, edit keeps only formula cells.
@@ -291,7 +294,7 @@ class Book:
         truncated = bool(exported["content"].get("truncated"))
         if len(markdown) > MARKDOWN_LIMIT:
             markdown, truncated = markdown[:MARKDOWN_LIMIT], True
-        reply = {"markdown": markdown, "sheets": list(self.wb.sheet_names), "warnings": self.warnings}
+        reply: dict[str, Any] = {"markdown": markdown, "sheets": list(self.wb.sheet_names), "warnings": self.warnings}
         if truncated:
             reply["truncated"] = True
             reply["warnings"] = [*self.warnings, "The view was cut short: read a smaller --range."]
@@ -368,6 +371,7 @@ class Book:
                 pad = width * (last_row - first_row + 1) <= CSV_PAD_LIMIT
                 # Streamed: cells come row by row, so each row is written as soon as the next one starts. Blank
                 # rows in between are written; blank rows after the last filled one are not.
+                cols: dict[int, str]
                 current, cols = None, {}
 
                 def flush(_row: int, cols: dict[int, str]) -> None:
@@ -418,6 +422,7 @@ class Book:
         target, sep, value = item.partition("=")
         if not sep:
             raise Failed(f"--set {item!r}: write it as Sheet!A1=value (a formula: Sheet!A1==SUM(B2:B5)).")
+        sheet_name: str | None
         sheet_name, bang, address = target.strip().rpartition("!")
         sheet_name = sheet_name.strip().strip("'") if bang else None
         if not _CELL.match(address.strip()):
@@ -480,7 +485,7 @@ def xls_as_xlsx(path: str) -> bytes:
 
     book = xlrd.open_workbook(path, on_demand=True)
     workbook = Workbook()
-    workbook.remove(workbook.active)
+    workbook.remove(cast("Worksheet", workbook.active))  # a new workbook has one sheet
     try:
         for index in range(book.nsheets):
             source = book.sheet_by_index(index)
@@ -491,7 +496,7 @@ def xls_as_xlsx(path: str) -> bytes:
                     if cell.ctype in (xlrd.XL_CELL_EMPTY, xlrd.XL_CELL_BLANK):
                         continue
                     if cell.ctype == xlrd.XL_CELL_ERROR:
-                        value: Any = xlrd.error_text_from_code.get(cell.value, "#N/A")
+                        value: Any = xlrd.error_text_from_code.get(cast(int, cell.value), "#N/A")  # its code
                     elif cell.ctype == xlrd.XL_CELL_BOOLEAN:
                         value = bool(cell.value)
                     else:

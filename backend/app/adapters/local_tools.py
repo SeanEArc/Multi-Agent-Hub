@@ -20,7 +20,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from app.adapters.cli import HEADLESS_GIT_ENV, plan_items
 from app.adapters.diffs import MAX_FILE_BYTES, file_diff, hunks
@@ -231,7 +231,7 @@ class LocalTools:
 
         match name:
             case "read_file":
-                extra = {k: args[k] for k in ("start_line", "end_line") if k in args}
+                extra: dict[str, Any] = {k: args[k] for k in ("start_line", "end_line") if k in args}
                 return ToolDisplay("Read", {"file_path": path(), **extra})
             case "list_files":
                 return ToolDisplay("List", {"path": path(default="."), "recursive": bool(args.get("recursive"))})
@@ -494,6 +494,14 @@ def _int(value: Any, default: int) -> int:
         return int(value) if value is not None else default
     except TypeError, ValueError:
         return default
+
+
+if TYPE_CHECKING:
+
+    @overload
+    def _read_text(path: Path, missing_ok: Literal[False] = False) -> str: ...
+    @overload
+    def _read_text(path: Path, missing_ok: bool) -> str | None: ...
 
 
 def _read_text(path: Path, missing_ok: bool = False) -> str | None:

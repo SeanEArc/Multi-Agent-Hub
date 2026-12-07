@@ -2,7 +2,7 @@
 approval request and the answer for each decision."""
 
 import re
-from typing import Any
+from typing import Any, cast
 
 from app.adapters.base import AgentEvent, approval_request
 from app.models import AccessLevel, AgentKind
@@ -52,7 +52,7 @@ def _command_card(params: dict[str, Any], item: dict[str, Any] | None, reason: A
 def _file_change_card(params: dict[str, Any], item: dict[str, Any] | None, reason: Any) -> AgentEvent:
     """A file change's card: the paths are on the `fileChange` item, not the request."""
     paths = [c.get("path") for c in (item or {}).get("changes") or [] if isinstance(c, dict) and c.get("path")]
-    title = f"Change {', '.join(paths)}" if paths else "Change files"
+    title = f"Change {', '.join(paths)}" if paths else "Change files"  # type: ignore[arg-type]  # a non-string path would raise (see docs/TODO.md)
     return approval_request(
         AgentKind.CODEX, "file_change", title, {"paths": paths, "grant_root": params.get("grantRoot")}, reason, True
     )
@@ -60,7 +60,7 @@ def _file_change_card(params: dict[str, Any], item: dict[str, Any] | None, reaso
 
 def _mcp_card(params: dict[str, Any], item: dict[str, Any] | None, reason: Any) -> AgentEvent:
     """An MCP elicitation's card; "for this session" is offered only when the request's `_meta.persist` offers it."""
-    meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+    meta = cast(dict[str, Any], params.get("_meta")) if isinstance(params.get("_meta"), dict) else {}
     tool = (item or {}).get("tool") or ""
     persist = meta.get("persist")
     remembered = persist == "session" or (isinstance(persist, list) and "session" in persist)

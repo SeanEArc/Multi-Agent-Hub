@@ -87,6 +87,7 @@ def backup_before_migrating(engine: Engine, config: Config, keep: int = BACKUPS_
         source = connection.connection.driver_connection
         destination = sqlite3.connect(target)
         try:
+            assert source is not None  # an open sqlite3 connection
             source.backup(destination)
         finally:
             destination.close()

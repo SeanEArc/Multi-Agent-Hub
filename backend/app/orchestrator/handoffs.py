@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from sqlmodel import Session, col, select
 
@@ -11,6 +12,7 @@ from app.models import (
     AgentKind,
     AgentSession,
     ChainEntry,
+    Effort,
     LimitPolicy,
     SessionEvent,
     SessionStatus,
@@ -27,8 +29,13 @@ from app.models import (
 )
 from app.orchestrator.common import AgentUnavailable, SessionBusy, SessionNotFound, _close, log, session_workdir
 
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
 
-class _Handoffs:
+
+class _Handoffs(OrchestratorBase):
     """The orchestrator's handoffs (a mixin of `Orchestrator`)."""
 
     async def handoff(
@@ -40,7 +47,7 @@ class _Handoffs:
         *,
         brief: bool = True,
         wait: bool = False,
-        effort: str | None = None,
+        effort: Effort | None = None,
         messages: bool = False,
     ) -> None:
         """Move the session to another agent now (the model picker, or accepting an offer).
@@ -74,6 +81,7 @@ class _Handoffs:
             chain = self._chain(db, agent_session)
             policy = agent_session.limit_policy or hub.limit_policy
             limited = _limited_agents(db, session_id)
+            assert stint is not None  # _limited_agents already failed if the session had none
 
         if not hub.chaining_enabled:
             # No other agent takes over; the session waits for the limit to reset or for the user to switch.
@@ -138,7 +146,8 @@ class _Handoffs:
             return ChainEntry(
                 agent=entry.agent,
                 model=stint_model(db, entry.agent, entry.model),
-                effort=stint_effort(db, entry.agent, entry.effort),
+                # One of the Effort values: the entry's, the Settings default, or Codex's xhigh in place of max.
+                effort=cast(Effort | None, stint_effort(db, entry.agent, entry.effort)),
             )
 
     def _can_run(self, agent_session: AgentSession, entry: ChainEntry) -> bool:
@@ -190,7 +199,7 @@ class _Handoffs:
                 if brief:
                     git = await git_state(workdir, base=worktree.base_commit if worktree else None)
                     stint.brief = build_brief(
-                        events, source.id, source.agent, target.agent, reason, git, note, wait=wait
+                        events, cast(int, source.id), source.agent, target.agent, reason, git, note, wait=wait
                     )
                 elif messages:
                     stint.brief = messages_brief(events, target.agent)
@@ -224,6 +233,7 @@ class _Handoffs:
             events = db.exec(
                 select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
             ).all()
+            assert agent_session is not None  # handoff() and _after_limit found it
             workdir = session_workdir(db, agent_session)
             worktree = session_worktree(db, session_id)
             # The brief is about the last stint that did anything: switching twice in a row must not
@@ -231,12 +241,14 @@ class _Handoffs:
             ran = {e.stint_id for e in events if e.type != EventType.HANDOFF}
             stints = db.exec(select(Stint).where(Stint.session_id == session_id).order_by(col(Stint.seq).desc())).all()
             source = next((s for s in stints if s.id in ran), previous)
+        assert previous is not None and source is not None  # the caller reads previous.seq first
         return agent_session, previous, events, workdir, worktree, source
 
     def _begin_stint(self, previous: Stint, stint: Stint) -> None:
         """End the previous stint and save the new one."""
         with Session(self._engine) as db:
             ended = db.get(Stint, previous.id)
+            assert ended is not None, "the previous stint is gone"
             ended.ended_at = utcnow()
             db.add_all([ended, stint])
             db.commit()

@@ -5,7 +5,7 @@ docs/architecture/adapters.md)."""
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from app.adapters.base import AgentEvent, Decision, approval_request
 from app.models import AgentKind
@@ -46,7 +46,7 @@ def approval_card(request: dict[str, Any]) -> AgentEvent:
     """The APPROVAL_REQUEST for a `can_use_tool` request. "Allow for this session" is offered only when there are rules
     to remember (`session_suggestions`; the block-limit request has none)."""
     tool = request.get("tool_name") or ""
-    tool_input = request.get("input") if isinstance(request.get("input"), dict) else {}
+    tool_input = cast(dict[str, Any], request.get("input")) if isinstance(request.get("input"), dict) else {}
     name = request.get("display_name") or tool
     detail = _card_detail(request, tool, tool_input)
     kind, title = _card_kind_and_title(request, tool, tool_input, name)

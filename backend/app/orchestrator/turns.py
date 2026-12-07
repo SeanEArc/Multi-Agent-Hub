@@ -8,7 +8,7 @@ from contextlib import aclosing
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlmodel import Session
 
@@ -33,6 +33,12 @@ from app.orchestrator.common import (
 )
 from app.skills import cached_codex_names, expand_command, load_capabilities
 
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
+
+
 # The event that ends a turn decides where the session rests afterwards.
 RESTING_STATUS = {
     EventType.QUESTION: SessionStatus.WAITING_FOR_INPUT,
@@ -43,7 +49,7 @@ RESTING_STATUS = {
 DIFF_REPLY_LIMIT = 40_000  # the hub's /diff reply
 
 
-class _Turns:
+class _Turns(OrchestratorBase):
     """The orchestrator's turns (a mixin of `Orchestrator`)."""
 
     async def send(self, session_id: str, text: str, attachment_ids: Sequence[str] = ()) -> None:
@@ -61,6 +67,7 @@ class _Turns:
                 raise SessionNotFound(session_id)
             files = self.attachments.load(session_id, attachment_ids)
             stint = current_stint(db, session_id)
+            assert stint is not None  # every session has a stint
             command, carried, limit_known = self._route_message(db, session_id, stint, text, files)
             worktree = session_worktree(db, session_id)
             if not limit_known and (command is None or command.action == "agent"):
@@ -214,6 +221,7 @@ class _Turns:
             agent_session = db.get(AgentSession, session_id)
             worktree = session_worktree(db, session_id)
             problem = ""
+            assert agent_session is not None  # send() found it
             try:
                 workdir = session_workdir(db, agent_session)
             except AgentUnavailable as exc:
@@ -251,6 +259,7 @@ class _Turns:
         with Session(self._engine) as db:
             agent_session = db.get(AgentSession, session_id)
             worktree = session_worktree(db, session_id)
+            assert agent_session is not None  # send() found it
             try:
                 workdir = session_workdir(db, agent_session)
             except AgentUnavailable as exc:
@@ -294,8 +303,10 @@ class _Turns:
         with Session(self._engine) as db:
             # Claude's id is chosen when the turn starts; Codex's arrives later in its STARTED event.
             row = db.get(Stint, stint.id)
+            assert row is not None
             row.native_session_id = adapter.native_session_id or row.native_session_id
             agent_session = db.get(AgentSession, session_id)
+            assert agent_session is not None
             agent_session.status = SessionStatus.WORKING
             db.add_all([row, agent_session])
             db.commit()
@@ -344,7 +355,7 @@ class _Turns:
     def _record_started(self, stint: Stint, event: AgentEvent) -> None:
         """A turn's STARTED event: save the agent's session id, and keep what it says it can use (not in the event)."""
         # Codex only reports its thread id once the turn starts; save it so replies resume it.
-        self._save_native_session_id(stint.id, event.data.get("session_id"))
+        self._save_native_session_id(cast(int, stint.id), event.data.get("session_id"))  # a saved row's id
         # Claude lists what it can use this turn (skills, commands, MCP servers): kept for the
         # `/` menu, not in the saved event.
         capabilities = event.data.pop("capabilities", None)

@@ -52,7 +52,7 @@ def rate_limit_event(snapshot: dict[str, Any]) -> AgentEvent:
         window = snapshot.get(key)
         if isinstance(window, dict) and isinstance(window.get("usedPercent"), int | float):
             minutes = window.get("windowDurationMins")
-            windows[WINDOW_NAMES.get(minutes, f"{minutes}m")] = {
+            windows[WINDOW_NAMES.get(minutes, f"{minutes}m")] = {  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
                 "utilization": window["usedPercent"] / 100,
                 "resets_at": window.get("resetsAt"),
             }
@@ -268,7 +268,7 @@ class TurnParser:
             tool_input = {}  # the prompt Codex used arrives with the result (`revisedPrompt`)
         else:
             tool_input = item.get("arguments") or {}
-        name = TOOL_NAMES.get(kind) or f"mcp__{item.get('server')}__{item.get('tool')}"
+        name = TOOL_NAMES.get(kind) or f"mcp__{item.get('server')}__{item.get('tool')}"  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
         return AgentEvent(
             EventType.TOOL_USE,
             {"tool_use_id": item.get("id"), "name": name, "input": tool_input, "parent_tool_use_id": None},

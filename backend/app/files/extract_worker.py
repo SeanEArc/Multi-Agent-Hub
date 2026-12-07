@@ -12,6 +12,7 @@ import json
 import os
 import sys
 from collections.abc import Iterator
+from typing import Any
 
 CELL_CHARS = 2_000
 CSV_ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
@@ -201,7 +202,7 @@ def cap_memory(limit: int) -> None:
     else:
         import resource
 
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))  # type: ignore[attr-defined]  # POSIX only
 
 
 def main() -> None:
@@ -217,7 +218,7 @@ def main() -> None:
             pages = reader(request["src"], writer)
             if writer.truncated:
                 out.write(f"\n\n[Text copy cut at {writer.max_chars:,} characters; open the original for the rest.]\n")
-        result = {"ok": True, "pages": pages, "chars": writer.chars, "truncated": writer.truncated}
+        result: dict[str, Any] = {"ok": True, "pages": pages, "chars": writer.chars, "truncated": writer.truncated}
     except MemoryError:
         result = {"ok": False, "error": "the file needed more memory than allowed"}
     except Exception as exc:
