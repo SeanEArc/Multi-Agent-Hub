@@ -31,6 +31,10 @@ dev = [
     "pytest>=9.1",
     "pyinstaller>=6.22.3",
     "ruff>=0.17.6",
+    "mypy>=2.4.1",
+    "types-pyyaml>=6.0.12.20261206",
+    "types-openpyxl>=3.1.5.20261204",
+    "types-xlrd>=2.0.0.20261206",
 ]
 
 [build-system]
@@ -66,6 +70,22 @@ known-first-party = ["app", "support"]  # support: the tests' shared helpers (te
 "tests/conftest.py" = ["E402"]
 # Slash-command handlers share one signature, (adapter, [server,] rest), for their dispatch table.
 "app/adapters/*_commands.py" = ["ARG001"]
+
+[tool.mypy]
+# Non-strict defaults; CI runs `uv run mypy`. Tests are not type-checked.
+files = ["app"]
+python_version = "3.14"
+
+[[tool.mypy.overrides]]
+# Third-party packages that ship no types and have no stub package.
+module = ["pypdfium2", "pypdfium2.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Alembic's generated migrations use `sqlmodel.sql.sqltypes`, a submodule sqlmodel imports at runtime but doesn't
+# export in its types.
+module = ["app.migrations.versions.*"]
+disable_error_code = ["attr-defined"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

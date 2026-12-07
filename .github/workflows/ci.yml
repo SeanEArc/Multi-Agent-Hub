@@ -58,6 +58,9 @@ jobs:
         run: uv run ruff check
       - name: Format (ruff)
         run: uv run ruff format --check
+      - name: Type check (mypy)
+        # Settings in pyproject.toml's [tool.mypy]; checks app/ only.
+        run: uv run mypy
       - name: Test
         run: uv run pytest -q
 
