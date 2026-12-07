@@ -58,6 +58,7 @@ def report(path: str) -> dict[str, Any]:
     matched = _align(elements, blocks)
     defaults = _doc_defaults(document)
 
+    used_styles: Counter[str]
     paragraphs, used_styles = [], Counter()
     for index, element in enumerate(elements[:PARAGRAPH_LIMIT]):
         paragraph = Paragraph(element, document._body)
