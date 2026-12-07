@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import aclosing
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlmodel import Session, col, select
 
@@ -73,7 +73,7 @@ class _Summaries(OrchestratorBase):
                 events = db.exec(
                     select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
                 ).all()
-                plan = current_plan(db, current.id)
+                plan = current_plan(db, cast(int, current.id))  # a saved row's id
                 chain = self._chain(db, agent_session)
                 limit_known = _limit_already_reached(db, current)
                 worktree = session_worktree(db, session_id)
@@ -116,7 +116,7 @@ class _Summaries(OrchestratorBase):
                         text=text,
                         tokens=total_tokens(usage),
                         fallback_from=first.agent if entry.agent != first.agent else None,
-                        last_event_id=events[-1].id if events else 0,
+                        last_event_id=cast(int, events[-1].id) if events else 0,
                     )
                     db.add(summary)
                     db.commit()
@@ -161,9 +161,11 @@ class _Summaries(OrchestratorBase):
             events = db.exec(
                 select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
             ).all()
+            assert agent_session is not None  # the session's running turn asked
             workdir = session_workdir(db, agent_session)
             worktree = session_worktree(db, session_id)
         git = await git_state(workdir, base=worktree.base_commit if worktree else None)
+        assert stint is not None
         return build_brief(
-            events, stint.id, stint.agent, stint.agent, StintReason.MANUAL, git, focus or None, compact=True
+            events, cast(int, stint.id), stint.agent, stint.agent, StintReason.MANUAL, git, focus or None, compact=True
         )
