@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 from app.handoff import GitState
 from app.models import AgentKind
-from app.skills import CLAUDE_PLUGIN, COMMAND_PATTERN, SkillError, SkillLibrary, read_skill
+from app.skills import CLAUDE_PLUGIN, COMMAND_PATTERN, LibrarySkill, SkillError, SkillLibrary, read_skill
 
 # Claude commands that answer from Claude Code itself, with no model request. Without a conversation yet (a new
 # chat, or right after a handoff) they run as a one-off that isn't saved, so no empty conversation is left behind.
@@ -278,6 +278,7 @@ def menu(
             add(name, CLAUDE_DESCRIPTIONS.get(name, ""), "skill" if name in native_names else "builtin")
         elif agent is AgentKind.OLLAMA and name in LOCAL_COMMANDS:
             add(name, LOCAL_COMMANDS[name][1], "hub")
+    skill: dict[str, Any] | LibrarySkill
     for skill in native or []:
         name = str(skill.get("name") or "")
         if agent is AgentKind.CLAUDE and name.startswith(f"{CLAUDE_PLUGIN}:"):

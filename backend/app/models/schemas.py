@@ -3,7 +3,7 @@ session's rows into them (`session_read` and its parts)."""
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import field_validator, model_validator
 from sqlalchemy import func
@@ -305,7 +305,7 @@ def running_subagents(db: Session, stint_id: int) -> list[SubagentRead]:
                 description=tool_input.get("description") or "",
                 started_at=event.created_at,
                 steps=len(steps),
-                last_step=steps[0] if steps else None,
+                last_step=steps[0] if steps else None,  # type: ignore[arg-type]  # SQLModel validates the row into the read model
             )
         )
     return running
@@ -385,10 +385,12 @@ def session_read(db: Session, agent_session: AgentSession, default_level: Access
         native_session_id=current.native_session_id,
         reported_model=(reported.payload or {}).get("model") if reported else None,
         stints=[StintRead.model_validate(s) for s in stints],
-        worktree=session_worktree(db, agent_session.id),
-        last_event=last_activity(db, agent_session.id),
-        running_subagents=(running_subagents(db, current.id) if agent_session.status == SessionStatus.WORKING else []),
-        plan=current_plan(db, current.id),
+        worktree=session_worktree(db, agent_session.id),  # type: ignore[arg-type]  # SQLModel validates the row into the read model
+        last_event=last_activity(db, agent_session.id),  # type: ignore[arg-type]  # SQLModel validates the row into the read model
+        running_subagents=(
+            running_subagents(db, cast(int, current.id)) if agent_session.status == SessionStatus.WORKING else []
+        ),
+        plan=current_plan(db, cast(int, current.id)),  # a saved row's id
         task=session_task(db, agent_session.id),
         summary=latest_summary(db, agent_session.id),
     )

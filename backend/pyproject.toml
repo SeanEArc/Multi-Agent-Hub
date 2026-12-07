@@ -75,6 +75,8 @@ known-first-party = ["app", "support"]  # support: the tests' shared helpers (te
 # Non-strict defaults; CI runs `uv run mypy`. Tests are not type-checked.
 files = ["app"]
 python_version = "3.14"
+# The app runs on Windows only; POSIX-only branches (resource, fcntl) carry a commented ignore.
+platform = "win32"
 
 [[tool.mypy.overrides]]
 # Third-party packages that ship no types and have no stub package.

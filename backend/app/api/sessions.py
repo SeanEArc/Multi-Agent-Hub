@@ -161,6 +161,7 @@ def update_session(session_id: str, body: SessionUpdate, db: DbSession, orchestr
         agent_session.access_level = body.access_level  # the orchestrator gives it to the agent before each turn
     if "effort" in changes:
         stint = current_stint(db, session_id)
+        assert stint is not None  # every session has a stint
         # The local model has no effort setting, and Codex stops at xhigh.
         stint.effort = agent_effort(stint.agent, body.effort)
         db.add(stint)
