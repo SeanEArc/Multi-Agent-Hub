@@ -11,6 +11,10 @@ import os
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.files.extract_worker import WindowsJob
 
 # One JSON line can hold a whole file or diff, far past asyncio's 64 KB default, or an MCP tool's image of up to 10 MB,
 # which Claude prints twice in one line as base64 (about 27 MB; revision 7 PR 3).
@@ -84,29 +88,34 @@ class HostRunner(Runner):
 class HostProcess(RunningProcess):
     def __init__(self, proc: asyncio.subprocess.Process) -> None:
         self._proc = proc
-        self._job = None  # a kill-on-close job object (Windows), once `contain` made one
+        self._job: WindowsJob | None = None  # a kill-on-close job object (Windows), once `contain` made one
 
     @property
     def returncode(self) -> int | None:
         return self._proc.returncode
 
     async def send_input(self, data: bytes) -> None:
+        assert self._proc.stdin is not None  # started with pipes
         self._proc.stdin.write(data)
         await self._proc.stdin.drain()
         self._proc.stdin.close()
 
     async def write(self, data: bytes) -> None:
+        assert self._proc.stdin is not None
         self._proc.stdin.write(data)
         await self._proc.stdin.drain()
 
     async def lines(self) -> AsyncIterator[bytes]:
+        assert self._proc.stdout is not None
         async for line in self._proc.stdout:
             yield line
 
     async def read_stderr(self) -> bytes:
+        assert self._proc.stderr is not None
         return await self._proc.stderr.read()
 
     async def stderr_chunks(self) -> AsyncIterator[bytes]:
+        assert self._proc.stderr is not None
         while chunk := await self._proc.stderr.read(STDERR_CHUNK):
             yield chunk
 

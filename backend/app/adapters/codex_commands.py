@@ -315,7 +315,7 @@ def _usage_lines(snapshot: dict[str, Any]) -> str:
         if not isinstance(raw, dict) or not isinstance(raw.get("usedPercent"), int | float):
             continue
         minutes = raw.get("windowDurationMins")
-        label = WINDOW_LABELS.get(minutes, f"{minutes}-minute window")
+        label = WINDOW_LABELS.get(minutes, f"{minutes}-minute window")  # type: ignore[arg-type]  # a missing key (None) finds nothing
         resets = f", resets {_when(raw['resetsAt'])}" if isinstance(raw.get("resetsAt"), int) else ""
         lines.append(f"- **{label}:** {round(raw['usedPercent'])}% used{resets}")
     if snapshot.get("rateLimitReachedType"):

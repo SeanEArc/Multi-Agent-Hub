@@ -329,6 +329,7 @@ class OllamaAdapter(AgentAdapter):
 
     async def _turn(self, text: str, new: bool, attachments: Sequence[Attachment] = ()) -> AsyncGenerator[AgentEvent]:
         """One turn: ask, run the tools the reply calls, ask again, until a reply calls none."""
+        assert self._conversation_id is not None  # start_task / send_reply make sure of it
         path = history_path(self.history_dir, self._conversation_id)
         history, unreadable = _turn_history(path, new)
         if unreadable is not None:
@@ -717,7 +718,7 @@ class _Usage:
 
     def __init__(self) -> None:
         self.input = self.output = self.requests = 0
-        self.duration_ns = 0
+        self.duration_ns: float = 0
 
     def add(self, final: dict[str, Any]) -> None:
         self.requests += 1

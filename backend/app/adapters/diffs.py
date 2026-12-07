@@ -10,7 +10,7 @@ the stream; the local model's tools work theirs out from the file contents (`bas
 """
 
 import difflib
-from typing import Any
+from typing import Any, cast
 
 # Diffs are saved in the event, so a huge rewrite is cut instead of bloating the database.
 MAX_DIFF_CHARS = 40_000
@@ -43,7 +43,7 @@ def file_diff(path: str, kind: str, diff: str | None, base: str | None = None) -
     return {
         "path": path,
         "kind": kind,
-        "diff": diff[:MAX_DIFF_CHARS] if truncated else diff,
+        "diff": cast(str, diff)[:MAX_DIFF_CHARS] if truncated else diff,  # truncated: diff is a str
         "base": base,
         "truncated": truncated,
     }
