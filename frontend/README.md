@@ -37,7 +37,8 @@ npm run build      # output in dist/
 
 ## Layout
 
-- `src/api.ts`: backend types and calls
-- `src/useSessionStream.ts`: live session updates (server-sent events, auto-reconnect)
-- `src/components/`: sidebar, session view, transcript, composer, new-session dialog
+- `src/api/`: backend types and calls, one file per area; `index.ts` builds the `api` object
+- `src/features/`: one folder per part of the UI: `session/` (with `transcript/` and `useSessionStream.ts`, live session updates over server-sent events), `settings/`, `dashboard/`, `preview/`, `history/`
+- `src/components/`: UI parts more than one feature uses (agent badges, model picker, composer controls)
+- `src/lib/`: helpers more than one feature uses (connection, formatting, attachments, progress, theme)
 - `src/styles/`: the stylesheet in ordered slices imported by `index.css`; theme tokens (dark default, light via system setting) are in `01-theme.css`

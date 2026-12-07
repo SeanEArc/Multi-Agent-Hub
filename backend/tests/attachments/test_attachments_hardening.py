@@ -757,11 +757,11 @@ def test_classify_is_case_insensitive_for_every_allowed_document_type() -> None:
 
 
 def test_the_composer_allows_exactly_what_the_backend_allows() -> None:
-    """frontend/src/attachments.ts mirrors the allowed types and caps (it checks files before uploading); the repo
+    """frontend/src/lib/attachments.ts mirrors the allowed types and caps (it checks files before uploading); the repo
     has no frontend test runner, so the two lists are compared here."""
     import re
 
-    source = (ROOT / "frontend" / "src" / "attachments.ts").read_text(encoding="utf-8")
+    source = (ROOT / "frontend" / "src" / "lib" / "attachments.ts").read_text(encoding="utf-8")
     caps_block = re.search(r"SIZE_CAPS[^{]*\{(.*?)\}", source, re.S).group(1)
     caps = {kind: int(mb) * attachments_module.MB for kind, mb in re.findall(r"(\w+): (\d+) \* MB", caps_block)}
     assert caps == attachments_module.SIZE_CAPS

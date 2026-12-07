@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type BackendStatus, onBackendStatus, restartBackend } from "../connection";
+import { type BackendStatus, onBackendStatus, restartBackend } from "../lib/connection";
 
 /** Desktop app only: what the shell reports about the backend it runs. */
 export function BackendBanner({ unreachable }: { unreachable: boolean }) {

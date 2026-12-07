@@ -70,7 +70,8 @@ HELD_LEFT_OUT = {EventType.STARTED, EventType.COMPLETED, EventType.QUESTION, Eve
 # Ask and Auto: what needs approval comes to the hub as a `can_use_tool` request (revision 7).
 HOST_PROMPTS = ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
 # Revision 9: Claude has no image generator but draws with code; the hub draws SVG in the chat and HTML in its preview
-# pane, with scripts, outside resources and links turned off (frontend/src/visuals.ts). Only with an outputs folder.
+# pane, with scripts, outside resources and links turned off (frontend/src/features/preview/visuals.ts). Only with an
+# outputs folder.
 DRAWINGS_NOTE = (
     "## Drawings\n\n"
     "You can't generate photos or illustrations, but you can draw with code. When the user asks for a picture, "

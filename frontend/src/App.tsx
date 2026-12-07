@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { type AgentSession, api, type HubSettings, type ProgressLayout } from "./api";
 import { BackendBanner } from "./components/BackendBanner";
-import { Dashboard } from "./components/Dashboard";
-import { NewChatView } from "./components/NewChatView";
-import { SessionView } from "./components/SessionView";
-import { SettingsDialog } from "./components/SettingsDialog";
-import { Sidebar } from "./components/Sidebar";
-import { SkillsDialog } from "./components/SkillsDialog";
-import { inDesktopApp } from "./connection";
-import { useApprovalAlerts } from "./notify";
+import { Dashboard } from "./features/dashboard/Dashboard";
+import { Sidebar } from "./features/dashboard/Sidebar";
+import { NewChatView } from "./features/session/NewChatView";
+import { SessionView } from "./features/session/SessionView";
+import { SettingsDialog } from "./features/settings/SettingsDialog";
+import { SkillsDialog } from "./features/settings/SkillsDialog";
+import { inDesktopApp } from "./lib/connection";
+import { useApprovalAlerts } from "./lib/notify";
 
 const SELECTED_KEY = "hub.selectedSession";
 // The dashboard polls often; with a session open, that session streams live and the rest poll slower.

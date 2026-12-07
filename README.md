@@ -143,7 +143,10 @@ backend/               FastAPI backend (Python, uv)
   app/migrations/      Alembic database migrations
   tests/               Pytest suite with fake Claude, Codex and Ollama, by area
 frontend/              React + TypeScript UI (Vite)
-  src/components/      UI components
+  src/api/             Backend types and calls, one file per area
+  src/features/        Session (and transcript), settings, dashboard, preview, history
+  src/components/      UI parts shared by several features
+  src/lib/             Helpers shared by several features
   src/styles/          CSS, one file per area
   src-tauri/           Tauri desktop shell and installer (Rust)
 docs/architecture/     How each part works, one file per topic
