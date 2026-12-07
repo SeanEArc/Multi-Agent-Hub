@@ -52,7 +52,7 @@ def _command_card(params: dict[str, Any], item: dict[str, Any] | None, reason: A
 def _file_change_card(params: dict[str, Any], item: dict[str, Any] | None, reason: Any) -> AgentEvent:
     """A file change's card: the paths are on the `fileChange` item, not the request."""
     paths = [c.get("path") for c in (item or {}).get("changes") or [] if isinstance(c, dict) and c.get("path")]
-    title = f"Change {', '.join(paths)}" if paths else "Change files"  # type: ignore[arg-type]  # Codex's paths are strings
+    title = f"Change {', '.join(paths)}" if paths else "Change files"  # type: ignore[arg-type]  # a non-string path would raise (see docs/TODO.md)
     return approval_request(
         AgentKind.CODEX, "file_change", title, {"paths": paths, "grant_root": params.get("grantRoot")}, reason, True
     )

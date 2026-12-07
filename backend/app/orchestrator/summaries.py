@@ -161,11 +161,11 @@ class _Summaries(OrchestratorBase):
             events = db.exec(
                 select(SessionEvent).where(SessionEvent.session_id == session_id).order_by(col(SessionEvent.id))
             ).all()
-            assert agent_session is not None  # the session's running turn asked
+            assert agent_session is not None, "the session is gone"  # the session's running turn asked
             workdir = session_workdir(db, agent_session)
             worktree = session_worktree(db, session_id)
         git = await git_state(workdir, base=worktree.base_commit if worktree else None)
-        assert stint is not None
+        assert stint is not None, "the session has no stint"
         return build_brief(
             events, cast(int, stint.id), stint.agent, stint.agent, StintReason.MANUAL, git, focus or None, compact=True
         )

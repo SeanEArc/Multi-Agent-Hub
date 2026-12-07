@@ -198,7 +198,7 @@ class ClaudeProcess(StdioProcess):
         kind = message.get("type")
         if kind == "control_response":
             response = message.get("response") or {}
-            future = self._pending.get(response.get("request_id"))  # type: ignore[arg-type]  # a missing key (None) finds nothing
+            future = self._pending.get(response.get("request_id"))  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
             if future is not None and not future.done():
                 future.set_result(response)
             return

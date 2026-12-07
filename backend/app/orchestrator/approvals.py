@@ -89,7 +89,7 @@ class _Approvals(OrchestratorBase):
         pending = self._take_approvals(session_id)
         if not pending:
             return
-        card = (pending.get(first) or next(iter(pending.values()))).card  # type: ignore[arg-type]  # a missing key (None) finds nothing
+        card = (pending.get(first) or next(iter(pending.values()))).card  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
         # Before the answers: the turn may end as soon as the agent has them.
         self._paused[session_id] = _pause_question(card).data["text"]
         await self._deny(session_id, pending, "timeout")

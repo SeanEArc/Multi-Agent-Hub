@@ -55,7 +55,7 @@ class TurnParser:
             if event.type is EventType.TOOL_USE and event.data.get("tool_use_id"):
                 self._open[event.data["tool_use_id"]] = None
             elif event.type is EventType.TOOL_RESULT:
-                self._open.pop(event.data.get("tool_use_id"), None)  # type: ignore[arg-type]  # a missing key (None) finds nothing
+                self._open.pop(event.data.get("tool_use_id"), None)  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
         return events
 
     def open_tools(self) -> list[str]:

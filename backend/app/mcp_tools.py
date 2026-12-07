@@ -91,7 +91,7 @@ def claude_init_list(init: dict[str, Any]) -> McpToolList | None:
                 found[name].append(tool[len(prefix) :])
                 break
     return tool_list(
-        (s.get("name"), s.get("status"), found.get(s.get("name"), []))  # type: ignore[arg-type]  # a missing key (None) finds nothing
+        (s.get("name"), s.get("status"), found.get(s.get("name"), []))  # type: ignore[arg-type]  # None finds nothing; a list or dict key would raise (see docs/TODO.md)
         for s in servers
         if isinstance(s, dict)
     )

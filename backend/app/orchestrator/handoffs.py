@@ -248,7 +248,7 @@ class _Handoffs(OrchestratorBase):
         """End the previous stint and save the new one."""
         with Session(self._engine) as db:
             ended = db.get(Stint, previous.id)
-            assert ended is not None
+            assert ended is not None, "the previous stint is gone"
             ended.ended_at = utcnow()
             db.add_all([ended, stint])
             db.commit()
