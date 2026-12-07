@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session
 
@@ -12,6 +12,11 @@ from app.adapters.base import AgentEvent, Decision, EventType
 from app.config import get_settings
 from app.models import SessionEvent, SessionStatus, Stint
 from app.orchestrator.common import _events
+
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
 
 
 class ApprovalNotFound(LookupError):
@@ -31,7 +36,7 @@ class _Approval:
     timer: asyncio.Task[None] | None  # pauses the session when the request waits too long
 
 
-class _Approvals:
+class _Approvals(OrchestratorBase):
     """The orchestrator's approval handling (a mixin of `Orchestrator`)."""
 
     async def answer_approval(self, session_id: str, approval_id: str, decision: Decision) -> None:

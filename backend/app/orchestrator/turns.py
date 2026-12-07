@@ -8,7 +8,7 @@ from contextlib import aclosing
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session
 
@@ -33,6 +33,12 @@ from app.orchestrator.common import (
 )
 from app.skills import cached_codex_names, expand_command, load_capabilities
 
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
+
+
 # The event that ends a turn decides where the session rests afterwards.
 RESTING_STATUS = {
     EventType.QUESTION: SessionStatus.WAITING_FOR_INPUT,
@@ -43,7 +49,7 @@ RESTING_STATUS = {
 DIFF_REPLY_LIMIT = 40_000  # the hub's /diff reply
 
 
-class _Turns:
+class _Turns(OrchestratorBase):
     """The orchestrator's turns (a mixin of `Orchestrator`)."""
 
     async def send(self, session_id: str, text: str, attachment_ids: Sequence[str] = ()) -> None:

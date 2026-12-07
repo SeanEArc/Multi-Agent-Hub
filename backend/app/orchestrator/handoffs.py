@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlmodel import Session, col, select
 
@@ -27,8 +28,13 @@ from app.models import (
 )
 from app.orchestrator.common import AgentUnavailable, SessionBusy, SessionNotFound, _close, log, session_workdir
 
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
 
-class _Handoffs:
+
+class _Handoffs(OrchestratorBase):
     """The orchestrator's handoffs (a mixin of `Orchestrator`)."""
 
     async def handoff(

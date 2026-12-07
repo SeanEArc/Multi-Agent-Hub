@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import aclosing
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session, col, select
 
@@ -31,6 +31,12 @@ from app.orchestrator.common import (
 )
 from app.summary import SUMMARY_INSTRUCTIONS, build_summary_prompt, total_tokens
 
+if TYPE_CHECKING:
+    from app.orchestrator.base import OrchestratorBase
+else:
+    OrchestratorBase = object
+
+
 SUMMARY_TIMEOUT = 300.0
 
 
@@ -42,7 +48,7 @@ class _SummaryLimit(Exception):
     """The agent asked for a summary is out of usage; the next one in the chain is tried."""
 
 
-class _Summaries:
+class _Summaries(OrchestratorBase):
     """The orchestrator's summaries (a mixin of `Orchestrator`)."""
 
     def is_summarizing(self, session_id: str) -> bool:
