@@ -406,21 +406,6 @@ def test_a_worker_killed_at_the_timeout_leaves_no_partial_copy(tmp_path: Path, m
     assert sorted(p.name for p in original.parent.iterdir()) == ["report.pdf"]
 
 
-def test_a_worker_that_crashes_mid_write_leaves_no_partial_copy(tmp_path: Path, monkeypatch) -> None:
-    _fake_worker(
-        tmp_path,
-        monkeypatch,
-        """
-        open(request["dst"], "w").write("half a document")
-        sys.exit(3)
-    """,
-    )
-    original = _original(tmp_path)
-    copy = asyncio.run(make_text_copy("pdf", original))
-    assert copy.path is None and "exit code 3" in copy.error
-    assert sorted(p.name for p in original.parent.iterdir()) == ["report.pdf"]
-
-
 @pytest.mark.parametrize(
     "body, error",
     [
@@ -428,6 +413,10 @@ def test_a_worker_that_crashes_mid_write_leaves_no_partial_copy(tmp_path: Path, 
         ('open(request["dst"], "w").write("x")\nprint(json.dumps({"ok": False, "error": "bad xref"}))', "bad xref"),
         ('print("not json at all")', "stopped unexpectedly"),
         ("raise MemoryError()", "more memory"),
+        # A worker that crashes mid-write leaves no partial copy.
+        pytest.param(
+            'open(request["dst"], "w").write("half a document")\nsys.exit(3)', "exit code 3", id="crash-mid-write"
+        ),
     ],
 )
 def test_worker_failures_become_notes(tmp_path: Path, monkeypatch, body: str, error: str) -> None:
