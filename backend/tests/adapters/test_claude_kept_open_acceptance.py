@@ -715,8 +715,8 @@ def test_an_unprompted_turn_after_a_background_task_reaches_the_session(
 @pytest.mark.parametrize(
     "agent, lowest, highest",
     [
-        ("claude", 900, 900),  # Spec, Hard decisions: 15 minutes
-        ("codex", 600, 1200),  # Codex's spec (revision 11 part A): about 15 minutes
+        pytest.param("claude", 900, 900, id="claude"),  # Spec, Hard decisions: 15 minutes
+        pytest.param("codex", 600, 1200, id="codex"),  # Codex's spec (revision 11 part A): about 15 minutes
     ],
 )
 def test_the_idle_timeout_is_a_hub_setting(
