@@ -33,12 +33,23 @@ def office_app(engine: Engine, tmp: Path, command: list[str], timeout: float = 6
     )
 
 
-def start_fake_office(exe: Path, *args: str) -> subprocess.Popen:
-    """A process named like Office (a copy of Python from `office_fakes`) that sleeps until the test kills it; `args`
+class FakeOffice(subprocess.Popen):
+    """A stand-in Office process (`start_fake_office`). It runs until `kill` or until this test process ends (it
+    waits for its stdin to close), never on a timer: a timer that ran out in a slow run made it exit by itself (exit
+    code 0), which read as the cleanup having killed it."""
+
+    def kill(self) -> None:
+        super().kill()
+        if self.stdin is not None:
+            self.stdin.close()
+
+
+def start_fake_office(exe: Path, *args: str) -> FakeOffice:
+    """A process named like Office (a copy of Python from `office_fakes`) that runs until the test kills it; `args`
     such as `/Automation -Embedding` make its command line look like Office that automation started."""
-    return subprocess.Popen(
-        [str(exe), "-c", "import time; time.sleep(180)", *args],
-        stdin=subprocess.DEVNULL,
+    return FakeOffice(
+        [str(exe), "-c", "import sys; sys.stdin.read()", *args],
+        stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

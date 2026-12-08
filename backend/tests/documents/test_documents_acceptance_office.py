@@ -139,8 +139,10 @@ def test_cleanup_kills_only_office_that_the_check_started(
             while time.monotonic() < deadline and any(alive(pid) for pid in leftovers):
                 time.sleep(0.1)
         assert not any(alive(pid) for pid in leftovers), "Office started by the check was left running"
-        assert users_word.poll() is None, "the user's own Word was killed"
-        assert earlier_automation.poll() is None, "Office automation from before the check was killed"
+        assert users_word.poll() is None, f"the user's own Word was killed (exit code {users_word.returncode})"
+        assert earlier_automation.poll() is None, (
+            f"Office automation from before the check was killed (exit code {earlier_automation.returncode})"
+        )
     finally:
         for process in (users_word, earlier_automation):
             process.kill()
