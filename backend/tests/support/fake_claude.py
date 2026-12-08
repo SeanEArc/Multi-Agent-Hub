@@ -894,6 +894,10 @@ TURN_USAGE = {
 
 def result(text: str, subtype: str = "success", is_error: bool = False, **extra) -> None:
     cost["total"] += TURN_COST
+    # The turn is over once its `result` is out, as for the real CLI: cleared before the line is written, because the
+    # hub may answer it with the next user line at once, before this thread gets back to clear `running` itself
+    # (which counted that line as an overlap).
+    running.clear()
     emit(
         {
             "type": "result",
