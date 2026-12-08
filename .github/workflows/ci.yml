@@ -62,7 +62,12 @@ jobs:
         # Settings in pyproject.toml's [tool.mypy]; checks app/ only.
         run: uv run mypy
       - name: Test
-        run: uv run pytest -q
+        # With coverage of app/ (settings in pyproject.toml's [tool.coverage.*]): a report only, nothing fails on it.
+        run: uv run pytest -q --cov --cov-report=term:skip-covered
+      - name: Coverage summary
+        # The same report as a table on the run's summary page, also after failed tests.
+        if: ${{ !cancelled() }}
+        run: if (Test-Path .coverage) { uv run coverage report --format=markdown >> $env:GITHUB_STEP_SUMMARY }
 
   frontend:
     name: UI typecheck and build
