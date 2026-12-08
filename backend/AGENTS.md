@@ -13,6 +13,7 @@ $env:HUB_RELOAD="true"; uv run python -m app.main   # dev auto-reload
 $env:HUB_SIMULATE_LIMIT="claude"; uv run python -m app.main   # dev: Claude's turns end in a fake usage limit (try handoff)
 uv run pytest                                    # all tests
 uv run pytest tests/adapters/test_claude_adapter.py::test_name   # single test
+uv run pytest --cov --cov-report=term:skip-covered   # all tests with the coverage report CI prints (no minimum)
 uv run ruff check --fix; uv run ruff format   # lint and format (CI runs both as checks)
 uv run mypy                                      # type check app/ (settings in pyproject.toml; CI runs it)
 uv run alembic revision --autogenerate -m "describe change"  # after editing app/models/; review the file
