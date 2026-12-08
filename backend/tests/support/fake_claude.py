@@ -827,7 +827,9 @@ def read_stdin() -> None:
             content = (message.get("message") or {}).get("content")
             if (message.get("message") or {}).get("role") != "user" or not isinstance(content, (list, str)):
                 fail(f"Error: invalid user message: {text[:200]}")
-            if running.is_set():
+            with out_lock:  # `result` clears `running` while holding it, before the hub can read the result
+                overlapping = running.is_set()
+            if overlapping:
                 log("overlap")  # the real CLI folds it into the running turn; the hub must never send one
             user_lines.put(message)
         elif kind == "control_response":
@@ -894,24 +896,26 @@ TURN_USAGE = {
 
 def result(text: str, subtype: str = "success", is_error: bool = False, **extra) -> None:
     cost["total"] += TURN_COST
-    # The turn is over once its `result` is out, as for the real CLI: cleared before the line is written, because the
-    # hub may answer it with the next user line at once, before this thread gets back to clear `running` itself
-    # (which counted that line as an overlap).
-    running.clear()
-    emit(
-        {
-            "type": "result",
-            "subtype": subtype,
-            "is_error": is_error,
-            "result": text,
-            "num_turns": 1,
-            "session_id": session_id,
-            "total_cost_usd": round(cost["total"], 6),
-            "usage": dict(TURN_USAGE),
-            "model_usage_since_last_result": {state["model"]: {"costUSD": TURN_COST}},
-            **extra,
-        }
-    )
+    # The turn is over once its `result` is out, as for the real CLI. `running` is cleared while `out_lock` is still
+    # held: the hub may answer the result with the next user line at once, and the stdin reader checks `running`
+    # under the same lock, so that line isn't counted as an overlap, while a line sent before the result still is.
+    event = {
+        "type": "result",
+        "subtype": subtype,
+        "is_error": is_error,
+        "result": text,
+        "num_turns": 1,
+        "session_id": session_id,
+        "total_cost_usd": round(cost["total"], 6),
+        "usage": dict(TURN_USAGE),
+        "model_usage_since_last_result": {state["model"]: {"costUSD": TURN_COST}},
+        **extra,
+    }
+    with out_lock:
+        sys.stdout.write(json.dumps(event) + "\n")
+        sys.stdout.flush()
+        running.clear()
+    log("send", msg=event)
 
 
 def echo_text(prompt: str, blocks: list[dict], approvals_given: list[dict] | None = None) -> str:

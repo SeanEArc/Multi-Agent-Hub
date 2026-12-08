@@ -39,9 +39,12 @@ class FakeOffice(subprocess.Popen):
     code 0), which read as the cleanup having killed it."""
 
     def kill(self) -> None:
-        super().kill()
-        if self.stdin is not None:
-            self.stdin.close()
+        try:
+            super().kill()
+        finally:
+            if self.stdin is not None:
+                self.stdin.close()
+            self.wait(5)
 
 
 def start_fake_office(exe: Path, *args: str) -> FakeOffice:

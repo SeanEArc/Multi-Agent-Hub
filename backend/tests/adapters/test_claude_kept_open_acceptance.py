@@ -39,7 +39,7 @@ from support.claude import (
     until_command_runs,
     value,
 )
-from support.codex import alive, collect_turn, kill, ui_turn_tokens, wait_dead, wait_for
+from support.codex import CodexLog, alive, collect_turn, kill, ui_turn_tokens, wait_dead, wait_for
 from support.hub import hub_app
 from support.sessions import create, events_of, wait_until_idle
 from support.wired import WiredHub, same_path
@@ -723,14 +723,15 @@ def test_the_idle_timeout_is_a_hub_setting(
     agent: str,
     lowest: float,
     highest: float,
+    claude_log: ClaudeLog,
+    codex_log: CodexLog,
     wired: WiredHub,
-    codex_home: Path,
     monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
 ) -> None:
     """The idle timeout of Claude's kept-open process and of Codex's app server is a `HUB_*` setting
     (`HUB_CLAUDE_IDLE_TIMEOUT`, `HUB_CODEX_IDLE_TIMEOUT`), used by the real wiring."""
-    log = request.getfixturevalue(f"{agent}_log")
+    # Both logs come before `wired`, so they record the app's processes from its start and clean up after it stops.
+    log = claude_log if agent == "claude" else codex_log
     name = f"{agent}_idle_timeout"
     settings = get_settings()
     field = type(settings).model_fields.get(name)
