@@ -17,7 +17,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.doctool import office, office_registry, winproc
 from app.doctool.contract import Failed
@@ -25,7 +24,8 @@ from app.doctool.office import OfficeRun, is_automation
 from app.files.documents import DocumentAccess
 from support import document_samples as samples
 from support.documents import Held, HubDoc, make_session
-from support.office import alive, office_app
+from support.hub import make_client
+from support.office import alive, office_app, start_fake_office
 from support.paths import BACKEND, FAKE_OFFICE
 
 WINDOWS = os.name == "nt"
@@ -253,7 +253,7 @@ def test_an_unusable_lock_folder_fails_closed_at_once(tmp_path: Path, monkeypatc
 def test_the_hubs_check_and_a_word_job_contend_without_losing_found(engine, tmp_path: Path, registry: Path) -> None:
     """The user clicks Check again while an agent's `docx pages` holds Office longer than the check's limit. The
     check gets `busy`, and that mustn't turn "found" into "not found": agents would lose their Word commands."""
-    with _client(office_app(engine, tmp_path, fake("found"), timeout=1)) as client:
+    with make_client(office_app(engine, tmp_path, fake("found"), timeout=1)) as client:
         deadline = time.monotonic() + 15
         while client.get("/api/office").json()["status"] != "found":
             assert time.monotonic() < deadline
@@ -271,12 +271,6 @@ def test_the_hubs_check_and_a_word_job_contend_without_losing_found(engine, tmp_
             holding.join(30)
         after = client.post("/api/office/check").json()
         assert after["status"] == "found" and after["error"] is None, after
-
-
-def _client(app) -> TestClient:
-    from support.hub import make_client
-
-    return make_client(app)
 
 
 def test_an_unusable_lock_folder_fails_closed_with_a_visible_error(hub_doc_exe: str, tmp_path: Path) -> None:
@@ -331,22 +325,13 @@ def _record(folder: Path, owner: int, owner_created: int | None, office: list[tu
     )
 
 
-def _start(exe: Path, *args: str) -> subprocess.Popen:
-    return subprocess.Popen(
-        [str(exe), "-c", "import time; time.sleep(120)", *args],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-
-
 @windows_only
 def test_only_registered_office_of_dead_runs_is_reaped(office_fakes: Path, registry: Path) -> None:
-    orphan = _start(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
-    live_runs = _start(office_fakes / "EXCEL.EXE", "/Automation", "-Embedding")
-    unregistered = _start(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
-    users_word = _start(office_fakes / "WINWORD.EXE")
-    reused = _start(office_fakes / "EXCEL.EXE", "/Automation", "-Embedding")
+    orphan = start_fake_office(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
+    live_runs = start_fake_office(office_fakes / "EXCEL.EXE", "/Automation", "-Embedding")
+    unregistered = start_fake_office(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
+    users_word = start_fake_office(office_fakes / "WINWORD.EXE")
+    reused = start_fake_office(office_fakes / "EXCEL.EXE", "/Automation", "-Embedding")
     procs = [orphan, live_runs, unregistered, users_word, reused]
     try:
         time.sleep(0.5)
@@ -425,7 +410,7 @@ def _dead_owner() -> tuple[int, int]:
 def test_garbled_and_partial_records_kill_nothing(office_fakes: Path, registry: Path) -> None:
     """A record cut short by a crash mid-write (the `.part` file), or garbled, can't be trusted: nothing it seems to
     name is killed. A garbled record is removed, and the `.part` file is never read as a record."""
-    word = _start(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
+    word = start_fake_office(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
     try:
         time.sleep(0.3)
         registry.mkdir()
@@ -452,7 +437,7 @@ def test_garbled_and_partial_records_kill_nothing(office_fakes: Path, registry: 
 def test_a_record_held_open_is_skipped_not_deleted(office_fakes: Path, registry: Path) -> None:
     """A record that can't be read at this moment (its writer is replacing it, an antivirus scan holds it) is left
     for a later run. Before the fix it was deleted unread, and its orphaned Word could never be reaped."""
-    word = _start(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
+    word = start_fake_office(office_fakes / "WINWORD.EXE", "/Automation", "-Embedding")
     try:
         time.sleep(0.3)
         registry.mkdir()

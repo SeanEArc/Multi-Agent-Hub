@@ -183,21 +183,24 @@ def test_word_tables_keep_their_cells(tmp_path: Path) -> None:
     assert "region\tsales" in text and "north\t42" in text
 
 
-def test_text_copy_timeout_leaves_nothing(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "limit, error",
+    [
+        pytest.param({"timeout": 0.001}, "longer than", id="timeout"),
+        # 20 MB is too little for Python to even import the PDF reader inside the job.
+        pytest.param(
+            {"memory_limit": 20 * 1024 * 1024},
+            "memory",
+            id="memory-cap",
+            marks=pytest.mark.skipif(os.name != "nt", reason="the job object is Windows-only"),
+        ),
+    ],
+)
+def test_a_text_copy_over_its_limit_leaves_nothing(tmp_path: Path, limit: dict, error: str) -> None:
     original = tmp_path / "report.pdf"
     original.write_bytes(samples.pdf())
-    copy = asyncio.run(make_text_copy("pdf", original, timeout=0.001))
-    assert copy.path is None and "longer than" in copy.error
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["report.pdf"]
-
-
-@pytest.mark.skipif(os.name != "nt", reason="the job object is Windows-only")
-def test_text_copy_memory_cap_is_enforced(tmp_path: Path) -> None:
-    original = tmp_path / "report.pdf"
-    original.write_bytes(samples.pdf())
-    # 20 MB is too little for Python to even import the PDF reader inside the job.
-    copy = asyncio.run(make_text_copy("pdf", original, memory_limit=20 * 1024 * 1024))
-    assert copy.path is None and "memory" in copy.error
+    copy = asyncio.run(make_text_copy("pdf", original, **limit))
+    assert copy.path is None and error in copy.error
     assert sorted(p.name for p in tmp_path.iterdir()) == ["report.pdf"]
 
 

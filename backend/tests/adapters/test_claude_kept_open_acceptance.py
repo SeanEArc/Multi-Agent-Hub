@@ -39,12 +39,11 @@ from support.claude import (
     until_command_runs,
     value,
 )
-from support.codex import alive, collect_turn, kill, ui_turn_tokens, wait_dead, wait_for
+from support.codex import CodexLog, alive, collect_turn, kill, ui_turn_tokens, wait_dead, wait_for
 from support.hub import hub_app
 from support.sessions import create, events_of, wait_until_idle
 from support.wired import WiredHub, same_path
 
-IDLE_SETTING = "claude_idle_timeout"
 UNPROMPTED_TEXT = "The background task"  # what fake Claude's unprompted turn says after a background task
 
 
@@ -713,19 +712,35 @@ def test_an_unprompted_turn_after_a_background_task_reaches_the_session(
         assert messages[-1] == "echo: two"
 
 
+@pytest.mark.parametrize(
+    "agent, lowest, highest",
+    [
+        pytest.param("claude", 900, 900, id="claude"),  # Spec, Hard decisions: 15 minutes
+        pytest.param("codex", 600, 1200, id="codex"),  # Codex's spec (revision 11 part A): about 15 minutes
+    ],
+)
 def test_the_idle_timeout_is_a_hub_setting(
-    claude_log: ClaudeLog, wired: WiredHub, monkeypatch: pytest.MonkeyPatch
+    agent: str,
+    lowest: float,
+    highest: float,
+    claude_log: ClaudeLog,
+    codex_log: CodexLog,
+    wired: WiredHub,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Spec, Hard decisions: idle timeout 15 minutes, the new setting `HUB_CLAUDE_IDLE_TIMEOUT`, used by the real
-    wiring."""
+    """The idle timeout of Claude's kept-open process and of Codex's app server is a `HUB_*` setting
+    (`HUB_CLAUDE_IDLE_TIMEOUT`, `HUB_CODEX_IDLE_TIMEOUT`), used by the real wiring."""
+    # Both logs come before `wired`, so they record the app's processes from its start and clean up after it stops.
+    log = claude_log if agent == "claude" else codex_log
+    name = f"{agent}_idle_timeout"
     settings = get_settings()
-    field = type(settings).model_fields.get(IDLE_SETTING)
-    assert field is not None, f"no {IDLE_SETTING} setting (HUB_CLAUDE_IDLE_TIMEOUT)"
-    assert field.default == 900
-    monkeypatch.setattr(settings, IDLE_SETTING, 1.0)
-    session_id = wired.chat("claude")
+    field = type(settings).model_fields.get(name)
+    assert field is not None, f"no {name} setting (HUB_{name.upper()})"
+    assert lowest <= field.default <= highest
+    monkeypatch.setattr(settings, name, 1.0)
+    session_id = wired.chat(agent)
     assert wired.send(session_id, "hi")["status"] == "completed"
-    assert claude_log.pids() and wait_dead(claude_log.pids(), 10) == []
+    assert log.pids() and wait_dead(log.pids(), 10) == []
 
 
 # === Regression ======================================================================================================

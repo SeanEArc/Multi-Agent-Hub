@@ -10,7 +10,8 @@ Seams the feature must provide (named only here and in `support.codex.run_turns`
 - `CodexAdapter(..., idle_timeout=<seconds>, request_timeout=<seconds>)`: when an idle server is closed, and how
   long a request may go unanswered.
 - The setting `codex_idle_timeout` (`HUB_CODEX_IDLE_TIMEOUT`, seconds, about 15 minutes), which
-  `default_adapter_factory` hands to the adapter.
+  `default_adapter_factory` hands to the adapter (tested with Claude's in `test_claude_kept_open_acceptance.py`,
+  `test_the_idle_timeout_is_a_hub_setting[codex]`).
 """
 
 import asyncio
@@ -32,7 +33,6 @@ from app.adapters.base import AgentEvent, EventType
 from app.adapters.codex import CodexAdapter
 from app.adapters.codex_server import AppServer
 from app.adapters.runner import HostRunner
-from app.config import get_settings
 from app.files.documents import DocumentAccess
 from app.main import create_app
 from app.models import AgentKind, SessionEvent
@@ -56,20 +56,15 @@ from support.codex import (
 from support.hub import TEST_TOKEN, fake_adapter_factory, fake_mode, make_client, opened_files, pr2_seams
 from support.paths import BACKEND, FAKE_CODEX
 from support.sessions import create, events_of, wait_until_idle
-from support.wired import WiredHub, same_path
+from support.wired import same_path
 
 CODEX_THEN_CLAUDE = [{"agent": "codex"}, {"agent": "claude"}]
 SKILLS_A = "## Skills from Multi-Agent Hub\n\n- greet: Greets the user. SKILL.md: C:/skills/greet/SKILL.md"
 SKILLS_B = "## Skills from Multi-Agent Hub\n\n- wave: Waves at the user. SKILL.md: C:/skills/wave/SKILL.md"
-IDLE_SETTING = "codex_idle_timeout"
 
 
-@pytest.fixture(autouse=True)
-def never_the_real_codex_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """An empty CODEX_HOME: nothing here may read or write the user's real ~/.codex."""
-    home = tmp_path_factory.mktemp("codex-home")
-    monkeypatch.setenv("CODEX_HOME", str(home))
-    return home
+# An empty CODEX_HOME (conftest.py): nothing here may read or write the user's real ~/.codex.
+pytestmark = pytest.mark.usefixtures("codex_home")
 
 
 def outputs_folder(tmp_path: Path) -> Path:
@@ -401,13 +396,11 @@ def test_plan_notification_is_a_plan(codex_log: CodexLog, tmp_path: Path) -> Non
     ]
 
 
-def test_rate_limits_and_model_come_from_the_protocol(
-    codex_log: CodexLog, tmp_path: Path, never_the_real_codex_home: Path
-) -> None:
+def test_rate_limits_and_model_come_from_the_protocol(codex_log: CodexLog, tmp_path: Path, codex_home: Path) -> None:
     """Spec, Usage, limits and model from the protocol only: `account/rateLimits/updated` -> RATE_LIMIT in the same
     shape as Claude's; the model from the `thread/start` reply. CODEX_HOME has no session files at all."""
     [events] = run_turns(codex("ok", tmp_path), lambda a: a.start_task("hi"))
-    assert not (never_the_real_codex_home / "sessions").exists()
+    assert not (codex_home / "sessions").exists()
     limits = [e.data for e in events if e.type is EventType.RATE_LIMIT]
     assert limits, "no RATE_LIMIT from account/rateLimits/updated"
     latest = limits[-1]
@@ -607,20 +600,6 @@ def test_each_turn_reports_its_own_tokens_across_server_restarts(codex_log: Code
     assert len(usage) == 3, usage
     assert ui_turn_tokens(usage) == [FAKE_TURN_TOKENS] * 3
     assert len(codex_log.pids()) == 2
-
-
-def test_the_idle_timeout_is_a_hub_setting(
-    codex_log: CodexLog, wired: WiredHub, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Spec: idle close after about 15 minutes, a new `HUB_*` setting, used by the real wiring."""
-    settings = get_settings()
-    field = type(settings).model_fields.get(IDLE_SETTING)
-    assert field is not None, f"no {IDLE_SETTING} setting (HUB_CODEX_IDLE_TIMEOUT)"
-    assert 600 <= field.default <= 1200
-    monkeypatch.setattr(settings, IDLE_SETTING, 1.0)
-    session_id = wired.chat("codex")
-    assert wired.send(session_id, "hi")["status"] == "completed"
-    assert wait_dead(codex_log.pids(), 10) == []
 
 
 @pytest.fixture

@@ -27,13 +27,9 @@ from support.codex import codex_adapter, run_turns, types
 from support.hub import hub_app
 from support.sessions import create, events_of, wait_until_idle
 
-
-@pytest.fixture(autouse=True)
-def codex_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Fake Codex writes its images under CODEX_HOME, and the adapter takes them only from there: never ~/.codex."""
-    home = tmp_path_factory.mktemp("codex-home")
-    monkeypatch.setenv("CODEX_HOME", str(home))
-    return home
+# Fake Codex writes its images under CODEX_HOME (conftest.py), and the adapter takes them only from there: never
+# ~/.codex.
+pytestmark = pytest.mark.usefixtures("codex_home")
 
 
 @pytest.fixture

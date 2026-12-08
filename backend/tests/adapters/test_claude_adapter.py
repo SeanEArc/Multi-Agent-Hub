@@ -1,7 +1,6 @@
 import asyncio
 import json
 import sys
-from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -14,13 +13,6 @@ from support.claude import FAKE_TURN_COST, ClaudeLog, claude_adapter
 from support.codex import collect_turn, run_turns, wait_dead, wait_for
 from support.paths import FAKE_CLAUDE
 from support.sessions import git
-
-
-def collect(events: AsyncIterator[AgentEvent]) -> list[AgentEvent]:
-    async def run() -> list[AgentEvent]:
-        return [event async for event in events]
-
-    return asyncio.run(run())
 
 
 def fake_adapter(mode: str, tmp_path: Path, **kwargs) -> ClaudeAdapter:
@@ -776,9 +768,14 @@ def test_the_held_unprompted_turn_keeps_its_own_cost_and_no_start(claude_log: Cl
     async def go() -> list[AgentEvent]:
         try:
             await collect_turn(adapter.start_task("!bg 0.2"))
+            # Until the hub's reader has taken the unprompted turn's `result` off the pipe (its second `result`): the
+            # fake's log alone says the line was written, not read, and a message sent before the hub has read that
+            # turn would follow it as its own.
             await wait_for(
-                lambda: any(e["kind"] == "send" and e["msg"].get("origin") for e in claude_log.entries()),
-                what="the unprompted turn",
+                lambda: (
+                    adapter._process is not None and adapter._process._results >= 2 and not adapter._process.turn_open
+                ),
+                what="the hub to read the unprompted turn",
             )
             return await collect_turn(adapter.send_reply("two"))
         finally:

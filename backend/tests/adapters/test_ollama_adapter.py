@@ -1,6 +1,5 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -16,18 +15,11 @@ from app.adapters.ollama import (
     pick_model,
 )
 from app.main import create_app
+from support.attachments import collect
 from support.fake_ollama import MODEL, TAGS, FakeOllama
 from support.hub import TEST_TOKEN, fake_adapter_factory, make_client
 from support.ollama import adapter, saved_messages
 from support.sessions import create, event_types, wait_until_idle
-
-
-def collect(events: AsyncIterator[AgentEvent]) -> list[AgentEvent]:
-    async def run() -> list[AgentEvent]:
-        return [event async for event in events]
-
-    return asyncio.run(run())
-
 
 # --- Models ---------------------------------------------------------------------------------------
 
