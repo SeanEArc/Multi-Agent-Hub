@@ -37,7 +37,7 @@ from support import document_samples as samples
 from support.attachments import upload
 from support.codex import echo as codex_turn_echo, run_turns
 from support.documents import FILE_SHARE_READ, Held, HubDoc, junction
-from support.hub import opened_files
+from support.hub import make_client, opened_files
 from support.office import alive, office_app
 from support.paths import FAKE_CODEX
 from support.sessions import wait_until_idle
@@ -418,7 +418,7 @@ def test_checks_asked_for_at_once_share_one_run(engine: Engine, tmp_path: Path) 
     """Settings polls, the user clicks Check again twice, and the startup check is still running: one Office run,
     never several hidden Words at once (each cleanup would also count the others' processes as its own)."""
     command, pid_file = recording_check(tmp_path, 2)
-    with _client(office_app(engine, tmp_path, command)) as client:
+    with make_client(office_app(engine, tmp_path, command)) as client:
         wait_until(lambda: len(pids(pid_file)) == 1)  # the startup check
         with ThreadPoolExecutor(5) as pool:
             answers = list(pool.map(lambda _: client.post("/api/office/check").json(), range(5)))
@@ -434,7 +434,7 @@ def test_repeated_stuck_checks_leave_no_processes(engine: Engine, tmp_path: Path
     """Each check that times out ends its own script (and the interpreter behind the venv launcher), so clicking
     Check again on a PC where Office hangs never piles up processes; the backend keeps answering meanwhile."""
     command, pid_file = recording_check(tmp_path, 120)
-    with _client(office_app(engine, tmp_path, command, timeout=1)) as client:
+    with make_client(office_app(engine, tmp_path, command, timeout=1)) as client:
         wait_until(lambda: client.get("/api/office").json()["status"] == "not found")
         for _ in range(3):
             done = threading.Event()
@@ -458,7 +458,7 @@ def test_shutdown_ends_a_stuck_check(engine: Engine, tmp_path: Path) -> None:
     """Closing the app while hidden Office is stuck on a dialog: the backend stops within seconds and the check's
     process doesn't outlive it."""
     command, pid_file = recording_check(tmp_path, 120)
-    client = _client(office_app(engine, tmp_path, command, timeout=60))
+    client = make_client(office_app(engine, tmp_path, command, timeout=60))
     client.__enter__()
     try:
         wait_until(lambda: len(pids(pid_file)) == 1)
@@ -498,7 +498,7 @@ print(json.dumps({"ok": True, "word": True, "excel": False, "version": "16.0"}),
     )
     users = automation = None
     try:
-        with _client(
+        with make_client(
             office_app(engine, tmp_path, [sys.executable, str(script), str(office_fakes), str(pid_file)], timeout=10)
         ) as client:
             wait_until(lambda: client.get("/api/office").json()["status"] == "found")
@@ -509,12 +509,6 @@ print(json.dumps({"ok": True, "word": True, "excel": False, "version": "16.0"}),
         for pid in (users, automation):
             if pid:
                 subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
-
-
-def _client(app) -> TestClient:
-    from support.hub import make_client
-
-    return make_client(app)
 
 
 # --- Agents: the outputs folder and toolkit on every way a turn starts --------------------------------------------

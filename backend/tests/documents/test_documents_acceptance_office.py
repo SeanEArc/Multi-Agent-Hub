@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 
 from support.hub import make_client
-from support.office import alive, office_app
+from support.office import alive, office_app, start_fake_office
 from support.paths import FAKE_OFFICE
 
 OFFICE = "/api/office"
@@ -111,15 +111,6 @@ def test_startup_check_runs_in_the_background(engine: Engine, tmp: Path) -> None
 # --- Only automation-started Office processes are killed ----------------------------------------------------------
 
 
-def start(exe: Path, *args: str) -> subprocess.Popen:
-    return subprocess.Popen(
-        [str(exe), "-c", "import time; time.sleep(180)", *args],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-
-
 @pytest.mark.parametrize("mode", ["leftover", "found-leftover"])
 def test_cleanup_kills_only_office_that_the_check_started(
     engine: Engine, tmp: Path, office_fakes: Path, tmp_path: Path, mode: str
@@ -129,8 +120,8 @@ def test_cleanup_kills_only_office_that_the_check_started(
     1.5 s after Quit(); COM starts Office from DCOM's launcher, not as a child of the script, so killing the script's
     process tree never reaches it. The user's own Word (no -Embedding) and automation that was already running
     before the check must survive."""
-    users_word = start(office_fakes / "WINWORD.EXE")
-    earlier_automation = start(office_fakes / "EXCEL.EXE", "/Automation", "-Embedding")
+    users_word = start_fake_office(office_fakes / "WINWORD.EXE")
+    earlier_automation = start_fake_office(office_fakes / "EXCEL.EXE", "/Automation", "-Embedding")
     pid_file = tmp_path / "pids.txt"
     leftovers: list[int] = []
     try:

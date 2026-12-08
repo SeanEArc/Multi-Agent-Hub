@@ -64,12 +64,8 @@ SKILLS_B = "## Skills from Multi-Agent Hub\n\n- wave: Waves at the user. SKILL.m
 IDLE_SETTING = "codex_idle_timeout"
 
 
-@pytest.fixture(autouse=True)
-def never_the_real_codex_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """An empty CODEX_HOME: nothing here may read or write the user's real ~/.codex."""
-    home = tmp_path_factory.mktemp("codex-home")
-    monkeypatch.setenv("CODEX_HOME", str(home))
-    return home
+# An empty CODEX_HOME (conftest.py): nothing here may read or write the user's real ~/.codex.
+pytestmark = pytest.mark.usefixtures("codex_home")
 
 
 def outputs_folder(tmp_path: Path) -> Path:
@@ -401,13 +397,11 @@ def test_plan_notification_is_a_plan(codex_log: CodexLog, tmp_path: Path) -> Non
     ]
 
 
-def test_rate_limits_and_model_come_from_the_protocol(
-    codex_log: CodexLog, tmp_path: Path, never_the_real_codex_home: Path
-) -> None:
+def test_rate_limits_and_model_come_from_the_protocol(codex_log: CodexLog, tmp_path: Path, codex_home: Path) -> None:
     """Spec, Usage, limits and model from the protocol only: `account/rateLimits/updated` -> RATE_LIMIT in the same
     shape as Claude's; the model from the `thread/start` reply. CODEX_HOME has no session files at all."""
     [events] = run_turns(codex("ok", tmp_path), lambda a: a.start_task("hi"))
-    assert not (never_the_real_codex_home / "sessions").exists()
+    assert not (codex_home / "sessions").exists()
     limits = [e.data for e in events if e.type is EventType.RATE_LIMIT]
     assert limits, "no RATE_LIMIT from account/rateLimits/updated"
     latest = limits[-1]

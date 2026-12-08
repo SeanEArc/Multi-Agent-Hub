@@ -194,6 +194,16 @@ def wired(
 
 
 @pytest.fixture
+def codex_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty CODEX_HOME for this test: nothing may read or write the user's real ~/.codex. Fake Codex's image modes
+    write under it and refuse to run without it. Files that start fake Codex use it for every test
+    (`pytestmark = pytest.mark.usefixtures("codex_home")`)."""
+    home = tmp_path_factory.mktemp("codex-home")
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    return home
+
+
+@pytest.fixture
 def codex_log(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Iterator[CodexLog]:
     """What fake Codex receives and sends in this test, with its pids (revision 11 part A). Any fake or command
     process still running at the end is killed, so a missing close never leaks processes into later tests."""

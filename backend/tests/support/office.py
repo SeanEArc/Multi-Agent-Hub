@@ -33,6 +33,17 @@ def office_app(engine: Engine, tmp: Path, command: list[str], timeout: float = 6
     )
 
 
+def start_fake_office(exe: Path, *args: str) -> subprocess.Popen:
+    """A process named like Office (a copy of Python from `office_fakes`) that sleeps until the test kills it; `args`
+    such as `/Automation -Embedding` make its command line look like Office that automation started."""
+    return subprocess.Popen(
+        [str(exe), "-c", "import time; time.sleep(180)", *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 SYNCHRONIZE = 0x00100000
 
 
