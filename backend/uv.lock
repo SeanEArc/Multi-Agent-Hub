@@ -126,28 +126,62 @@ wheels = [
 
 [[package]]
 name = "betteroffice-docx"
-version = "0.2.2"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/7f/73/a5f1dd6b9bfa3ea0b6c725c22a56ddcda4f75a75c2e9d2b02c1bf6285ebf/betteroffice_docx-0.2.2.tar.gz", hash = "sha256:88148e6cb28844d5df8ce7ffb67e5028e505c61e9597c87b60981d1c77431f3e", size = 3737293, upload-time = "2026-10-27T13:41:59.43Z" }
+dependencies = [
+    { name = "betteroffice-fonts-cjk" },
+    { name = "betteroffice-fonts-intl" },
+    { name = "betteroffice-fonts-latin" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e7/9c/a6d0ea77240ffa4ff7331e58494d9027155f49c3f1cd36181506616bd305/betteroffice_docx-0.3.0.tar.gz", hash = "sha256:1cd718b6e728a29c0cecbe29d83053376c11e6c35bb72c200b76fdb271b2a650", size = 5663023, upload-time = "2026-11-25T19:04:04.276Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/59/eb/6915af3c880d572bda8ce10109dc5c79e6a1ec3bfcec73bd6124e7bd7cef/betteroffice_docx-0.2.2-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:c9f48eb97fdc6ebd2d173cb30c17041815ed443d45ec25bf41f3f6adbd60494c", size = 8636571, upload-time = "2026-10-27T13:41:47.71Z" },
-    { url = "https://files.pythonhosted.org/packages/bc/53/1d09b944858a71e59361cf0d8e10821121dffbc5584ac3c74f98192c203f/betteroffice_docx-0.2.2-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:823ec5f2a2ca1e4a7c0786fe14705d0313f3bf4ce2b003e47d14151cdae263f5", size = 8067479, upload-time = "2026-10-27T13:41:49.876Z" },
-    { url = "https://files.pythonhosted.org/packages/12/d0/3acfc49a3042713d6c8a6e137dafd005cceb1214dd3e2511d8b3316a51dc/betteroffice_docx-0.2.2-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:9c0e4fb242d7ca87a80b9fd74b69fb5211712199984cab2f1b7576f15158556f", size = 8179009, upload-time = "2026-10-27T13:41:51.54Z" },
-    { url = "https://files.pythonhosted.org/packages/62/41/7abd8aa39bec4ac98cabc2c3041dd5b7665c694c5f6ff0de56207476d9ce/betteroffice_docx-0.2.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:27822af030dff4bd8604367ea6655cbf131f0634f63e2e25fbcd5b53d87a4d7d", size = 8795594, upload-time = "2026-10-27T13:41:53.628Z" },
-    { url = "https://files.pythonhosted.org/packages/b9/74/93f162d6b4f2db6a66c40c6c719129ade9e59aa716b07ea4951ede77ac96/betteroffice_docx-0.2.2-cp39-abi3-win_amd64.whl", hash = "sha256:c1296b64646ae0515f66e815d57e801df1757ef16cc4cb4e4f7b18b8e9aa73c7", size = 9244184, upload-time = "2026-10-27T13:41:57.06Z" },
+    { url = "https://files.pythonhosted.org/packages/aa/e9/691086f050f4c5dd7f33d634ef4157b66e8d29e3c618801f7bfb9d98d2b4/betteroffice_docx-0.3.0-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:7d21a10b09ac009e1fa16d54d65178c7b6537c0c6b7405e2c75ce387fc8a879d", size = 15026081, upload-time = "2026-11-25T19:03:52.324Z" },
+    { url = "https://files.pythonhosted.org/packages/41/a7/5e3887428e27443f31bdf495709d8963147a54a0f6ecfdd6b14987238d05/betteroffice_docx-0.3.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:3c12f15e290f38c552faee74d78706d78511df0afb54c208fb3a7f736c369329", size = 14064038, upload-time = "2026-11-25T19:03:54.882Z" },
+    { url = "https://files.pythonhosted.org/packages/01/85/8731d375207db6350af8d164c91af82b381736623c61708b6fe1f59d22cf/betteroffice_docx-0.3.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:285d3442547de63a51d17c0656c920a237aea5beb213b29a4c935874071ee0a2", size = 14212423, upload-time = "2026-11-25T19:03:57.388Z" },
+    { url = "https://files.pythonhosted.org/packages/de/75/071cd44fa8cb14c13d391842f3bde685ec2418a954d218cb8a257db5f464/betteroffice_docx-0.3.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:20a349aa336d94bccdb5cfc83d846d4ec32b82c3d4cf0adc03e5a2c667c260ff", size = 15282073, upload-time = "2026-11-25T19:03:59.706Z" },
+    { url = "https://files.pythonhosted.org/packages/88/d6/60f95a294c0cb3cfb293fca7e5bd6bdca12cc7f1bbdc396b69a7a630dc40/betteroffice_docx-0.3.0-cp39-abi3-win_amd64.whl", hash = "sha256:d4806cb96a34733109dd00a63e0a7335fdc843823a94f433a8d4ba6e62f3b5e2", size = 16191865, upload-time = "2026-11-25T19:04:02.149Z" },
+]
+
+[[package]]
+name = "betteroffice-fonts-cjk"
+version = "0.4.2"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0f/fa/3c788f4184382df4286b47e8246a84d0a502576e609df7e5d2784acf4bf1/betteroffice_fonts_cjk-0.4.2-py3-none-any.whl", hash = "sha256:b7564bcefdc589442810b9fb7c31748e286e25eb760cf06d5d6ce4c5ebfe787f", size = 26677796, upload-time = "2026-11-25T18:26:42.712Z" },
+]
+
+[[package]]
+name = "betteroffice-fonts-intl"
+version = "0.4.2"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/02/a8/44d52cc3593057a9cd545cc5ceda72d2ad745123d102d5548f816cbdcb36/betteroffice_fonts_intl-0.4.2-py3-none-any.whl", hash = "sha256:563bae8adc864916b6a8dad06fc46a940e371462f85c09d253f80e6cd659c421", size = 2227992, upload-time = "2026-11-25T18:26:13.018Z" },
+]
+
+[[package]]
+name = "betteroffice-fonts-latin"
+version = "0.4.2"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ec/6f/4cef1ab91c37e4081c22ab43ff3b1b8c1934f097fd6fab33146c34a6ea8c/betteroffice_fonts_latin-0.4.2-py3-none-any.whl", hash = "sha256:7107e499fd0ef7b8143decba045804005c5a529869c6dc223b4a978177f5842e", size = 4652571, upload-time = "2026-11-25T18:26:19.204Z" },
 ]
 
 [[package]]
 name = "betteroffice-xlsx"
-version = "0.2.2"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/41/a5/3aa062bd1d6edfc9676a0df77e70e94b6b197c2b505988da9171dc0fca47/betteroffice_xlsx-0.2.2.tar.gz", hash = "sha256:8fb53c41529e9f96af63ea6bdab312192d1483b448ad75b43d827777c7d8a3db", size = 2016134, upload-time = "2026-10-27T13:51:00.047Z" }
+dependencies = [
+    { name = "betteroffice-fonts-cjk" },
+    { name = "betteroffice-fonts-intl" },
+    { name = "betteroffice-fonts-latin" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0e/66/5ba045ef4e1f5a4d86cfec0c316e74b4eaed5e1616d87fd4487952f61d8f/betteroffice_xlsx-0.3.0.tar.gz", hash = "sha256:1dc378a6e35ab8f491b451bf0e3a6d1e732845b4099b320cef41fb0d1c067b13", size = 3928116, upload-time = "2026-11-25T19:06:33.857Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a2/e4/f0cc05e0b47352b64765824d458fad130768231d4f3ae3d0de173a7fa4d0/betteroffice_xlsx-0.2.2-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:0584c3e817f4c22fc668a3fc8c51ebe8ae466490bbc827d402cabdc92e8cdcaa", size = 4297134, upload-time = "2026-10-27T13:50:48.846Z" },
-    { url = "https://files.pythonhosted.org/packages/9c/74/b00fe6c87c57c366f46bdd6ca1b5afcce24b2363840475305c11516152b8/betteroffice_xlsx-0.2.2-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:7b86b96ca083be7e4404d3e46fd668b972a655f1b6dba923e85e7ef4143120ed", size = 3995781, upload-time = "2026-10-27T13:50:51.328Z" },
-    { url = "https://files.pythonhosted.org/packages/92/24/b4dfef6b525eedbd8b37f8ff624720a3a3428810a78ca16378cae6a11c4e/betteroffice_xlsx-0.2.2-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:4ba0eac957b6161b6f88a856f77b08ee224894637e0950f538f7ebd349b9f319", size = 4058763, upload-time = "2026-10-27T13:50:53.443Z" },
-    { url = "https://files.pythonhosted.org/packages/32/80/5abaabee4c2587e471a209829eb5f7149092795ef4857dce955051fb5df6/betteroffice_xlsx-0.2.2-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:4f0702aa5215f74a2779ca6dd5b000ab4739bd937423eec206ada11de697edad", size = 4382633, upload-time = "2026-10-27T13:50:55.476Z" },
-    { url = "https://files.pythonhosted.org/packages/3a/0f/b3917b04c844c79e57909c50bda81b696819c1ccb520900e1f83e524d784/betteroffice_xlsx-0.2.2-cp39-abi3-win_amd64.whl", hash = "sha256:1b3e9cad5c8109cb602d0c2cefb6b5299ad22cd0ab62d48bbf6eb8ea58e7fb67", size = 4439768, upload-time = "2026-10-27T13:50:57.992Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/bc/f7e614128942cead64820821c8439c298211e1d70cb0a74d533ddfcccd8e/betteroffice_xlsx-0.3.0-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:7801b8b92aec624402ea9c6368bb792702f6285ad733caba3f2a6c4e4da7e52e", size = 6328092, upload-time = "2026-11-25T19:06:24.404Z" },
+    { url = "https://files.pythonhosted.org/packages/97/f7/f6620535b0bf680ad4389d02e7dba9849c7b13b20d196302cd3adca11c2b/betteroffice_xlsx-0.3.0-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:11c9784462cf2fcf3dcc7b0f4b001fc0dfd8cf9ef3521773cb4cadc8d28e098e", size = 5885897, upload-time = "2026-11-25T19:06:26.337Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/e7/380e1552d101d1b80578f49b4836a5fd70682fc93330f6aee064b841e03a/betteroffice_xlsx-0.3.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:2827516bd5fc0203f1e69af54a446531b00066c1f00fcc52ce9ce43b78aee044", size = 5993178, upload-time = "2026-11-25T19:06:28.178Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/29/3776576ce04ab235c7af1781bd26edb363b0e3ca953290853a3b42d0a3ef/betteroffice_xlsx-0.3.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:30880785c8ba1e211c1904e059b0856e227cd156543a558e7278ed0c59e0ecb6", size = 6443239, upload-time = "2026-11-25T19:06:30.291Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/80/d4d405afce25e05888be67bb1595fae89c8367b9d0133b86fad97ee5c9c4/betteroffice_xlsx-0.3.0-cp39-abi3-win_amd64.whl", hash = "sha256:6c52345cf9283628bd39167db6c49a648bf7f1c9591ba97612e91c7bd3b4b295", size = 6500151, upload-time = "2026-11-25T19:06:32.328Z" },
 ]
 
 [[package]]
@@ -256,7 +290,7 @@ wheels = [
 
 [[package]]
 name = "fastapi"
-version = "0.165.0"
+version = "0.165.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -267,9 +301,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/f9/e7820ef181026fea100bde02d811445bf8e883362d7092b6928767147056/fastapi-0.165.0.tar.gz", hash = "sha256:dd94d4128319c1e1d50535ab023ab698f850a4d2822f0e181747b46f4ff3c0ab", size = 557984, upload-time = "2026-11-18T19:15:37.076Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/c9/de721ad29209ed50c8a364d119462c02ff49e53c9116f31586f2b8443766/fastapi-0.165.2.tar.gz", hash = "sha256:ffafd88c235d7b710f37f4192ad1cb66ec893ca58dc4af7df7d40914ea703f16", size = 558982, upload-time = "2026-12-05T12:53:15.935Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c4/c1/3b74c030262a1b38b1fee180f80b4007bbc11c9ac12028cb18c7bcecaec9/fastapi-0.165.0-py3-none-any.whl", hash = "sha256:896f48462042bb4f162147eb8fac7e858753dc1f486765709baf105d70e4fc5b", size = 159475, upload-time = "2026-11-18T19:15:35.345Z" },
+    { url = "https://files.pythonhosted.org/packages/47/8b/384714796410f3b953ecd5487ba70d0df8ee5dd9021dd9165e598f962e16/fastapi-0.165.2-py3-none-any.whl", hash = "sha256:152bb705f68001b485d84082cd542b33629515ec6c17038e4bc868581de8a8c1", size = 160295, upload-time = "2026-12-05T12:53:14.663Z" },
 ]
 
 [[package]]
@@ -283,15 +317,15 @@ wheels = [
 
 [[package]]
 name = "httpcore2"
-version = "2.16.2"
+version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "truststore" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/92/9d/df40b41f7db0370f82019820709244e7b660c52aa3da3c9e5c4e8141f6e6/httpcore2-2.16.2.tar.gz", hash = "sha256:6c519d0f7b44f7269fa9bbb4d2763db395a4a2370f046d8e8e0a4b38227815d2", size = 70064, upload-time = "2026-11-16T10:12:19.491Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/05/38/48d4836fd8711f0ab56f33a4018dcd1a3bea4ba783780c8750f4c2ecbd62/httpcore2-2.18.0.tar.gz", hash = "sha256:b1214ec379c7f96d8c7c587fb4d7fe13489c399899705c2f2d99a1a1051d3e18", size = 72522, upload-time = "2026-12-04T11:08:49.627Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/e8/009c347feac27f8960605aa98d55ed263b5870dd4fd80b82fd1d00d5716c/httpcore2-2.16.2-py3-none-any.whl", hash = "sha256:16051ae2a42f776007543f32de9349a317b23d2cbb4e1456b4bac0e88b87419a", size = 85551, upload-time = "2026-11-16T10:12:16.674Z" },
+    { url = "https://files.pythonhosted.org/packages/66/7c/20362d5cb203f5be2b182128967b5fb77dbeb159a5bcda4402468c9b24b0/httpcore2-2.18.0-py3-none-any.whl", hash = "sha256:6e41b9eb2ab5ec4a295cdb5aafe829bc927870fea18c08b68a59e38401727486", size = 87148, upload-time = "2026-12-04T11:08:46.93Z" },
 ]
 
 [[package]]
@@ -356,7 +390,7 @@ wheels = [
 
 [[package]]
 name = "httpx2"
-version = "2.16.2"
+version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio", marker = "sys_platform != 'emscripten'" },
@@ -365,9 +399,9 @@ dependencies = [
     { name = "idna" },
     { name = "truststore", marker = "sys_platform != 'emscripten'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1c/77/6515121dc5ac3c743ad1bff5afe635bcd1a3f23cc40db3c5c89f7d02917d/httpx2-2.16.2.tar.gz", hash = "sha256:748b615678f07d8e3b183efe81ad13b655ca88bfc56ce4589219b2d442860574", size = 103370, upload-time = "2026-11-16T10:12:20.49Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4b/4d/9ed9d75337432185bb42e00b615ad6054db6a9e09157533cce0cc71ce824/httpx2-2.18.0.tar.gz", hash = "sha256:a979cb9e0b67d5de238b5abb039f5342c2501fd2d09772843947ebe7bc699601", size = 106421, upload-time = "2026-12-04T11:08:50.931Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/77/de/8c4306a3d6aa2495111986addf33a9e561eff4c47552e4c4b9251160d0ad/httpx2-2.16.2-py3-none-any.whl", hash = "sha256:f05c13aade4c45dbf1c9060647a1058f0acad62398fad96e741269edb33d46f5", size = 97893, upload-time = "2026-11-16T10:12:18.192Z" },
+    { url = "https://files.pythonhosted.org/packages/a8/a5/fe74fb4529649e553510ab82feb8108e2994935b52ff7e6afe7188d895ed/httpx2-2.18.0-py3-none-any.whl", hash = "sha256:38208e71fc37da11d103abdcfa47811d3c18eb0f4d1bcab87c7734fc8857e9bf", size = 99738, upload-time = "2026-12-04T11:08:48.333Z" },
 ]
 
 [[package]]
@@ -682,8 +716,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
-    { name = "betteroffice-docx", specifier = "==0.2.2" },
-    { name = "betteroffice-xlsx", specifier = "==0.2.2" },
+    { name = "betteroffice-docx", specifier = "==0.3.0" },
+    { name = "betteroffice-xlsx", specifier = "==0.3.0" },
     { name = "fastapi", specifier = ">=0.156" },
     { name = "httpx2", specifier = ">=2.16.0" },
     { name = "openpyxl", specifier = ">=3.1.5" },
@@ -909,7 +943,7 @@ wheels = [
 
 [[package]]
 name = "pydantic-settings"
-version = "2.16.3"
+version = "2.16.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
@@ -917,9 +951,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/59/28/227c843eedd29bd78e132e5aafa420d83154b10465c312f9c21ff2eaf77d/pydantic_settings-2.16.3.tar.gz", hash = "sha256:10e36f616623ebb586c05ca3d3cd22927146869db413d4f14c20c514442a1337", size = 311716, upload-time = "2026-11-13T11:18:30.102Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5b/4f/bc9ffaa137ad0f0b0391632531e089cb0a6cfc879d7ef3185cfc00af60ab/pydantic_settings-2.16.4.tar.gz", hash = "sha256:673acf91cd87e608bdebb9fe45796ba643714357299f9484642d5601b145b508", size = 318325, upload-time = "2026-12-03T10:49:00.357Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4c/26/3e68379ca313b6aa58e11fbd8b28d5c6f1b9f4428d70222ba021a76797ec/pydantic_settings-2.16.3-py3-none-any.whl", hash = "sha256:d1db16a2d34006323a1b42c0640898da58adfbad7ec30baaa9e2b18aafc08999", size = 82679, upload-time = "2026-11-13T11:18:28.73Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/35/b4540541f66c9bd9508e44e1147af2032a43bed1f279a696c22dfa4e0e4e/pydantic_settings-2.16.4-py3-none-any.whl", hash = "sha256:4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75", size = 85055, upload-time = "2026-12-03T10:48:59.138Z" },
 ]
 
 [[package]]
@@ -973,11 +1007,11 @@ wheels = [
 
 [[package]]
 name = "pypdf"
-version = "7.1.1"
+version = "7.2.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/96/5f/f41984a8150ec37c6ee50fa6fa1868d065337b65ba510a155848b2ce0b62/pypdf-7.1.1.tar.gz", hash = "sha256:2eff4e2fc5fb22a6d6711e6f1166cdc9ab5765d90cd0d77dfea3f4aa91a27b1d", size = 7221452, upload-time = "2026-11-18T11:51:08.608Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/89/7b/5dff016bef001c3556c5fdd7645ec80251b78bb496b049d2ab9ec497b087/pypdf-7.2.0.tar.gz", hash = "sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110", size = 7253070, upload-time = "2026-11-26T15:38:53.825Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/ef/11ed995bd10a1632f7fea3da38ae8d42bc3ccc5b9969fe04d8620c844408/pypdf-7.1.1-py3-none-any.whl", hash = "sha256:04c5680d4b4cfa04ab505b09393fc949860c34a4dad6565284d11a2f5c3ce8b1", size = 421026, upload-time = "2026-11-18T11:51:06.563Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/b5/36b52010264f40f35fcd469f62586c0d88753c16682f2e156c42347f884b/pypdf-7.2.0-py3-none-any.whl", hash = "sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1", size = 428449, upload-time = "2026-11-26T15:38:52.262Z" },
 ]
 
 [[package]]
