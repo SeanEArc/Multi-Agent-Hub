@@ -13,12 +13,12 @@
     "build:backend": "cd ../backend && uv run pyinstaller hub-backend.spec --noconfirm"
   },
   "dependencies": {
-    "@betteroffice/docx": "0.5.1",
-    "@betteroffice/docx-react": "0.5.1",
-    "@betteroffice/fonts": "0.4.2",
-    "@betteroffice/xlsx": "0.5.1",
-    "@betteroffice/xlsx-react": "0.5.1",
-    "@tauri-apps/api": "^2.12.5",
+    "@betteroffice/docx": "0.7.1",
+    "@betteroffice/docx-react": "0.7.1",
+    "@betteroffice/fonts": "0.6.0",
+    "@betteroffice/xlsx": "0.7.1",
+    "@betteroffice/xlsx-react": "0.7.1",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-notification": "^2.8.1",
     "pdfjs-dist": "6.5.438",
     "react": "^19.3.1",
@@ -28,13 +28,13 @@
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@tauri-apps/cli": "^2.12.6",
-    "@types/node": "^26.6.6",
-    "@types/react": "^19.3.0",
+    "@biomejs/biome": "2.6.11",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }
